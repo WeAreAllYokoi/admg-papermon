@@ -1,0 +1,67 @@
+{
+  "id": "papermon-field",
+  "game_id": "emerald-expansion",
+  "display_name": "Papermon 3D Field",
+  "version": "0.1.0",
+  "authors": [
+    "Nexhas28",
+    "Petya Bouianov",
+    "WeAreAllYokoi"
+  ],
+  "minimum_recomp_version": "0.1.0",
+  "short_description": "Kanto and Hoenn in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
+  "description": "Kanto and Hoenn in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
+  "dependencies": [
+    "emerald-expansion-sdk:^0.2.19"
+  ],
+  "config_schema": {
+    "options": [
+      {
+        "id": "kanto-3d",
+        "name": "Kanto in 3D",
+        "type": "Enum",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "default": "On",
+        "description": "Off shows Kanto as the game draws it."
+      },
+      {
+        "id": "hoenn-3d",
+        "name": "Hoenn in 3D",
+        "type": "Enum",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "default": "On",
+        "description": "Off shows Hoenn as the game draws it."
+      },
+      {
+        "id": "camera",
+        "name": "Camera",
+        "type": "Enum",
+        "options": [
+          "3D",
+          "Original",
+          "HGSS"
+        ],
+        "default": "3D",
+        "description": "Papermon's three views: 3D, Original and HGSS."
+      },
+      {
+        "id": "time-of-day",
+        "name": "Time of day",
+        "type": "Enum",
+        "options": [
+          "Follow the game",
+          "Always day"
+        ],
+        "default": "Follow the game",
+        "description": "Always day keeps the field in daylight."
+      }
+    ]
+  },
+  "enabled_by_default": true
+}

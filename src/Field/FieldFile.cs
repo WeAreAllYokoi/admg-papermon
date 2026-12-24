@@ -1,0 +1,290 @@
+// Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
+
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+
+namespace PapermonField;
+
+/// <summary>A baked file: named blocks of bytes, compressed as one (builder/export.lua writes them).</summary>
+internal sealed class BlockFile
+{
+    private readonly Dictionary<string, byte[]> _blocks = [];
+
+    public BlockFile(string path)
+    {
+        using var stream = new ZLibStream(File.OpenRead(path), CompressionMode.Decompress);
+        using var reader = new BinaryReader(new BufferedStream(stream, 1 << 16));
+        var name = new byte[4];
+        // One read can return less than it was asked for, where the stream's buffer ends
+        while (reader.BaseStream.ReadAtLeast(name, 4, throwOnEndOfStream: false) == 4)
+        {
+            int length = checked((int)reader.ReadUInt32());
+            byte[] bytes = reader.ReadBytes(length);
+            _blocks[Encoding.ASCII.GetString(name)] = bytes.Length == length ? bytes : throw new InvalidDataException($"{path} ends early.");
+        }
+    }
+
+    public BlockFile(IEnumerable<KeyValuePair<string, byte[]>> blocks) => _blocks = new(blocks);
+
+    /// <summary>Writes it as the constructor reads it.</summary>
+    public void Write(string path)
+    {
+        using var stream = new ZLibStream(File.Create(path), CompressionLevel.Optimal);
+        using var writer = new BinaryWriter(stream);
+        foreach (var (name, bytes) in _blocks)
+        {
+            writer.Write(Encoding.ASCII.GetBytes(name));
+            writer.Write(bytes.Length);
+            writer.Write(bytes);
+        }
+    }
+
+    /// <summary>Another with the same blocks, which can let go of its own.</summary>
+    public BlockFile Copy() => new(_blocks);
+
+    public void Put(string name, byte[] bytes) => _blocks[name] = bytes;
+
+    /// <summary>Lets go of blocks nothing needs any more.</summary>
+    public void Drop(params ReadOnlySpan<string> names)
+    {
+        foreach (string name in names)
+        {
+            _blocks.Remove(name);
+        }
+    }
+
+    public byte[] Bytes(string name) => _blocks.GetValueOrDefault(name) ?? [];
+
+    public ReadOnlySpan<T> Values<T>(string name) where T : unmanaged => MemoryMarshal.Cast<byte, T>(Bytes(name));
+}
+
+internal sealed record ModelUse(string Name, int Count, float[] Bounds);
+
+internal sealed record PairUse(string Name, int Count);
+
+/// <summary>What a baked map says about itself.</summary>
+internal sealed record FieldMeta
+{
+    public string Map { get; init; } = "";
+
+    /// <summary>The map's own tileset pair.</summary>
+    public string Primary { get; init; } = "";
+
+    public int X0 { get; init; }
+    public int Z0 { get; init; }
+    public int X1 { get; init; }
+    public int Z1 { get; init; }
+    public int OriginX { get; init; }
+    public int OriginZ { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public int MapType { get; init; }
+    public bool Outdoor { get; init; }
+    public bool Cave { get; init; }
+    public bool Climb { get; init; }
+
+    /// <summary>Whether a floor stands as much further south as it is high, and whoever is on it too.</summary>
+    public bool SetBack { get; init; }
+    public bool Office { get; init; }
+    public bool Lit { get; init; }
+    public bool Raised { get; init; }
+    public float ContactHeight { get; init; }
+
+    /// <summary>The height of the lowest rock, at or below the ground. Shadows are measured from it.</summary>
+    public float Datum { get; init; }
+
+    public float StreetDepth { get; init; }
+    public float ViewDepth { get; init; }
+    public int TextureWidth { get; init; }
+    public int TextureHeight { get; init; }
+    public ModelUse[] Models { get; init; } = [];
+    public PairUse[] Pairs { get; init; } = [];
+    public JsonElement? Water { get; init; }
+
+    /// <summary>Where the builder's own pictures go on the sheet: left, top, width, height.</summary>
+    public int[][] Pictures { get; init; } = [];
+
+    /// <summary>How far down its cell a door stands.</summary>
+    public float DoorFront { get; init; } = .946f;
+
+    /// <summary>Cells of a narrow bridge, and how far back characters stand on each: x, z, distance.</summary>
+    public float[][] Feet { get; init; } = [];
+
+    /// <summary>Where the healing machine's tray and screen are: top left, top right, bottom right and bottom left.</summary>
+    public Dictionary<string, float[][]> Anchors { get; init; } = [];
+}
+
+/// <summary>Where a character's feet are over a cell's two centre lines, in sixteenths of a cell, and what the cell is.</summary>
+[Flags]
+internal enum CellFlags : byte
+{
+    Void = 1, Overhead = 2, Obstacle = 4, Blocked = 8, Surf = 16, Spring = 32, Service = 64, Seat = 128,
+}
+
+/// <summary>One baked map.</summary>
+internal sealed class Field
+{
+    private static readonly JsonSerializerOptions Names = new(JsonSerializerDefaults.Web);
+    private readonly byte[] _cells;
+    private readonly Dictionary<long, float[]> _heights = [];
+    private readonly Dictionary<long, (float Prop, float Ledge)> _props = [];
+    private readonly Dictionary<long, (float Plate, float[] Surface)> _ledges = [];
+    private readonly Dictionary<long, float> _feet;
+
+    public Field(string path) : this(new BlockFile(path))
+    {
+    }
+
+    public Field(BlockFile file)
+    {
+        File = file;
+        Meta = MetaOf(file);
+        _cells = File.Bytes("CELL");
+        _feet = Meta.Feet.ToDictionary(f => Key((int)f[0], (int)f[1]), f => f[2]);
+        var high = File.Values<float>("HIGH");
+        for (int i = 0; i < high.Length; i += 34)
+        {
+            _heights[Key((int)high[i], (int)high[i + 1])] = high.Slice(i + 2, 32).ToArray();
+        }
+
+        var props = File.Values<float>("PROP");
+        for (int i = 0; i < props.Length; i += 4)
+        {
+            _props[Key((int)props[i], (int)props[i + 1])] = (props[i + 2], props[i + 3]);
+        }
+
+        var ledges = File.Values<float>("LEDG");
+        for (int i = 0; i < ledges.Length;)
+        {
+            int points = (int)ledges[i + 3];
+            _ledges[Key((int)ledges[i], (int)ledges[i + 1])] = (ledges[i + 2], ledges.Slice(i + 4, points * 3).ToArray());
+            i += 4 + points * 3;
+        }
+    }
+
+    public static FieldMeta MetaOf(BlockFile file) =>
+        JsonSerializer.Deserialize<FieldMeta>(file.Bytes("META"), Names) ?? throw new InvalidDataException("A built map has no description.");
+
+    public static byte[] Describe(FieldMeta meta) => JsonSerializer.SerializeToUtf8Bytes(meta, Names);
+
+    public BlockFile File { get; }
+
+    public FieldMeta Meta { get; }
+
+    private static long Key(int x, int z) => ((long)z << 32) ^ (uint)x;
+
+    public CellFlags Cell(int x, int z) =>
+        x < Meta.X0 || x > Meta.X1 || z < Meta.Z0 || z > Meta.Z1 ? CellFlags.Void | CellFlags.Blocked
+            : (CellFlags)_cells[(z - Meta.Z0) * (Meta.X1 - Meta.X0 + 1) + x - Meta.X0];
+
+    public bool Ledge(int x, int z, out float plate, out float[] surface)
+    {
+        bool found = _ledges.TryGetValue(Key(x, z), out var ledge);
+        (plate, surface) = found ? ledge : (0, []);
+        return found;
+    }
+
+    /// <summary>How much further back a character stands on a narrow bridge, eased between its cells.</summary>
+    public float FootOffset(float x, float z)
+    {
+        if (_feet.Count == 0)
+        {
+            return 0;
+        }
+
+        int i = (int)MathF.Floor(x), j = (int)MathF.Floor(z);
+        float u = x - i, v = z - j;
+        float Along(int column) => _feet.GetValueOrDefault(Key(column, j)) * (1 - v) + _feet.GetValueOrDefault(Key(column, j + 1)) * v;
+        return Along(i) * (1 - u) + Along(i + 1) * u;
+    }
+
+    /// <summary>The ground under a character whose map position is (x, z), in cells: exact on whole pixels along either way.</summary>
+    public float Surface(float x, float z)
+    {
+        int i = (int)MathF.Floor(x), j = (int)MathF.Floor(z);
+        if (!_heights.TryGetValue(Key(i, j), out var row))
+        {
+            return 0;
+        }
+
+        // Characters move along one way at a time; between pixels the two nearest are blended
+        float u = (x - i) * 16, v = (z - j) * 16;
+        return v > u ? Along(16, v, Key(i, j + 1), 16) : Along(0, u, Key(i + 1, j), 0);
+
+        float Along(int start, float at, long next, int first)
+        {
+            int k = (int)at;
+            float a = row[start + k];
+            if (at == k)
+            {
+                return a;
+            }
+
+            float b = k < 15 ? row[start + k + 1] : _heights.TryGetValue(next, out var other) ? other[first] : 0;
+            return a + (b - a) * (at - k);
+        }
+    }
+
+    /// <summary>How much further south than its map position something at (x, z) stands, in cells.</summary>
+    public float South(float x, float z) => Meta.SetBack ? Surface(x, z) : 0;
+
+    /// <summary>As <see cref="Surface"/>, but on top of furniture or a counter a character stands inside.</summary>
+    public float ActorSurface(float x, float z)
+    {
+        int i = (int)MathF.Floor(x + .5f), j = (int)MathF.Floor(z + .5f);
+        return _props.TryGetValue(Key(i, j), out var prop) && prop.Prop > -1e5f && Cell(i, j).HasFlag(CellFlags.Blocked)
+            ? prop.Prop : Surface(x, z);
+    }
+
+    /// <summary>Where a thing stands in a cell: how high, and how much further down the cell when it's at the foot of a ledge.</summary>
+    public (float Height, float Down) ObjectSurface(float x, float z)
+    {
+        var (prop, ledge) = _props.GetValueOrDefault(Key((int)MathF.Floor(x + .5f), (int)MathF.Floor(z + .5f)), (-1e6f, 0));
+        return (prop > -1e5f ? prop : Surface(x, z), ledge);
+    }
+
+    /// <summary>Where a door's picture goes: the height of its foot, how tall one block of it is, and how far down its cell it stands.</summary>
+    public (float Foot, float Tall, float Front)? Door(int x, int z)
+    {
+        var doors = File.Values<float>("DOOR");
+        for (int i = 0; i < doors.Length; i += 4)
+        {
+            if (doors[i] == x && doors[i + 1] == z)
+            {
+                return (doors[i + 2], doors[i + 3], Meta.DoorFront);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether something stands in front of a character whose feet are at (px, pz), and whether it's overhead.</summary>
+    public (bool Behind, bool Overhead) Hides(float px, float pz)
+    {
+        for (int z = (int)MathF.Floor(pz), end = z + 9; z <= end; z++)
+        {
+            for (int x = (int)MathF.Floor(px - .82f); x <= (int)MathF.Floor(px + .82f); x++)
+            {
+                var cell = Cell(x, z);
+                if (cell.HasFlag(CellFlags.Void))
+                {
+                    continue;
+                }
+
+                if (cell.HasFlag(CellFlags.Overhead))
+                {
+                    return (true, true);
+                }
+
+                if (cell.HasFlag(CellFlags.Obstacle) || (z - pz < 3.65f && cell.HasFlag(CellFlags.Blocked)))
+                {
+                    return (true, false);
+                }
+            }
+        }
+
+        return (false, false);
+    }
+}

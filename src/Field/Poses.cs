@@ -1,0 +1,522 @@
+// Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
+// Ported from actors.lua and mesh.lua.
+
+using System.Runtime.InteropServices;
+
+namespace PapermonField;
+
+/// <summary>
+/// What a picture is: a character, what the player surfs on, a mark over someone's head, a moving door, a footprint, a ripple, the
+/// ring around someone in a hot spring, or a puff of dust or water.
+/// </summary>
+internal enum PoseKind { Character, Mount, Emote, Door, Track, Ripple, Ring, Puff, Gate }
+
+/// <summary>The healing machine at work: its balls, what one looks like, its screen, and how bright that is.</summary>
+internal sealed record Healing(int Balls, byte[]? Ball, PosePicture? Screen, float Level);
+
+/// <summary>A picture and the part of it that's used, in pixels.</summary>
+internal sealed record PosePicture(int Width, int Height, byte[] Pixels, (int X, int Y, int Width, int Height) Part);
+
+/// <summary>A character as the game draws it now: its picture and where it stands, in map pixels.</summary>
+internal sealed record Pose(int Width, int Height, byte[] Pixels, float X, float Y)
+{
+    /// <summary>How far the game moves the picture from where the character stands, as in a jump (up is negative).</summary>
+    public float OffsetX { get; init; }
+
+    public float OffsetY { get; init; }
+
+    public PoseKind Kind { get; init; }
+
+    public bool Player { get; init; }
+
+    public bool Mounted { get; init; }
+
+    public bool Reflects { get; init; } = true;
+
+    public bool Swims { get; init; }
+
+    public float Alpha { get; init; } = 1;
+
+    /// <summary>The solid shape drawn in place of the picture, for a thing that has one.</summary>
+    public FieldObject? Solid { get; init; }
+
+    /// <summary>Whether it's a lifeless thing with no shape of its own, which stands as a plain picture.</summary>
+    public bool Lifeless { get; init; }
+}
+
+/// <summary>The characters of one frame: one sheet with their pictures, upright quads, and the shadows at their feet.</summary>
+internal sealed class Poses
+{
+    public const int SheetWidth = 512, SheetHeight = 512;
+    private const float Sx = 1 / 16f, Su = 1f / SheetWidth, Sv = 1f / SheetHeight;
+    private static readonly float Sy = Sx / FieldCamera.WallRise;
+    private readonly List<float> _body = [], _marks = [], _attached = [];
+    private readonly List<uint> _bodyIndices = [], _markIndices = [], _attachedIndices = [];
+    private readonly List<(FieldObject Thing, float[] Row)> _things = [];
+    private readonly Field _field;
+    private int _x = 1, _y = 1, _row;
+
+    public Poses(Field field, IEnumerable<Pose> poses, Healing? healing = null)
+    {
+        _field = field;
+        if (healing is not null)
+        {
+            Heal(healing);
+        }
+
+        foreach (var pose in poses)
+        {
+            int first = _bodyIndices.Count;
+            Add(pose);
+            if (pose.Player && _bodyIndices.Count > first)
+            {
+                // What the player rides is packed just before them and belongs to the same outline
+                first = pose.Mounted ? 0 : first;
+                Outline = (first, _bodyIndices.Count - first);
+            }
+        }
+    }
+
+    public byte[] Sheet { get; } = new byte[SheetWidth * SheetHeight * 4];
+
+    /// <summary>The player's part of <see cref="BodyIndices"/>.</summary>
+    public (int First, int Count)? Outline { get; }
+
+    /// <summary>The solid shapes, each with its place: centre and brightness, size, and where its picture is on the sheet.</summary>
+    public IReadOnlyList<(FieldObject Thing, float[] Row)> Things => _things;
+
+    public ReadOnlySpan<byte> Body => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_body));
+
+    public ReadOnlySpan<byte> BodyIndices => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_bodyIndices));
+
+    public ReadOnlySpan<byte> Marks => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_marks));
+
+    public ReadOnlySpan<byte> MarkIndices => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_markIndices));
+
+    /// <summary>The healing machine's balls and screen, on the machine.</summary>
+    public ReadOnlySpan<byte> Attached => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_attached));
+
+    public ReadOnlySpan<byte> AttachedIndices => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_attachedIndices));
+
+    /// <summary>The light of the machine's screen and of its balls: a place, and how strong it is.</summary>
+    public float[] ScreenLight { get; private set; } = [0, 0, 0, 0];
+
+    public float[] TrayLight { get; private set; } = [0, 0, 0, 0];
+
+    // Each ball sits in its own hole of the tray, and the screen's lit part on the machine's
+    private void Heal(Healing healing)
+    {
+        if (!_field.Meta.Anchors.TryGetValue("tray", out float[][]? tray) || !_field.Meta.Anchors.TryGetValue("monitor", out float[][]? monitor))
+        {
+            return;
+        }
+
+        if (healing.Ball is { } ball && Pack(new Pose(8, 8, ball, 0, 0)) is var (u, v))
+        {
+            float[] l = tray[0], r = tray[1], b = tray[3];
+            for (int i = 0; i < Math.Min(6, healing.Balls); i++)
+            {
+                // The game's places for the balls, 6 pixels apart across and 4 down
+                int left = i % 2 * 6, top = i / 2 * 4;
+                float[] Point(float x, float y)
+                {
+                    float s = (left + 4 + (x - 4) * .68f) / 14, t = (top + 4 + (y - 4) * .574f) / 16;
+                    return [l[0] + (r[0] - l[0]) * s, l[1] + (b[1] - l[1]) * t + .009f, l[2] + (b[2] - l[2]) * t];
+                }
+
+                for (int y = 0; y < 8; y++)
+                {
+                    for (int x = 0; x < 8; x++)
+                    {
+                        if (ball[(y * 8 + x) * 4 + 3] != 0)
+                        {
+                            Attach(Point(x, y), Point(x + 1, y), Point(x + 1, y + 1), Point(x, y + 1), u + x, v + y, 1, 1);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (healing.Screen is { } screen && Pack(new Pose(screen.Width, screen.Height, screen.Pixels, 0, 0)) is var (p, q))
+        {
+            var part = screen.Part;
+            Attach(monitor[0], monitor[1], monitor[2], monitor[3], p + part.X, q + part.Y, part.Width, part.Height);
+        }
+
+        float[] Centre(float[][] a, float strength) => [(a[0][0] + a[2][0]) / 2, (a[0][1] + a[2][1]) / 2, (a[0][2] + a[2][2]) / 2, strength];
+        ScreenLight = Centre(monitor, healing.Level);
+        TrayLight = Centre(tray, healing.Balls > 0 ? .3f + .7f * healing.Level : 0);
+    }
+
+    private void Attach(float[] a, float[] b, float[] c, float[] d, float u, float v, float w, float h)
+    {
+        var (e, f) = (new[] { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, new[] { d[0] - a[0], d[1] - a[1], d[2] - a[2] });
+        float x = f[1] * e[2] - f[2] * e[1], y = f[2] * e[0] - f[0] * e[2], z = f[0] * e[1] - f[1] * e[0];
+        float n = MathF.Max(1e-9f, MathF.Sqrt(x * x + y * y + z * z));
+        uint first = (uint)(_attached.Count / 16);
+        foreach (var (at, s, t) in new[] { (a, u, v), (b, u + w, v), (c, u + w, v + h), (d, u, v + h) })
+        {
+            _attached.AddRange([at[0], at[1], at[2], s * Su, t * Sv, x / n, y / n, z / n, 9, 1, 1, 1, u * Su, v * Sv, (u + w) * Su, (v + h) * Sv]);
+        }
+
+        _attachedIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+    }
+
+    private (int U, int V)? Pack(Pose pose)
+    {
+        if (_x + pose.Width > SheetWidth - 1)
+        {
+            (_x, _y, _row) = (1, _y + _row + 2, 0);
+        }
+
+        if (_y + pose.Height > SheetHeight - 1)
+        {
+            return null;
+        }
+
+        for (int y = 0; y < pose.Height; y++)
+        {
+            pose.Pixels.AsSpan(y * pose.Width * 4, pose.Width * 4).CopyTo(Sheet.AsSpan(((_y + y) * SheetWidth + _x) * 4));
+        }
+
+        var at = (_x, _y);
+        _x += pose.Width + 2;
+        _row = Math.Max(_row, pose.Height);
+        return at;
+    }
+
+    // Empty rows under the picture's lowest visible pixel
+    private static int FootGap(Pose pose)
+    {
+        for (int gap = 0; gap < pose.Height; gap++)
+        {
+            int row = (pose.Height - 1 - gap) * pose.Width;
+            for (int x = 0; x < pose.Width; x++)
+            {
+                if (pose.Pixels[(row + x) * 4 + 3] >= 128)
+                {
+                    return gap;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    private void Add(Pose pose)
+    {
+        float south = _field.South(pose.X / 16, pose.Y / 16);
+        if (Pack(pose) is not var (u, v))
+        {
+            return;
+        }
+
+        if (pose.Kind == PoseKind.Door)
+        {
+            Door((int)(pose.X / 16), (int)(pose.Y / 16), u, v, pose);
+            return;
+        }
+
+        if (pose.Solid is { } solid)
+        {
+            Thing(solid, pose, u, v);
+            return;
+        }
+
+        if (pose.Kind == PoseKind.Gate)
+        {
+            Gate(pose.X / 16, pose.Y / 16, u, v, pose);
+            return;
+        }
+
+        // These come with the cell they belong to
+        if (pose.Kind is PoseKind.Track or PoseKind.Ripple)
+        {
+            bool track = pose.Kind == PoseKind.Track;
+            Stamp(pose.X / 16, (track ? _field.Surface(pose.X / 16, pose.Y / 16) : 0) + .009f, pose.Y / 16 + (track ? south : .375f), u, v, pose);
+            return;
+        }
+
+        if (pose.Kind == PoseKind.Ring)
+        {
+            int i = (int)MathF.Floor(pose.X / 16 + .5f), j = (int)MathF.Floor(pose.Y / 16 + .5f);
+            Ring(_body, _bodyIndices, pose.X / 16 + .5f, pose.Y / 16 + .57f, _field.Ledge(i, j, out float pool, out _) ? pool : 0);
+            return;
+        }
+
+        if (pose.Kind == PoseKind.Puff)
+        {
+            Billboard(pose.X / 16 + .5f, _field.ActorSurface(pose.X / 16, pose.Y / 16) + .02f, pose.Y / 16 + .83f + south, u, v, pose, 8);
+            return;
+        }
+
+        // Whoever isn't the player and is out on the water swims there
+        if (pose.Kind == PoseKind.Character && !pose.Player
+            && _field.Cell((int)MathF.Floor(pose.X / 16 + .5f), (int)MathF.Floor(pose.Y / 16 + .5f)).HasFlag(CellFlags.Surf))
+        {
+            pose = pose with { Swims = !pose.Lifeless };
+        }
+
+        float support = _field.ActorSurface(pose.X / 16, pose.Y / 16);
+        float x = pose.X / 16 + .5f, z = pose.Y / 16 + .78f + south;
+        if (pose.Kind == PoseKind.Mount)
+        {
+            float bob = pose.OffsetY;
+            Billboard(x, _field.Surface(pose.X / 16, pose.Y / 16) - .19f - bob * Sy, z - .03f, u, v, pose, 4);
+            return;
+        }
+
+        if (pose.Kind == PoseKind.Emote)
+        {
+            Billboard(x, support + 1.65f - pose.OffsetY * Sy, z + .05f, u, v, pose, 8);
+            return;
+        }
+
+        float bottom = support + .02f - pose.OffsetY * Sy;
+        if (pose.Lifeless)
+        {
+            var (height, down) = _field.ObjectSurface(pose.X / 16, pose.Y / 16);
+            Billboard(x + pose.OffsetX * Sx, height + .02f - pose.OffsetY * Sy, z + down, u, v, pose, 4);
+            return;
+        }
+
+        if (pose.Swims)
+        {
+            bottom -= .116f;
+        }
+
+        if (pose.Mounted)
+        {
+            bottom += .45f;
+        }
+
+        // A sitting character's hips stay over the seat, its feet in front of the cushion
+        float seated = pose.Mounted || pose.Swims ? 0 : Seat(pose.X / 16, pose.Y / 16);
+        if (seated > 0)
+        {
+            z += .16f * seated;
+            bottom -= MathF.Min(support * .66f, 3.8f * Sy) * seated;
+        }
+
+        z += _field.FootOffset(pose.X / 16, pose.Y / 16);
+        float centre = x + pose.OffsetX * Sx;
+        int gap = FootGap(pose);
+        int cx = (int)MathF.Floor(pose.X / 16 + .5f), cz = (int)MathF.Floor(pose.Y / 16 + .5f);
+        if (!pose.Mounted && _field.Cell(cx, cz).HasFlag(CellFlags.Spring) && _field.Ledge(cx, cz, out float level, out _))
+        {
+            int cut = Math.Min(pose.Height - 1, Math.Max(0, (int)MathF.Ceiling((level - bottom) / Sy)));
+            Upright(centre, bottom + cut * Sy, z - .21f, u, v, pose.Width, pose.Height - cut, 26, Math.Max(0, gap - cut), level);
+            return;
+        }
+
+        if (pose.Swims)
+        {
+            // Only the empty rows above the water keep the picture from its reflection
+            gap = Math.Max(0, gap + (int)(MathF.Min(0, bottom) / Sy));
+            Ring(_marks, _markIndices, centre, z - gap * Sx / FieldCamera.FloorDepth, 0);
+        }
+
+        Upright(centre, bottom, z, u, v, pose.Width, pose.Height, pose.Reflects ? 4 : 26, gap, support);
+        if (!_field.Meta.Outdoor && bottom >= -.02f && !pose.Swims && !pose.Mounted && pose.Alpha > .25f)
+        {
+            float foot = z - .42f * seated - gap * Sx / FieldCamera.FloorDepth;
+            FootShadow(centre, foot, support, -pose.OffsetY, u, v, pose.Width, pose.Height - gap);
+        }
+    }
+
+    private void Thing(FieldObject solid, Pose pose, int u, int v)
+    {
+        var (support, down) = _field.ObjectSurface(pose.X / 16, pose.Y / 16);
+        float x = pose.X / 16 + .5f + pose.OffsetX / 16, z = pose.Y / 16 + down + .55f - (solid.Ship ? 1 : 0) + _field.South(pose.X / 16, pose.Y / 16);
+        _things.Add((solid, [x, support + .014f - pose.OffsetY / 16, z, 1, 1, 1, FieldCamera.FloorDepth / _field.Meta.ViewDepth, u, v]));
+        if (solid.Shadow > 0)
+        {
+            RoundShadow(x, z, solid.Shadow, support);
+        }
+    }
+
+    // A gate that turns on its post, which the game draws from above: its picture in layers, for the bars, and the post under them
+    private void Gate(float x, float z, int u, int v, Pose pose)
+    {
+        const float Bars = .36f, Top = .58f, Layer = .045f;
+        const int Post = 3;
+        float ground = MathF.Min(_field.Surface(x - 1, z - 1), _field.Surface(x, z));
+        for (float y = .01f; y < Bars; y += Layer)
+        {
+            Slab(Post, Post, y);
+        }
+
+        for (float y = Bars; y <= Top; y += Layer)
+        {
+            Slab(pose.Width / 2, pose.Height / 2, y);
+        }
+
+        // The middle of the picture, this far each way
+        void Slab(int across, int down, float y)
+        {
+            float w = across * Sx, d = down * Sx;
+            y += ground;
+            Attach([x - w, y, z - d], [x + w, y, z - d], [x + w, y, z + d], [x - w, y, z + d],
+                u + pose.Width / 2 - across, v + pose.Height / 2 - down, across * 2, down * 2);
+        }
+    }
+
+    // A picture lying on the ground
+    private void Stamp(float x, float y, float z, int u, int v, Pose pose)
+    {
+        uint first = (uint)(_marks.Count / 16);
+        foreach (var (dx, dz) in new[] { (0, 0), (1, 0), (1, 1), (0, 1) })
+        {
+            _marks.AddRange([x + dx, y, z + dz, (u + dx * pose.Width) * Su, (v + dz * pose.Height) * Sv, 0, 1, 0, 8, 1, 1, 1,
+                u * Su, v * Sv, (u + pose.Width) * Su, (v + pose.Height) * Sv]);
+        }
+
+        _markIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+    }
+
+    // A small ring of ripples around someone in the water
+    private static void Ring(List<float> into, List<uint> indices, float x, float z, float level)
+    {
+        const float Inner = .322f, Outer = .498f, Ratio = .56f;
+        const int Segments = 12;
+        float y = level + .027f;
+        for (int i = 0; i < Segments; i++)
+        {
+            uint first = (uint)(into.Count / 16);
+            foreach (var (at, r) in new[] { (i, Inner), (i + 1, Inner), (i + 1, Outer), (i, Outer) })
+            {
+                float a = 2 * MathF.PI * (at % Segments) / Segments;
+                into.AddRange([x + r * MathF.Sin(a), y, z + r * Ratio * MathF.Cos(a), 0, 0, 0, 1, 0, 18, 1, 1, 1, 0, 0, Su, Sv]);
+            }
+
+            indices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+        }
+    }
+
+    // A soft round shadow where a thing touches the ground, over the edge of a ledge if there is one
+    private void RoundShadow(float x, float z, float width, float support)
+    {
+        float a = width * .5425f, b = width * .2945f, y = support + .013f;
+        for (int j = (int)MathF.Floor(z - b); j <= (int)MathF.Floor(z + b); j++)
+        {
+            for (int i = (int)MathF.Floor(x - a); i <= (int)MathF.Floor(x + a); i++)
+            {
+                if (_field.Ledge(i, j, out float plate, out var surface) && MathF.Abs(plate - support) < .05f)
+                {
+                    for (int k = 0; k + 2 < surface.Length; k += 3)
+                    {
+                        Mark(surface[k], surface[k + 1] + .013f, surface[k + 2]);
+                        _markIndices.Add((uint)(_marks.Count / 16 - 1));
+                    }
+                }
+            }
+        }
+
+        uint first = (uint)(_marks.Count / 16);
+        Mark(x - a, y, z - b);
+        Mark(x + a, y, z - b);
+        Mark(x + a, y, z + b);
+        Mark(x - a, y, z + b);
+        _markIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+
+        void Mark(float px, float py, float pz) => _marks.AddRange([px, py, pz, (px - x) / a, (pz - z) / b, 0, 1, 0, 7, 1, 1, 1, 0, 0, 0, 0]);
+    }
+
+    // A plain upright picture, without the live poses' own depth and rim light
+    private void Billboard(float x, float y, float z, int u, int v, Pose pose, float kind) => Flat(x, y, z, pose.Height * Sy, u, v, pose, kind);
+
+    // The doorway's own geometry says where the door is
+    private void Door(int x, int z, int u, int v, Pose pose)
+    {
+        if (_field.Door(x, z) is var (foot, tall, front))
+        {
+            Flat(x + .5f, foot, z + front, tall * pose.Height / 16, u, v, pose, 15);
+        }
+    }
+
+    private void Flat(float x, float y, float z, float height, int u, int v, Pose pose, float kind)
+    {
+        float l = x - pose.Width * Sx / 2, r = x + pose.Width * Sx / 2, top = y + height;
+        float u0 = u * Su, v0 = v * Sv, u1 = (u + pose.Width) * Su, v1 = (v + pose.Height) * Sv;
+        uint first = (uint)(_body.Count / 16);
+        foreach (var (px, py, s, t) in new[] { (l, top, u0, v0), (r, top, u1, v0), (r, y, u1, v1), (l, y, u0, v1) })
+        {
+            _body.AddRange([px, py, z, s, t, 0, 0, 1, kind, 1, 1, 1, u0, v0, u1, v1]);
+        }
+
+        _bodyIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+    }
+
+    private float Seat(float x, float z)
+    {
+        int i = (int)MathF.Floor(x + .5f), j = (int)MathF.Floor(z + .5f);
+        if (!_field.Cell(i, j).HasFlag(CellFlags.Seat))
+        {
+            return 0;
+        }
+
+        float t = Math.Clamp((.5f - MathF.Max(MathF.Abs(x - i), MathF.Abs(z - j))) / .39f, 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    private void Upright(float x, float y, float z, float u, float v, float w, float h, float kind, float gap, float support)
+    {
+        float l = x - w * Sx / 2, r = x + w * Sx / 2, top = y + h * Sy;
+        uint first = (uint)(_body.Count / 16);
+        Corner(l, top, u, v);
+        Corner(r, top, u + w, v);
+        Corner(r, y, u + w, v + h);
+        Corner(l, y, u, v + h);
+        _bodyIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+
+        // Upright pictures always face the camera, so their normal carries the ground's height instead
+        void Corner(float px, float py, float s, float t) =>
+            _body.AddRange([px, py, z, s * Su, t * Sv, MathF.Max(0, support), 0, 1, kind, 1, 1, 1, -Su, Sv, y, gap * Sy]);
+    }
+
+    // Indoors a character's own outline lies on the floor behind it, over the edge of a ledge if there is one
+    private void FootShadow(float x, float z, float support, float lift, float u, float v, float w, float h)
+    {
+        float contact = 1 - MathF.Max(0, lift) / 6;
+        if (contact <= 0)
+        {
+            return;
+        }
+
+        const float Lean = .12f / 16, Run = .45f / 16;
+        float b = h * Run * .5f, a = w / 32 + h * Lean * .5f;
+        x += h * Lean * .5f;
+        z -= b;
+        for (int j = (int)MathF.Floor(z - b); j <= (int)MathF.Floor(z + b); j++)
+        {
+            for (int i = (int)MathF.Floor(x - a); i <= (int)MathF.Floor(x + a); i++)
+            {
+                if (_field.Ledge(i, j, out float plate, out var surface) && surface.Length > 0 && MathF.Abs(plate - support) < .05f)
+                {
+                    for (int k = 0; k < surface.Length; k += 9)
+                    {
+                        uint n = (uint)(_marks.Count / 16);
+                        Mark(surface[k], surface[k + 1] + .013f, surface[k + 2]);
+                        Mark(surface[k + 3], surface[k + 4] + .013f, surface[k + 5]);
+                        Mark(surface[k + 6], surface[k + 7] + .013f, surface[k + 8]);
+                        _markIndices.AddRange([n, n + 1, n + 2]);
+                    }
+                }
+            }
+        }
+
+        float y = support + .013f;
+        uint first = (uint)(_marks.Count / 16);
+        Mark(x - a, y, z - b);
+        Mark(x + a, y, z - b);
+        Mark(x + a, y, z + b);
+        Mark(x - a, y, z + b);
+        _markIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+
+        void Mark(float px, float py, float pz)
+        {
+            float row = (pz - z + b) / Run, column = (px - x + (row - h * .5f) * Lean) * 16 + w * .5f;
+            _marks.AddRange([px, py, pz, (u + column) * Su, (v + row) * Sv, 0, 1, 0, 30, contact, contact, contact, u * Su, v * Sv, (u + w) * Su, (v + h) * Sv]);
+        }
+    }
+}

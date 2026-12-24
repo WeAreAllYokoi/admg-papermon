@@ -1,0 +1,2406 @@
+-- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
+-- Hoenn: shapes and heights from the Emerald voxel mod's builder, in Papermon's own vertex format, materials and grid, with
+-- Papermon's trees, tall grass and flowers standing in it. Papermon has no shapes for Emerald's tiles itself.
+local H, B, Made = require('host'), require('bake'), require('made')
+local bit = require('bit')
+-- Trainer Hill's mazes: the boxes by the floor they stand on, what else stands in them, and the floor without the tip of a box in the
+-- block below, which the game's picture has
+local NONE = {}
+-- Trainer Hill's boxes, by the floor they stand on; `made.lua` builds them on it. The rest is what the voxel mod gets in place of a block.
+local HILL = {
+  boxes = {
+    [0x23B] = {0x22B, 0x22C, 0x223, 0x224, 0x233, 0x234}, [0x273] = {0x263, 0x264, 0x25B, 0x25C, 0x26C},
+    [0x29B] = {0x283, 0x284, 0x28B, 0x28C, 0x293, 0x294}, [0x2BB] = {0x2A3, 0x2A4, 0x2AB, 0x2AC, 0x2B3, 0x2B4},
+    [0x2DB] = {0x2C3, 0x2C4, 0x2CB, 0x2CC, 0x2D3, 0x2D4}, [0x2FB] = {0x2E3, 0x2E4, 0x2EB, 0x2EC, 0x2F3, 0x2F4},
+  },
+  low = {
+    {0x2A1, 0x2B0, 0x2B2, high = 4, ground = 0x2BB, floor = {0x63ADEF, 0x7BBDF7, 0x9CD6FF}},
+  },
+  plain = {
+    [0x21B] = 0x213, [0x21C] = 0x214, [0x21D] = 0x215, [0x21F] = 0x217,
+    [0x225] = 0x238, [0x226] = 0x239, [0x22D] = 0x231, [0x22E] = 0x23A, [0x235] = 0x23B, [0x248] = 0x240, [0x249] = 0x241, [0x24A] = 0x242,
+    [0x24B] = 0x243, [0x25D] = 0x270, [0x25E] = 0x271, [0x265] = 0x269, [0x266] = 0x272, [0x26D] = 0x273, [0x285] = 0x298, [0x286] = 0x299,
+    [0x28D] = 0x291, [0x28E] = 0x29A, [0x295] = 0x29B, [0x2A5] = 0x2B8, [0x2A6] = 0x2B9, [0x2AD] = 0x2B1, [0x2AE] = 0x2BA, [0x2B5] = 0x2BB,
+    [0x2C5] = 0x2D8, [0x2C6] = 0x2D9, [0x2CD] = 0x2D1, [0x2CE] = 0x2DA, [0x2D5] = 0x2DB, [0x2E5] = 0x2F8, [0x2E6] = 0x2F9, [0x2ED] = 0x2F1,
+    [0x2EE] = 0x2FA, [0x2F5] = 0x2FB,
+  },
+}
+local BOXES = {}
+for ground, boxes in pairs(HILL.boxes) do
+  for _, mid in ipairs(boxes) do HILL.plain[mid], BOXES[mid] = ground, true end
+end
+-- Emerald draws a tree that stands against water or a bank with blocks of its own, which the voxel mod doesn't know as trees: a top
+-- with a pond's edge behind it, two roots that touch, a tip over a pond or the sea, and a small one before a fence. Each here with the plain block for it.
+local TREES = {[0x040] = 0x00F, [0x1FC] = 0x1D4, [0x1FD] = 0x1D5, [0x1F3] = 0x1E6, [0x1F2] = 0x1E7, [0x1FE] = 0x0A1, [0x1FF] = 0x0A1, [0x1F6] = 0x170, [0x1F7] = 0x170}
+-- The rooms of Pokémon Centers, Marts and some houses have their corners cut off, with the slanted wall painted on their corner blocks.
+-- Those blocks get the plain wall and floor here, and `CORNERS` puts a wall across the corner. A potted plant's tips aren't painted on the
+-- wall behind it either: the plant stands there itself.
+local CENTER = {[0x208] = 0x20B, [0x20F] = 0x20B, [0x210] = 0x213, [0x217] = 0x213, [0x218] = 0x2C3, [0x21F] = 0x2C3, [0x262] = 0x2C3,
+  [0x228] = 0x202, [0x237] = 0x202, [0x273] = 0x274, [0x275] = 0x274, [0x2B7] = 0x274, [0x2D8] = 0x274}
+local MART = {[0x210] = 0x212, [0x215] = 0x212, [0x218] = 0x21A, [0x21D] = 0x21A, [0x220] = 0x20A, [0x214] = 0x20A, [0x21C] = 0x201}
+-- Pacifidlog's houses, then Fortree's
+local HOUSE = {[0x390] = 0x391, [0x392] = 0x391, [0x398] = 0x399, [0x39A] = 0x399, [0x3A0] = 0x3A1, [0x3A2] = 0x3A1, [0x3E6] = 0x3A3, [0x3E7] = 0x3A3,
+  [0x3C8] = 0x3C9, [0x3CA] = 0x3C9, [0x3D0] = 0x3D1, [0x3D2] = 0x3D1, [0x3D8] = 0x3D9, [0x3DA] = 0x3D9, [0x3ED] = 0x3D9, [0x3EF] = 0x3D9,
+  [0x3CC] = 0x3D9, [0x3CD] = 0x3D9}
+-- Jagged Pass has the small tree on its own red ground, which the voxel mod has no shape for: Papermon's tree stands there
+local PINES = {[0x2DE] = 0x271, [0x2DF] = 0x271, [0x2D8] = 0x271, [0x2D9] = 0x271, [0x2E2] = 0x271, [0x2E3] = 0x271}
+-- What the voxel mod leaves in the air: a cliff's corner on Route 114, from the block at {column, row}
+local LOOSE = {MAP_ROUTE114 = {{0x23A, 13, 36}}}
+local ROOMS = {building__pokemon_center = CENTER, building__shop = MART, building__generic_building = HOUSE}
+-- The blocks that mean a cut corner: back left, back right, front left, front right
+local CORNERS = {building__pokemon_center = {0x208, 0x20F, 0x228, 0x237}, building__shop = {0x210, 0x215, 0x214, 0x21C}}
+local HOUSE_CORNERS = {{0x390, 0x392, 0x3E6, 0x3E7}, {0x3C8, 0x3CA, 0x3CC, 0x3CD}}
+-- Emerald's leafy potted plant looks the same in every room, and it's Papermon's own model here, in Emerald's colours. The voxel mod's
+-- recipes for it, by the start of their names; each says which two blocks it's drawn on. Three more reach up onto a wall.
+local PALMS = {'center', 'lavapc', 'mart', 'store', 'safari', 'frontier', 'lounge', 'lounge_centre', 'gate_palm', 'gamecorner', 'dome', 'factory', 'fanclub'}
+local function isPalm(name)
+  for _, room in ipairs(PALMS) do if (name .. '_'):find('^em_' .. room .. '_plant_') then return true end end
+  return false
+end
+local WALL_PALMS = {building__pokemon_center = {{0x209, 0x211, 0x219}, {0x2B0, 0x2B8, 0x2C0}, {0x2B2, 0x2BA, 0x2C2}}}
+-- Furniture that the voxel mod paints on a house's back wall, with its feet flat on the floor, by the blocks its feet are on
+local FEET = {
+  building__generic_building = {0x240, 0x270, 0x271, 0x272, 0x273, 0x274, 0x275, 0x27E, 0x27F, 0x288, 0x289, 0x28A, 0x2A8, 0x2A9, 0x2AA, 0x2AB, 0x2AC, 0x2AD, 0x2B5, 0x2B6, 0x2B7,
+    0x2C0, 0x2C1, 0x2C2, 0x2C3, 0x2C4, 0x2CE, 0x2CF, 0x2D5, 0x2D8, 0x2D9, 0x336, 0x350, 0x351, 0x352, 0x353, 0x35E, 0x35F, 0x376, 0x377, 0x388, 0x389, 0x38A,
+    0x39B, 0x3A7, 0x3B0, 0x3B1, 0x3C0, 0x3C1, 0x3C2, 0x3C3, 0x3C4, 0x3C5, 0x3D3, 0x3E8, 0x3EB, 0x3EC},
+  building__mystery_events_house = {0x224, 0x225, 0x22D, 0x237},
+  building__oceanic_museum = {0x218, 0x219},
+  building__lab = {0x298, 0x299},
+  building__pokemon_school = {0x218, 0x219, 0x21A, 0x230, 0x231, 0x232, 0x233},
+}
+-- Where a piece's picture starts, how far down its feet reach and how many rows are its top, for those the wall's picture can't tell: the
+-- school's pillars, its windows, which are set back from them, and the cupboards under its board
+local SHAPED = {building__generic_building = {[0x2B6] = {11, 7, 5, {0x316, 0x2AE}}, [0x2B7] = {11, 7, 5, {0x317, 0x2AF}}}, building__pokemon_school = {[0x218] = {8, 11, 11}, [0x219] = {8, 5, 5}, [0x21A] = {8, 5, 5}, [0x230] = {32, 15, 5}, [0x231] = {32, 15, 5},
+  [0x232] = {32, 15, 5}, [0x233] = {32, 15, 5}}}
+-- Chairs that are Papermon's own model here: the blocks of those with their back on the left, on the right and at the back, their cushion's
+-- colour and the shine on their legs'
+local CHAIRS = {
+  building__generic_building = {left = {0x22B, 0x2E1, 0x2DD, 0x345}, right = {0x22C, 0x2E2, 0x2DE, 0x344}, pad = '0xF78C63', leg = '0x8C8C94'},
+  building__mystery_events_house = {left = {0x210}, right = {0x211}, pad = '0xF78C63', leg = '0x8C8C94'},
+  building__lab = {left = {0x249, 0x25E, 0x257}, right = {0x241, 0x256}, back = {0x239}, pad = '0x8CE673', leg = '0x52B542'},
+}
+-- Floors under furniture that stands on a rug, by the furniture's blocks
+local RUG = {[0x2E1] = 0x23E, [0x2E2] = 0x23E, [0x23A] = 0x23E, [0x331] = 0x23E, [0x32F] = 0x23E, [0x384] = 0x23E, [0x3B6] = 0x23E, [0x3FD] = 0x23E}
+-- The rugs in the players' houses have no block without furniture or an edge: they get the colour of one pixel, in the middle of a block
+local INK = {}
+for _, mid in ipairs({0x219, 0x21A, 0x21B, 0x21C, 0x221, 0x222, 0x223, 0x224}) do INK[mid] = 0x218 end
+for _, mid in ipairs({0x2B9, 0x2BA, 0x2C0, 0x2C1, 0x2C2, 0x2C3}) do INK[mid] = 0x2A3 end
+-- Round bushes, and the front edge of long grass, that the voxel mod leaves flat or out
+local ROUND = {general__slateport = {0x243}, general__battle_frontier_outside_east = {0x202, 0x203}, general__battle_frontier_outside_west = {0x202, 0x203},
+  general__ever_grande = {0x220, 0x23B, 0x23F}}
+-- Rocks in the sea two blocks wide and two high, by their top left block
+local ROCKS = {[0x15E] = {0x15E, 0x15F, 0x17A, 0x17C}, [0x348] = {0x348, 0x349, 0x350, 0x351}, [0x338] = {0x338, 0x33A, 0x348, 0x34A}}
+-- The round bush, whose crown is a ball
+local BUSHES = {generic = true, soot = true, rust = true, trick = true, mev = true}
+local floor, abs, min, max = math.floor, math.abs, math.min, math.max
+local P = {ROUND = 1.25}
+-- What can be walked on or surfed, among the engine's codes: ground, grass, water, cave floor, doors and other ways out
+local OPEN = {[0] = true, [0x18] = true, [0x29] = true, [0x2B] = true, [0x71] = true, [0x72] = true}
+
+-- The voxel mod keeps things from the maps it built before, and the shapes of some fences and market goods then depended on which maps
+-- those were. Every map gets it freshly started; only the read files are kept.
+local LOADED, TEXTS = {}, {}
+-- The voxel mod's files run in a world of their own: its engine stand-ins and Papermon's have the same names
+local function voxels(folder)
+  local E = setmetatable({}, {__index = _G})
+  E._G = E
+  E.love = setmetatable({}, {__index = love})
+  E.load = function(text, name)
+    local kept, f, e = LOADED[name], nil, nil
+    if kept and kept.text == text then f = kept.code else f, e = loadstring(text, name) end
+    if not f then return nil, e end
+    if name then LOADED[name] = {text = text, code = f} end
+    return setfenv(f, E)
+  end
+  E.loadstring = E.load
+  -- Lua goes through a table in an order of its own each time it runs, and the voxel mod's shapes for a few fences and ledges depend on
+  -- which cell comes first. Its files get the same order every time, so that every setup builds the same maps.
+  E.pairs = function(t)
+    local keys, n = {}, 0
+    for k in next, t do
+      local kind = type(k)
+      if kind ~= 'string' and kind ~= 'number' then return next, t, nil end
+      n = n + 1
+      keys[n] = k
+    end
+    table.sort(keys, function(x, y)
+      local a, b = type(x), type(y)
+      if a ~= b then return a < b end
+      return x < y
+    end)
+    local i = 0
+    return function()
+      while i < n do
+        i = i + 1
+        local v = t[keys[i]]
+        if v ~= nil then return keys[i], v end
+      end
+    end, t, nil
+  end
+  local HOST = {}
+  local function swap(t, from, to)
+    local a, b = t:find(from, 1, true)
+    assert(a, 'the voxel mod has changed: ' .. from)
+    return t:sub(1, a - 1) .. to .. t:sub(b + 1)
+  end
+  -- What's changed in the text of its files as they're loaded
+  local EXPOSE = {
+  ['lib/Gen3Scene.lua'] = function(text)
+    -- The labs' walls wear one of FireRed's blocks there. Emerald's have their own, some with notes pinned up.
+    local a, b, c
+    text, a = text:gsub('local uv=uvFor%(c%.ts,0x69%)', 'local uv,foot=LAB(c.mid);uv,foot=uv and uvFor(c.ts,uv),foot and uvFor(c.ts,foot)')
+    text, b = text:gsub('local u,t=%(uv%[1%]%[1%]%+uv%[2%]%[1%]%)%*%.5,uv%[1%]%[2%]%+%(uv%[3%]%[2%]%-uv%[1%]%[2%]%)%*%.8\n', '\n')
+    text, c = text:gsub('swatch%(c%.ts,u,t%)%)\n  end\n end end', 'foot)\n  end\n end end')
+    assert(a == 1 and b == 1 and c == 1, "the voxel mod has changed: the labs' walls")
+    -- The heights it sets for a ship's decks, a roof and the Battle Pyramid are written over again by the ones from before
+    -- The Trick House's fourth puzzle and Trainer Hill's mazes have one level floor, whose low walls it takes for the edges of higher ground
+    text, a = text:gsub("\n V%.require%('Gen3Blocks'%)%.restoreHeights%(cells%)\n", "\n if def and (def.id=='EM_ROUTE110_TRICK_HOUSE_PUZZLE4' or def.id:find('^EM_TRAINER_HILL_[1-4]F$')) then\n"
+      .. "  cache.floorRegions=nil for _,c in pairs(cells)do c.base=0;c.floorHigh=nil;c.slope=nil;if c.floor then c.floor.height=0;c.floor.slope=nil end;if c.prop then c.prop.groundHeight=0 end end\n"
+      .. " elseif not (def and Decks.MAPS[def.id]) then V.require('Gen3Blocks').restoreHeights(cells) end\n")
+    assert(a == 1, 'the voxel mod has changed: the decks')
+    return text
+  end,
+    -- A box can wear another block's picture, and a block can name the colours of its own floor (Trainer Hill, below)
+    ['lib/Gen3ObliqueWall.lua'] = function(t)
+      t = swap(t, 'local s=ts.midToSlot[c.mid];if not s or not ts.imageData', 'local s=ts.midToSlot[c.shape.as or c.mid];if not s or not ts.imageData')
+      t = swap(t, 'local t=n and uvFor(n.ts,n.mid)', 'local t=n and uvFor(n.ts,n.shape and n.shape.as or n.mid)')
+      return swap(t, '   if pal then\n    local c=cells', "   local own=cells[key(math.floor(X/16),math.floor(Y/16))].shape.floor\n"
+        .. "   if own then return not own[math.floor(r*255+.5)*65536+math.floor(g*255+.5)*256+math.floor(b*255+.5)] end\n   if pal then\n    local c=cells")
+    end,
+    -- The room builder keeps its wallpaper to itself
+    ['lib/InteriorDiorama.lua'] = function(t) return (t:gsub('return M%s*$', 'M.wallpaper=texture\nreturn M\n')) end,
+    -- It makes a ball, such as the two on a Pokémon Center's counter, of bars that run from front to back, which draw each pixel of
+    -- the picture out into a stripe. Here it's a round one that wears the picture on the side the camera sees.
+    ['lib/Gen3Furniture.lua'] = function(t) return swap(t, 'Pixel.append(p,x,z,pixel,colours,source,box,sample)', 'Pixel.append(p,x,z,pixel,colours,source,box,sample,emit)') end,
+    ['lib/Gen3PixelFurniture.lua'] = function(t)
+      -- The game animates the lightning in Mauville's gym, so it is a picture on the floor and no shape cut from one moment of it
+      local bolts
+      t, bolts = t:gsub("add%('em_mauville_lightning'.-{lift=0,maxH=5}%)", '')
+      assert(bolts == 1, 'the voxel mod has changed: em_mauville_lightning')
+      t = swap(t, 'function M.append(p,x,z,pixel,colours,source,box,sample)', 'function M.append(p,x,z,pixel,colours,source,box,sample,emit)')
+      t = swap(t, '\n local r=p.recipe\n', '\n local r=p.recipe\n if PALM(r.name) or CHAIR(r) then return end\n DARK=function(x,y) local r,g,b=pixel(x,y) return r*.3+g*.59+b*.11<.4 end\n')
+      t = swap(t, 'for _,part in ipairs(r.parts)do\n', 'for n,part in ipairs(r.parts)do\n  part=CROWN(r,n) or part\n')
+      -- The voxel mod makes its furniture taller than it's drawn by repeating one row of its front, which smears books and drawers
+      t = swap(t, 'M.LIFT=.6', 'M.LIFT=0')
+      -- The furniture's own dark outline is often one of the floor's colours too. It's the floor's only where the floor has it.
+      t = swap(t, 'not floor[key(cr,cg,cb)])', '(not floor[key(cr,cg,cb)] or LINE(p,px,py,cr,cg,cb)))')
+      -- A box ends where its top does in the picture, not further back
+      t = swap(t, " local mat=material(front+1,front+h,math.floor((x0+x1)/2),math.min(front+1,D-1))\n   local zback=part[7] and z+part[7] or zb",
+        " local mat=material(front+1,front+h,math.floor((x0+x1)/2),math.min(front+1,D-1))\n   local zback=part[7] and (part[16] and z+part[7] or math.max(z+part[7],zb)) or zb")
+      -- Behind its top's picture a box goes on in the top's colour, not its front's
+      t = swap(t, ' box(x+x0,0,zback,x+x1,H,zf,mat)\n', ' box(x+x0,0,zback,x+x1,H,zf,mat)\n   BEHIND(emit,sample,is,x,z,x0,x1,first,front,h,H+(part[11] or 0),zback+(part[11] or 0),part[11] or 0)\n')
+      t = swap(t, " keepMode=part[9] and true or false\n", " keepMode=part[9] and true or false\n  if solid~=nil then x0,x1,front,h=REACH(is,part,x0,x1,front,h,W,D) end\n")
+      return swap(t, 'local zc=z+cyp\n', 'local zc=z+cyp\n   BALL(emit,sample,is,x,z,B,R,cxp,cyp,(r.name:find("center_desk",1,true) or r.name:find("league",1,true)),part[15]) goto nextpart\n')
+    end,
+    -- The counters: each ball is 12 pixels wide, and the wall seen over the keyboard isn't part of the laptop
+    -- A straw mat floor's edge is drawn as a low step. The voxel mod lifts the whole room by it, which leaves the doormat in a hole and
+    -- everything half a block from where the game has it.
+    ['lib/Gen3Elevation.lua'] = function(t)
+      -- Its height maps are of Emerald's own maps. A hack's map of another size gets its heights from its blocks, as maps without one do.
+      t = swap(t, "if drawn and drawn.cells then\n  assert(l.width>=drawn.w and l.width<=drawn.w+1 and l.height>=drawn.h and l.height<=drawn.h+1,'Height-map dimensions disagree with '..def.id)\n",
+        'if drawn and drawn.cells and l.width>=drawn.w and l.width<=drawn.w+1 and l.height>=drawn.h and l.height<=drawn.h+1 then\n')
+      t = swap(t, 'local raised=M.RAISED[def.id]\n', 'local raised\n')
+      -- The way up to the Battle Arena and the floor under its machine are as high as the rest of that floor
+      t = swap(t, 'steps={},\n mids={[0x201]=true,', 'steps={},\n mids={[0x2A2]=true,[0x280]=true,[0x201]=true,')
+      -- The machine itself stands on the lower floor
+      t = swap(t, 'local d=def and M.DAIS[def.id];if not d then return end\n if d.low then', 'local d=def and M.DAIS[def.id];if not d then return end\n'
+        .. ' if def.id=="EM_BATTLE_FRONTIER_BATTLE_ARENA_LOBBY" then for _,c in pairs(cells)do if c.mid==0x280 and c.prop then c.prop.groundHeight=0 end end end\n if d.low then')
+      -- Lavaridge's gym has ledges of a few pixels between walls that are drawn straight on past them
+      t = swap(t, 'local drop={[0x38]', 'local drop=l.pair=="building__lavaridge_gym" and {} or {[0x38]')
+      t = swap(t, "elseif raw and raw.coll~=7 then pins[x..':'..y]=0 end", "elseif raw and raw.coll~=7 then pins[x..':'..y]=dais.fall and y>4 and dais.fall(y,l.height) or 0 end")
+      return swap(t, "if not raised and tostring(l.pair):find('generic_building') then", 'if false then')
+    end,
+    -- Lavaridge's walls seen from above run into the walls across them: they start at those walls' fronts, not two blocks behind, and
+    -- go on to the next one or to the statue at their end
+    ['lib/Gen3Partition.lua'] = function(t)
+      t = swap(t, " local x,z=c.cx*16,c.cy*16\n", " local x,z=c.cx*16,c.cy*16\n local z0,z1,open=z,z+16\n if c.secondary=='lavaridge_gym' then z0,z1,open=JOINT(cells,c,z) if not z0 then return end end\n")
+      t = swap(t, 'quad({{x0,H,z},{x1,H,z},{x1,H,z+16},{x0,H,z+16}},topTex,1)', 'quad({{x0,H,z0},{x1,H,z0},{x1,H,z1},{x0,H,z1}},topTex,1)')
+      t = swap(t, 'quad({{sx,y1,z},{sx,y1,z+16},{sx,y0,z+16},{sx,y0,z}},uv,d[3])', 'quad({{sx,y1,z0},{sx,y1,z1},{sx,y0,z1},{sx,y0,z0}},uv,d[3])')
+      t = swap(t, 'quad({{sx,y1,z+16},{sx,y1,z},{sx,y0,z},{sx,y0,z+16}},uv,d[3])', 'quad({{sx,y1,z1},{sx,y1,z0},{sx,y0,z0},{sx,y0,z1}},uv,d[3])')
+      t = swap(t, "if not wall(cells[c.cx..':'..(c.cy+1)]) then\n  local zf=z+16", "if not open and not wall(cells[c.cx..':'..(c.cy+1)]) then\n  local zf=z1")
+      return swap(t, "if not wall(cells[c.cx..':'..(c.cy-1)]) then", "if z0==z and not wall(cells[c.cx..':'..(c.cy-1)]) then")
+    end,
+    -- The Pokémon Centers' stairs have rails, whose picture is the teal wall with an orange edge on both sides of the steps
+    ['lib/Gen3Stairs.lua'] = function(t)
+      local from = t:find("  local rail=solid(source(r.east and 29 or 2,15))", 1, true)
+      local to = t:find("  return\n end\n local s=c.shape", 1, true)
+      assert(from and to, 'the voxel mod has changed: Gen3Stairs')
+      t = t:sub(1, from - 1) .. [[
+  local function pixel(x,y)local mid,u,v=source(x,y);return tex(mid,u+.5,v+.5)end
+  local function strip(a,b,c,d,x,y,shade)local u=pixel(x,y);face({a,b,c,d},{u,u,u,u},shade)end
+  for _,s in ipairs({{11,0},{depth-8,24}})do
+   local Z,rows=oz+s[1],s[2]
+   for x=0,30 do
+    local q=math.floor(x/2)
+    local edge=rows+(r.down and math.max(8,14-q)or math.min(8,q))
+    local function top(X)
+     if r.down then return X<22 and 8-(22-X)*20/24 or 8 end
+     return math.max(8,26-X*20/24)
+    end
+    local L,R=ox+x,ox+x+1
+    local a,b=top(x),top(x+1)
+    for n=0,2 do
+     strip({L,a,Z-3+n},{R,b,Z-3+n},{R,b,Z-2+n},{L,a,Z-2+n},x,edge+n,1)
+    end
+    local low=r.down and x<x1 and -20 or 0
+    for n=0,4 do
+     strip({L,a-n,Z},{R,b-n,Z},{R,n==4 and low or b-n-1,Z},{L,n==4 and low or a-n-1,Z},x,edge+3+n,.92)
+     strip({R,b-n,Z-3},{L,a-n,Z-3},{L,n==4 and low or a-n-1,Z-3},{R,n==4 and low or b-n-1,Z-3},x,edge+3+n,.75)
+    end
+   end
+   strip({ox+31,8,Z},{ox+31,8,Z-3},{ox+31,0,Z-3},{ox+31,0,Z},24,rows+13,.8)
+  end
+]] .. t:sub(to)
+      -- The players' own houses have their stairs behind a doorway as well. It's a row further forward than the rest of the wall, which the
+      -- voxel mod evens out: with the doorway's picture as it is, and no ladder in its place.
+      local a, b, c, d
+      t, a = t:gsub("and M%.wallKind%(s%)=='up' then", 'and s.mid==0x211 then')
+      t, b = t:gsub('if n and n~=s and n%.pair==s%.pair and n%.collision==7 and not n%.prop and not M%.wallKind%(n%) then', 'if n and n.pair==s.pair and (n==s or n.collision==7) and not n.prop then')
+      t, c = t:gsub('local u0,u1=dx==1 and %.25 or nil,dx==%-1 and %.75 or nil', 'local u0,u1')
+      t, d = t:gsub('if t and t%.pair==n%.pair and t%.collision==7 and not t%.prop and not M%.wallKind%(t%) then', 'if t and t.pair==n.pair and not t.prop then')
+      assert(a == 1 and b == 1 and c == 1 and d == 1, "the voxel mod has changed: the stairs in the players' houses")
+      return t
+    end,
+    -- Where a harbor's fence turns the corner it is a rail in its own colours with daylight under it, not a solid grey block
+    ['lib/Gen3Fence.lua'] = function(t)
+      return swap(t, 'box(X+x,h1-1,zf-d,X+x+1,h1,zf,bodySw or swatch(x,y))',
+        'if y<top+3 or h1<4 then local k=x<8 and ({0,1,3,0,3,0})[x-1] or 15-({0,1,3,0,3,0})[14-x] box(X+x,h1-1,zf-d,X+x+1,h1,zf,swatch(k,4)) end')
+    end,
+    -- The way down in Sootopolis's gym is a hole in the floor, not a ladder that stands on it
+    ['lib/Gen3TileShape.lua'] = function(t)
+      return swap(t, 'if behavior==0x61 then', "if behavior==0x61 and not (mid==0x21C and tostring(secondary):find('sootopolis_gym')) then")
+    end,
+    ['data/gen3_pixel_furniture_b.lua'] = function(t)
+      t = t:gsub('{3,14,20,0,true,8,nil,"ball"', '{3,15,20,0,true,8,nil,"ball"'):gsub('{82,93,20,0,true,8,nil,"ball"', '{81,93,20,0,true,8,nil,"ball"')
+      local n
+      t, n = t:gsub('{65,79,%-4,16,true,%-7}', '{69,79,-4,16,true,-7},{65,69,-1,13,true,-2}')
+      assert(n == 2, 'the voxel mod has changed: the Pokémon Center counters')
+      local function change(name, parts)
+        local count
+        t, count = t:gsub('({"' .. name .. '","[%w_]+",{.-}},)(%b{})(,[^\n]*)', function(before, _, after)
+          return before .. parts .. after
+        end)
+        assert(count == 1, 'the voxel mod has changed: ' .. name)
+      end
+      -- The teacher's desk starts at its own top edge
+      change('em_school_teacher_desk', '{{0,32,22,8,true,10}}')
+      -- The cot's own grey and white aren't the floor's
+      t, n = t:gsub('({"em_rust_cot"[^\n]-){892,908,812,811,570}', '%1{900}')
+      assert(n == 1, 'the voxel mod has changed: em_rust_cot')
+      -- The lobby's furniture stands on the floor that is round it, not all on the wooden one
+      t, n = t:gsub('({"em_arena_[^\n]-{513,514,515,516,517,523,522}[^\n]-{)lift=0}', '%1floorFrom="neighbour",lift=0}')
+      assert(n > 10, 'the voxel mod has changed: the Battle Arena')
+      -- The screen on a stand in front of the Battle Palace's sofas
+      for _, last in ipairs({680, 683}) do
+        t, n = t:gsub('({"em_palace_sofa_a_[^\n]-{662,561,' .. last .. '})},{({0,32,30,9)', '%1,{670,513,513}},{{0,16,29,26,true,28,53,"card"},%2')
+        assert(n == 1, 'the voxel mod has changed: the Battle Palace')
+      end
+      -- Its colours aren't the floor's
+      t, n = t:gsub('({"em_palace_sofa_a_[^\n]-513,515,519,527,534,546),670}', '%1}')
+      assert(n == 2, 'the voxel mod has changed: the Battle Palace')
+      -- This table stands on a rug as well
+      t, n = t:gsub('({"em_rust_small_table"[^\n]-){{2,30,22,9,false,1}},{892,908,812,811}', '%1{{2,30,22,9,false,0}},{892,908,812,811,574,566}')
+      assert(n == 1, 'the voxel mod has changed: em_rust_small_table')
+      -- Each of those sofas has a corner, 24 pixels wide, and a seat beside it
+      t, n = t:gsub('({"em_palace_sofa_a_[^\n]-){0,32,30,9([^\n]-){32,48,30,9', '%1{0,24,30,9%2{24,48,30,9')
+      assert(n == 2, 'the voxel mod has changed: the sofas on the left')
+      t, n = t:gsub('({"em_palace_sofa_b_[^\n]-){0,16,30,9([^\n]-){16,48,30,9', '%1{0,24,30,9%2{24,48,30,9')
+      assert(n == 2, 'the voxel mod has changed: the sofas on the right')
+      -- Between their legs it's as dark as their outline, not the seat's white
+      for part, dark in pairs({['a_2A8'] = '{32,36}', ['a_2AB'] = '{32,36}', ['b_2AA'] = '{11,36}', ['b_2AD'] = '{11,36}'}) do
+        t, n = t:gsub('({"em_palace_sofa_' .. part .. '"[^\n]-){%d+,%d+}}(,{[^\n]-){%d+,%d+}}}', '%1' .. dark .. '}%2' .. dark .. '}}')
+        assert(n == 1, 'the voxel mod has changed: the sofas in the Battle Palace')
+      end
+      -- The contest stage has a row of seats round it. The mat beside them lies flat
+      for _, kerb in ipairs({{'268', '{{0,8,15,3,true,0},{8,16,4,3,true,0}}'}, {'269', '{{0,16,4,3,true,0}}'},
+        {'26A', '{{8,16,15,3,true,0},{0,8,4,3,true,0}}'}, {'270', '{{0,8,15,3,true,0}}'}, {'272', '{{8,16,15,3,true,0}}'},
+        {'278', '{{0,8,7,3,true,0},{0,16,12,3,true,8}}'}, {'279', '{{0,16,12,3,true,8}}'},
+        {'27A', '{{8,16,7,3,true,0},{0,16,12,3,true,8}}'}}) do
+        for _, last in ipairs({'', '_g'}) do change('em_contest_kerb_' .. kerb[1] .. last, kerb[2]) end
+      end
+      -- The pyramid's stone cones are part of the wall's picture
+      t, n = t:gsub('{"em_pyramid_fire_20C"[^\n]*\n', '')
+      assert(n == 1, 'the voxel mod has changed: em_pyramid_fire_20C')
+      -- Devon's glass cases: the glass, and the shelf it stands on
+      change('em_devon_showcase', '{{0,16,21,9,false,21},{0,16,12,8,true,3,nil,nil,true,nil,9}}')
+      t, n = t:gsub('({"em_devon_showcase"[^\n]-),15,nil,{lift=0}}', '%1,17,nil,{lift=0}}')
+      assert(n == 1, 'the voxel mod has changed: em_devon_showcase')
+      -- Low tables get their legs
+      change('em_hall_oval_table', '{{2,46,23,4,true,0,nil,nil,true,nil,3},{5,10,27,3,true,25,nil,nil,true},{38,43,27,3,true,25,nil,nil,true}}')
+      change('em_rust_table', '{{2,46,23,4,true,0,nil,nil,true,nil,3},{5,10,27,3,true,25,nil,nil,true},{38,43,27,3,true,25,nil,nil,true}}')
+      change('em_rest_table', '{{2,30,23,4,true,0,nil,nil,true,nil,3},{5,10,27,3,true,25,nil,nil,true},{22,27,27,3,true,25,nil,nil,true}}')
+      t, n = t:gsub('({"em_rest_table"[^\n]-,nil),8},', '%1,4,nil,{lift=0}},')
+      assert(n == 1, 'the voxel mod has changed: em_rest_table')
+      change('em_gb_tea_table', '{{2,30,23,4,true,3,nil,nil,true,nil,3},{4,7,27,3,true,25,nil,nil,true},{25,28,27,3,true,25,nil,nil,true}}')
+      change('em_gb_tea_table_b', '{{2,30,23,4,true,3,nil,nil,true,nil,3},{4,7,27,3,true,25,nil,nil,true},{25,28,27,3,true,25,nil,nil,true}}')
+      -- The cot on Rustboro's rug, from its own top edge
+      change('em_rust_cot', '{{12,36,9,8,true,0,nil,nil,true},{12,36,22,6,false,10,nil,nil,true}}')
+      -- So do the ship's green beds
+      change('em_ship_bed_w', '{{8,31,9,7,true,4,nil,nil,true},{8,31,26,5,false,10,nil,nil,true}}')
+      change('em_ship_bed_e', '{{1,24,9,7,true,4,nil,nil,true},{1,24,26,5,false,10,nil,nil,true}}')
+      -- The fan club's sofas and table stand on its rug: the plain part of it, not the yellow floor or the rug's edge
+      for _, name in ipairs({'em_fanclub_sofa', 'em_fanclub_armchair_w', 'em_fanclub_armchair_e'}) do
+        t, n = t:gsub('({"' .. name .. '"[^\n]-){553,561,', '%1{561,553,')
+        assert(n == 1, 'the voxel mod has changed: ' .. name)
+      end
+      t, n = t:gsub('({"em_fanclub_table"[^\n]-){513,', '%1{561,513,')
+      assert(n == 1, 'the voxel mod has changed: em_fanclub_table')
+      change('em_fanclub_cabinet_242', '{{0,32,8,22,true,0,nil,nil,true}}')
+      local function blocks(from, to)
+        t, n = t:gsub(from, to)
+        assert(n > 0, 'the voxel mod has changed: ' .. from)
+      end
+      -- The League's counters run into corners that are plain floor by now, and Steven's table has a book on it in this block set
+      blocks('("em_league_center_desk","pokemon_center",{{)627,', '%1628,')
+      blocks('("em_league_counter_e","pokemon_center",{{592,637,553,628,)629}', '%1628}')
+      change('em_league_counter_e', '{{1,16,20,11,true,-7,nil,nil,true},{1,80,20,11,true,13,nil,nil,true},{3,15,20,0,true,8,nil,"ball",true,nil,11}}')
+      -- Two of Trainer Hill's challenges have round posts
+      local posts = ''
+      for _, post in ipairs({{0x287, 0x28F, 0x297, 0x29B}, {0x2C7, 0x267, 0x2D7, 0x2DB}}) do
+        posts = posts .. ('{"em_th_post_%x","trainer_hill",{{%d},{%d},{%d}},{{0,16,20,26,true,8,nil,"disc"}},{%d},nil,26,nil,{lift=0,maxH=26}},\n')
+          :format(post[1], unpack(post))
+      end
+      t = swap(t, '{"em_th_stool"', posts .. '{"em_th_stool"')
+      -- The Battle Pike has a doorway here
+      t, n = t:gsub('{"em_pike_table"[^\n]*\n', '')
+      assert(n == 1, 'the voxel mod has changed: em_pike_table')
+      -- The gold of a rug's edge isn't the floor behind a statue with a gold ball on it
+      blocks('("em_pike_armchair_[^\n]-{705,729,730),734,736,739,742,832,856,706,724', '%1')
+      -- The Day Care's pickets are thin
+      change('em_daycare_fence', '{{0,16,0,15,true,0,13,"card"}}')
+      change('em_daycare_fence_corner', '{{8,16,0,15,true,0,13,"card"},{0,8,5,10,true,-9,nil,nil,true}}')
+      blocks('("em_steven_table","generic_building",{{744,745,745,746},{752,753,)753', '%1721')
+      change('em_steven_table', '{{2,62,23,4,true,0,nil,nil,true,nil,3},{4,9,27,3,true,25,nil,nil,true},{55,60,27,3,true,25,nil,nil,true}}')
+      blocks('("em_steven_table"[^\n]-,nil),6}', '%1,4,nil,{lift=0}}')
+      -- Each arm of the battle tents' counters ends where it does in the picture
+      change('em_tent_counter_left', '{{1,6,50,6,true,0},{6,12,53,6,true,0},{12,24,56,6,true,0},{15,32,15,6,true,0},{24,56,56,6,true,44},{24,56,69,2,true,63,nil,nil,true},{56,64,56,6,true,44}}')
+      -- The Battle Dome's have a panel on the inside
+      change('em_tent_counter_right', '{{0,40,56,6,true,44},{40,52,56,6,true,0},{52,58,53,6,true,0},{58,63,50,6,true,0},{32,49,15,6,true,0}}')
+      change('em_dome_counter_w', '{{0,16,56,7,true,0,nil,nil,true},{0,32,56,7,true,48,nil,nil,true},{16,24,47,3,true,8}}')
+      change('em_dome_counter_e', '{{16,32,56,7,true,0,nil,nil,true},{0,32,56,7,true,48,nil,nil,true},{8,16,47,3,true,8}}')
+      local extra = {
+        -- May's television, switched off
+        '{"em_may_tv_off","brendans_mays_house",{{2},{691}},{{0,16,3,20,true,-3,11}},{513},nil,20,nil,{lift=0}},',
+        -- The Exchange Service Corner's middle shelf and its counter, whose sides are as high as its front
+        '{"em_exchange_shelf","battle_frontier",{{776,777,778},{784,785,786}},{{0,48,7,24,true,1,0,nil,true}},{953},nil,24,nil,{lift=0,maxH=28}},',
+        '{"em_exchange_side_w","battle_frontier",{{752},{902},{902},{902},{902},{1016}},{{0,16,85,10,true,8,nil,nil,true}},{953},nil,10,nil,{lift=0}},',
+        '{"em_exchange_side_e","battle_frontier",{{754},{902},{902},{902},{902},{1020}},{{0,16,85,10,true,8,nil,nil,true}},{953},nil,10,nil,{lift=0}},',
+        '{"em_exchange_front","battle_frontier",{{1010}},{{0,16,5,10,true,-4,nil,nil,true}},{953},nil,10,nil,{lift=0}},',
+        -- The low blocks in Mossdeep's gym have the wall's colours, but they are no walls
+        '{"em_mossdeep_block","mossdeep_gym",{{532}},{{0,16,10,5,true,0,nil,nil,true}},{522},nil,5,nil,{lift=0}},',
+        -- The machine in this lounge stands in front of the wall
+        '{"em_lounge_machine","battle_frontier",{{917},{2},{933}},{{0,16,20,19,true,14,nil,nil,true}},{968,969},nil,19,nil,{lift=0}},',
+        -- The low walls in Lilycove's fan club, each with something in front of it
+        '{"em_fan_wall_w","generic_building",{{777,763,764},{771,771,772},{643,644,780},{651,652,548}},{{0,47,21,24,true,10,nil,nil,true},{1,31,58,4,false,41,nil,nil,true}},{547,548,569},nil,24,nil,{lift=0,maxH=24}},',
+        '{"em_fan_wall_e","generic_building",{{762,763,763},{770,771,771},{778,616,617},{549,624,625}},{{1,48,21,24,true,10,nil,nil,true},{17,31,40,15,true,33},{33,47,40,15,true,33}},{547,548,569},nil,24,nil,{lift=0,maxH=24}},',
+        -- One of the Trick House's jars stands right at the wall
+        '{"em_trick_pot_215","trick_house_puzzle",{{533}},{{1,15,6,9,true,0,nil,"disc"}},{528},nil,9,nil,{lift=0}},',
+        -- The partitions between the counters upstairs in a Pokémon Center: from the wall to the machine at their end
+        '{"em_center_link_wall_a","pokemon_center",{{575},{583},{591},{731},{739}},{{1,15,55,16,true,10,nil,nil,true},{2,14,72,6,true,71},{1,15,59,11,true,56,nil,nil,nil,nil,6}},{514,531,523},nil,16,32,{lift=0,maxH=32}},',
+        '{"em_center_link_wall_b","pokemon_center",{{575},{583},{591},{730},{738}},{{1,15,55,16,true,10,nil,nil,true},{2,14,72,6,true,71},{1,15,59,11,true,56,nil,nil,nil,nil,6}},{514,531,523},nil,16,32,{lift=0,maxH=32}},',
+        '{"em_center_link_wall_pc","pokemon_center",{{575},{583},{678},{4},{694}},{{1,15,39,16,true,10,nil,nil,true},{0,16,63,5,true,57},{0,16,47,9,true,48,nil,"card",nil,nil,5}},{514,531,523},nil,16,32,{lift=0,maxH=32}},',
+        -- The Trick House's doors are one block high
+        '{"em_trick_door","trick_house_puzzle",{{617}},{{0,16,2,13,true,0,nil,nil,true}},{520},nil,13,nil,{lift=0}},',
+        -- The screen in the Hall of Fame stands out from the wall
+        '{"em_hof_screen","cable_club",{{720,721,721,722,723},{728,729,729,730,731},{736,737,737,738,739}},{{8,72,23,24,true,21,nil,nil,true}},{758},nil,24,nil,{lift=0,maxH=24}},',
+        -- The stairs' hut on the department store's roof
+        '{"em_store_roof_hut","shop",{{590,591,565},{598,599,573},{606,607,581}},{{0,48,15,32,true,0,nil,nil,true}},{586},nil,32,nil,{lift=0,maxH=32}},',
+        -- Lanette's other shelves, with other things in front of them, and the box on top of one
+        '{"em_lan_shelf_232","lab",{{536,537},{544,545},{552,562}},{{0,32,2,21,true,0,nil,nil,true},{0,15,34,12,true,25},{17,31,39,8,true,32}},{514},nil,21,nil,{lift=0,maxH=30}},',
+        '{"em_lan_shelf_23A","lab",{{536,537},{544,545},{552,570},{562,578}},{{0,32,2,21,true,0,nil,nil,true},{0,15,34,12,true,25},{17,31,47,16,true,32},{1,15,55,8,true,48}},{514},nil,21,nil,{lift=0,maxH=30}},',
+        '{"em_lan_low_shelf","lab",{{566,549},{556,557},{564,565}},{{0,32,26,20,true,5,nil,nil,true,nil,nil,{2,20}},{8,23,8,7,true,2,nil,nil,nil,nil,20}},{514},nil,20,nil,{lift=0}},',
+      }
+      t, n = t:gsub('({"em_lab_low_shelf_236")', function(line) return table.concat(extra, '\n') .. '\n' .. line end)
+      assert(n == 1, 'the voxel mod has changed: em_lab_low_shelf_236')
+      -- The ring in Dewford's gym ends where its steps do
+      change('em_dewford_ring', '{{1,63,8,7,true,0},{1,6,1,6,true,0,nil,nil,nil,nil,7},{58,63,1,6,true,0,nil,nil,nil,nil,7}}')
+      -- The ropes hang between thin posts
+      for mid = 0x2DB, 0x2E0 do change(('em_dome_rope_%X'):format(mid), '{{0,16,0,15,true,0,13,"card"}}') end
+      -- The game corner's prize counter reaches back to the wall under its roof (`KIOSK`)
+      change('em_mgc_prize_counter', '{{0,16,26,12,true,0,0,nil,true,[16]=true},{96,112,26,12,true,0,0,nil,true,[16]=true},{16,96,26,12,true,14,nil,nil,true}}')
+      -- The half door in Mossdeep's counter stands shut
+      change('em_mgc_bench', '{{0,48,9,4,false,-3,nil,nil,true},{64,112,9,4,false,-3,nil,nil,true},{48,64,0,11,true,0,nil,nil,true}}')
+      -- The beach house's machine stands on a table
+      change('em_seashore_stool', '{{0,16,24,3,true,16,nil,nil,true,nil,4},{1,5,27,4,true,25,nil,nil,true},{11,15,27,4,true,25,nil,nil,true},{2,14,3,19,true,1,nil,nil,true,nil,7}}')
+      t, n = t:gsub('({"em_seashore_stool","seashore_house",){{551}}(.-){556,530,542},nil,8,', '%1{{543},{551}}%2{556,530,542,522,514},nil,4,')
+      assert(n == 1, 'the voxel mod has changed: em_seashore_stool')
+      -- The Battle Dome's screens stand on the end of the counter
+      for _, name in ipairs({'em_dome_capsule_392', 'em_dome_capsule_393'}) do
+        change(name, '{{0,16,24,7,true,16,nil,nil,true},{1,15,6,18,true,4,nil,nil,true,nil,7}}')
+      end
+      -- The lab's computers stand on the desk, which goes on behind them, without the floor's colour on top
+      for _, name in ipairs({'em_lab_side_desk_230', 'em_lab_side_desk_23B'}) do
+        change(name, '{{0,16,39,7,false,16},{0,16,15,7,true,9,nil,nil,nil,nil,nil,{4,39}},{1,15,8,7,true,1,nil,nil,nil,nil,7,{4,4}}}')
+      end
+      -- And Lanette's and the Weather Institute's, two to a desk or one
+      local function computers(name, front, wide, ink)
+        local width = wide and 32 or 16
+        change(name, ('{{0,%d,%d,7,false,16},{0,%d,15,7,true,9,nil,nil,nil,nil,nil,{4,%d}},{1,15,8,7,true,1,nil,nil,nil,nil,7,{4,5}}%s}'):format(
+          width, front, width, ink, wide and ',{17,31,8,7,true,1,nil,nil,nil,nil,7,{20,5}}' or ''))
+        t, n = t:gsub('({"' .. name .. '"[^\n]-,nil),7},', '%1,7,nil,{lift=0}},')
+        assert(n <= 1)
+        t = t:gsub('({"' .. name .. '"[^\n]-,nil),17,nil,{lift=0}},', '%1,7,nil,{lift=0}},')
+      end
+      computers('em_lab_table', 39, true, 36)
+      computers('em_lab_table_264', 39, true, 36)
+      computers('em_wi_desk', 39, false, 36)
+      computers('em_lan_table', 23, true, 21)
+      computers('em_lan_appliance', 23, false, 21)
+      return t
+    end,
+  }
+  -- Papermon's camera looks down at this angle; a face with this shade is wound the way it faces already
+  local lean = math.rad(90 - 48.68)
+  E.PALM = isPalm
+  function E.LAB(top)
+    -- The Weather Institute's walls are built like other rooms'
+    if top < 0x250 then return top == 0x209 and top or 0x208, 0x20A end
+  end
+  local UPPER, LOWER = {[0x206] = true, [0x22B] = true}, {[0x20E] = true, [0x233] = true}
+  function E.JOINT(cells, c, z)
+    local function beside(set)
+      for d = -1, 1, 2 do
+        local n = cells[(c.cx + d) .. ':' .. c.cy]
+        if n and set[n.mid] then return true end
+      end
+    end
+    -- One that comes from further back goes straight through
+    local function through(rows)
+      local n = cells[c.cx .. ':' .. (c.cy - rows)]
+      return n and n.mid == 0x20C
+    end
+    if beside(UPPER) and not through(1) then return end
+    local from = beside(LOWER) and not through(2) and z + 12 or z
+    local s = cells[c.cx .. ':' .. (c.cy + 1)]
+    if s and s.mid == 0x214 then return from, z + 44, true end
+    if s and s.mid == 0x215 then return from, z + 32 end
+    return from, z + 16
+  end
+  function E.LINE(p, x, y, r, g, b)
+    if r * .3 + g * .59 + b * .11 > .4 then return false end
+    local ts = p.ts
+    for _, mid in ipairs(p.recipe.pixelGround or {}) do
+      local u, v = mid % ts.cols * 16 + x % 16, floor(mid / ts.cols) * 16 + y % 16
+      if v < ts.rows * 16 then
+        local R, G, B, A = ts.imageData:getPixel(u, v)
+        local r2, g2, b2, a2 = ts.overImageData:getPixel(u, v)
+        if a2 > .5 then R, G, B = r2, g2, b2 end
+        if abs(R - r) + abs(G - g) + abs(B - b) < .01 then return false end
+      end
+    end
+    return true
+  end
+  function E.BEHIND(emit, sample, is, x, z, x0, x1, first, front, h, H, zback, raise)
+    local near = z + first + h + raise
+    if near - zback < .1 or first > front then return end
+    local px, py = floor((x0 + x1) / 2), min(front, first + 1)
+    while px < x1 and not is(px, py) do px = px + 1 end
+    if px == x1 then return end
+    emit({{x + x0, H + .01, zback}, {x + x1, H + .01, zback}, {x + x1, H + .01, near}, {x + x0, H + .01, near}}, sample(px, py), 1)
+  end
+  -- A part's box stops a pixel short of its dark outline in some of the voxel mod's recipes: it reaches over it here
+  function E.REACH(is, part, x0, x1, front, h, W, D)
+    if part[8] or part[11] then return x0, x1, front, h end
+    local top, last = max(0, part[6] or 0), min(D - 1, front + h)
+    local function dark(x, y) return is(x, y) and E.DARK(x, y) end
+    local function column(x)
+      if x < 0 or x >= W then return end
+      local n = 0
+      for y = top, last do if dark(x, y) then n = n + 1 end end
+      return n > (last - top + 1) * .7
+    end
+    if not column(x0) and column(x0 - 1) then x0 = x0 - 1 end
+    if not column(x1 - 1) and column(x1) then x1 = x1 + 1 end
+    local function row(y)
+      if y >= D then return end
+      local n = 0
+      for x = x0, x1 - 1 do if dark(x, y) then n = n + 1 end end
+      return n > (x1 - x0) * .7
+    end
+    if not row(last) and row(last + 1) then h = h + 1 end
+    return x0, x1, front, h
+  end
+  function E.CHAIR(recipe)
+    local chairs = CHAIRS['building__' .. (recipe.secondary or '')]
+    if not chairs or #recipe.rows ~= 1 or #recipe.rows[1] ~= 1 then return false end
+    for _, side in ipairs({'left', 'right', 'back'}) do
+      for _, mid in ipairs(chairs[side] or {}) do if mid == recipe.rows[1][1] then return true end end
+    end
+    return false
+  end
+  function E.CROWN(recipe, n)
+    local room = n == 2 and recipe.name:match('^em_(%a+)_plant')
+    if room and BUSHES[room] then
+      -- It stands over the middle of its pot, on a short stem
+      local pot = recipe.parts[1]
+      return {0, 16, 16, 0, true, 1, nil, 'ball', nil, nil, pot[4] + 3, [15] = (pot[6] + pot[3] + 1) / 2 + pot[4]}
+    end
+  end
+  function E.BALL(emit, sample, is, x, z, height, R, px, py, counter, middle)
+    local X, Y, Z = x + px, height + R, z + (middle or py + height)
+    local s, c = math.cos(lean), math.sin(lean)
+    -- The counter's picture has the ball in it too, and that part gets the counter's own colour
+    if counter then
+      for j = floor(py - R), math.ceil(py + R) - 1 do for i = floor(px - R), math.ceil(px + R) - 1 do
+        if (i + .5 - px) ^ 2 + (j + .5 - py) ^ 2 < (R + .8) ^ 2 then
+          local a, b = x + i, z + j + height
+          emit({{a, height + .05, b}, {a + 1, height + .05, b}, {a + 1, height + .05, b + 1}, {a, height + .05, b + 1}}, sample(px, 4), 1)
+        end
+      end end
+    end
+    local function at(u, v)
+      local d = math.sqrt(u * u + v * v)
+      if d > R then u, v = u * R / d, v * R / d end
+      local w = math.sqrt(max(0, R * R - u * u - v * v))
+      return {X + u, Y - v * c + w * s, Z + v * s + w * c}
+    end
+    for j = floor(py - R), math.ceil(py + R) - 1 do for i = floor(px - R), math.ceil(px + R) - 1 do
+      local u, v = i - px, j - py
+      -- A pixel with a corner inside the outline
+      local near = max(0, u, -u - 1) ^ 2 + max(0, v, -v - 1) ^ 2
+      if near < R * R - .5 and is(i, j) then emit({at(u, v), at(u + 1, v), at(u + 1, v + 1), at(u, v + 1)}, sample(i, j), P.ROUND) end
+    end end
+  end
+  function HOST.source(rel)
+    if not TEXTS[rel] then
+      local text = H.read(folder .. '/' .. rel):gsub('\r\n', '\n')
+      TEXTS[rel] = EXPOSE[rel] and EXPOSE[rel](text) or text
+    end
+    return TEXTS[rel]
+  end
+  function HOST.note() end
+  function HOST.progress() end
+  function HOST.load() return H.chunk('behaviors', E)() end
+  function HOST.atlas(pair)
+    local ts = H.Tiles.get(pair)
+    local a = assert(loadstring(H.read(H.data .. '/atlas/' .. pair .. '.lua')))()
+    return {cols = ts.cols, rows = ts.rows, mids = a.mids, behaviors = a.behaviors, image = ts.imageData, over = ts.overImageData}
+  end
+  local names = {'NONE', 'TOWN', 'CITY', 'ROUTE', 'UNDERGROUND', 'UNDERWATER', 'OCEAN_ROUTE', 'UNKNOWN', 'INDOOR', 'SECRET_BASE'}
+  HOST.maps = setmetatable({}, {__index = function(t, id)
+    local raw = H.raw()['EM_' .. id:gsub('^MAP_', '')]
+    if not raw then return end
+    local w, blocks = raw.width, raw.blocks
+    local m = {width = w, height = raw.height, pair = raw.pair, mapType = 'MAP_TYPE_' .. names[raw.mapType + 1]}
+    -- What the game repeats past the map's edge
+    m.border, m.borderWidth, m.borderHeight = raw.border, raw.borderWidth, raw.borderHeight
+    local layout = H.maps()['EM_' .. id:gsub('^MAP_', '')].midLayout
+    -- The sea's own block goes where a rock stands
+    m.rocks = {}
+    local sea = {}
+    if raw.pair:sub(1, 9) == 'general__' then
+      local function at(x, y) return x >= 0 and y >= 0 and x < w and y < raw.height and bit.band(blocks[y * w + x + 1], 0x3FF) end
+      for y = 0, raw.height - 2 do for x = 0, w - 2 do
+        local k = ROCKS[at(x, y)]
+        if k and at(x + 1, y) == k[2] and at(x, y + 1) == k[3] and at(x + 1, y + 1) == k[4] then
+          m.rocks[#m.rocks + 1] = {x, y, k}
+          for j = 0, 1 do for i = 0, 1 do sea[(y + j) * w + x + i] = 0x170 end end
+        end
+      end end
+    end
+    -- Lilycove Museum's partitions, whose tops are painted over the wall and the floor behind them: what they hide goes there, and `P.build`
+    -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
+    local hidden = {}
+    m.partitions, m.pines, m.stones = {}, {}, {}
+    for i = 1, w * raw.height do
+      local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
+      if raw.pair == 'general__lavaridge' and mid == 0x2D8 then m.pines[#m.pines + 1] = {x, y} end
+      if Made.isStone(raw.pair, mid) then m.stones[#m.stones + 1] = {x = x, z = y, pair = raw.pair, mid = mid} end
+      if raw.pair == 'building__lilycove_museum' and mid == 0x204 and bit.band(blocks[i + w] or 0, 0x3FF) == 0x20C then
+        local from = y
+        while from > 0 do
+          local up = bit.band(blocks[(from - 1) * w + x + 1], 0x3FF)
+          if up ~= 0x211 and up ~= 0x212 and up ~= 0x28B then break end
+          from = from - 1
+        end
+        m.partitions[#m.partitions + 1] = {x = x, from = from, to = y}
+        for j = from, y + 2 do hidden[j * w + x] = j == 0 and 0x20B or j == 1 and 0x213 or j == 2 and 0x203 or 0x202 end
+      elseif id == 'MAP_ROUTE114_FOSSIL_MANIACS_HOUSE' then
+        if mid == 0x316 or mid == 0x317 then hidden[i - 1] = 0x21D elseif mid == 0x2AE or mid == 0x2AF then hidden[i - 1] = 0x221 end
+      end
+    end
+    -- The voxel mod's height maps raise some rocks out of the sea
+    local levels = #m.rocks > 0 and P.levels()['EM_' .. id:gsub('^MAP_', '')]
+    if levels then
+      local tokens = {}
+      for token in levels[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+      for _, rock in ipairs(m.rocks) do
+        local x, y = rock[1], rock[2]
+        local beside
+        for _, d in ipairs({{-1, 0}, {2, 0}, {0, 2}, {0, -1}}) do
+          local u, v = x + d[1], y + d[2]
+          local height = u >= 0 and v >= 0 and u < w and v < raw.height and not sea[v * w + u] and tonumber(tokens[v * w + u + 1])
+          if height and (not beside or height < beside) then beside = height end
+        end
+        if beside then
+          for j = 0, 1 do for i = 0, 1 do tokens[(y + j) * w + x + i + 1] = tostring(beside) end end
+        end
+      end
+      levels[3] = table.concat(tokens, ' ')
+    end
+    local trees = raw.pair:sub(1, 9) == 'general__' and TREES or ROOMS[raw.pair] or {}
+    local floors = id:find('TRAINER_HILL_%dF$') and HILL.plain or raw.pair == 'building__mauville_gym' and Made.COIL_FLOOR
+      or Made.stoneFloor(raw.pair) or NONE
+    local pines = raw.pair == 'general__lavaridge' and PINES or NONE
+    function m.mid(x, y)
+      if sea[y * w + x] then return sea[y * w + x] end
+      if hidden[y * w + x] then return hidden[y * w + x] end
+      local mid = bit.band(blocks[y * w + x + 1], 0x3FF)
+      -- A small tree cut off by the map's south edge gets its root there, so that it's whole
+      if y == raw.height - 1 and (mid == 0x0C6 or mid == 0x0C7) and trees == TREES then return 0x016 end
+      -- The shop's tables stand in its corners
+      if id == 'MAP_FORTREE_CITY_DECORATION_SHOP' and (mid == 0x3ED or mid == 0x3EF) then return mid end
+      -- One of Trainer Hill's challenges is a room in the dark, where the voxel mod would put up walls as around a map
+      if mid == 0x208 and floors == HILL.plain and x < w - 1 and y > 4 and y < raw.height - 1 then return 0x001 end
+      return trees[mid] or pines[mid] or floors[mid] or mid
+    end
+    -- The voxel mod reads the engine's own codes, where 7 is solid, not the map's two bits: every wall and piece of furniture hangs on it
+    -- A secret base's rock is seen from above, and as walls the voxel mod would leave out all but their fronts
+    local seenFromAbove = raw.pair:sub(1, 11) == 'secret_base'
+    function m.coll(x, y)
+      if sea[y * w + x] or hidden[y * w + x] and y > 1 then return 0 end
+      if pines[bit.band(blocks[y * w + x + 1], 0x3FF)] then return 0 end
+      local code = layout:collAt(x, y)
+      -- A cabin's door is part of its wall, though it can be walked into
+      if raw.pair:sub(-11) == 'inside_ship' and bit.band(blocks[y * w + x + 1], 0x3FF) == 0x297 then return 7 end
+      return seenFromAbove and code == 7 and 1 or code
+    end
+    function m.elev(x, y)
+      if sea[y * w + x] then return 1 end
+      local level = bit.rshift(blocks[y * w + x + 1], 12)
+      -- No level of its own, as doormats and furniture have, isn't a level below the room's
+      return level == 0 and raw.pair == 'building__generic_building' and 3 or level
+    end
+    rawset(t, id, m)
+    return m
+  end})
+  return H.chunk('voxelhost', E)(HOST), E
+end
+
+-- Papermon's models, which its own maps place by FireRed's tile numbers
+local function models(module)
+  local env = setmetatable({}, {__index = _G})
+  local function peek(name, extra, change)
+    local text = H.read(H.folder .. '/' .. name .. '.lua'):gsub('return %w+%s*$', '') .. extra
+    if change then text = change(text) end
+    return assert(loadstring(text, '@papermon/' .. name .. '.lua'))(nil, module)
+  end
+  local canopy = peek('canopy', 'return {pines=pines,broad=broadLeaf,hash=hash}')
+  local cover = peek('groundcover', 'return {grass=grass,shrub=shrub,blossom=blossom}')
+  -- It finds a flower by its middle, the brightest of its red pixels. Emerald's have a dark red middle and pale petals.
+  cover.dark = peek('groundcover', 'return blossom', function(text)
+    local a, b, c
+    text, a = text:gsub('light=r%+g%*2%+b', 'light=-(r+g*2+b)')
+    text, b = text:gsub('local best=%-1(%s)', 'local best=-math.huge%1')
+    -- And its leaves' two greens from fixed places, where Emerald has petals
+    text, c = text:gsub('local leaf,shade=', 'local leaf,shade=t.leaf,t.shade --')
+    assert(a == 1 and b == 1 and c == 1, "Papermon's flowers have changed")
+    return text
+  end)
+  -- Nor has it blue or yellow ones: there the caller names the petals' colours, and the brightest of each flower's
+  cover.hued = peek('groundcover', 'return blossom', function(text)
+    local a, b, c
+    text, a = text:gsub('if r>g%+36 and r>b%+25 then', 'if t.petals[c] then')
+    text, b = text:gsub('light=r%+g%*2%+b', 'light=t.middles[c] and 1 or 0')
+    text, c = text:gsub('local leaf,shade=', 'local leaf,shade=t.leaf,t.shade --')
+    assert(a == 1 and b == 1 and c == 1, "Papermon's flowers have changed")
+    return text
+  end)
+  -- Papermon's orange chair, in the colours of Emerald's
+  local seats = {}
+  for pair, chairs in pairs(CHAIRS) do
+    seats[pair] = peek('seating', 'return S', function(text)
+      local a, b
+      text, a = text:gsub('local red={pad=0x%x+,leg=0x%x+}', 'local red={pad=' .. chairs.pad .. ',leg=' .. chairs.leg .. '}')
+      text, b = text:gsub('local blue={pad=0x%x+', 'local blue={pad=' .. chairs.pad)
+      assert(a == 1 and b == 1, "Papermon's chairs have changed")
+      return text
+    end)
+  end
+  return canopy, cover, seats
+end
+
+local EMPTY = {}
+-- Rock and low walls seen from above, with floor on more than one side: {how high they stand, the floor's block, the blocks the floor shows
+-- through at the edges, blocks the voxel mod makes already}
+local LOW = {
+  -- From `made` on they are decorations, which the voxel mod has shapes for, but for those that hang on the wall
+  secret_base = {high = 16, floor = 0x20A, made = 0x224, wall = {0x2D1, 0x2D3, 0x2D5, 0x2D7, 0x283, 0x286, 0x2E1, 0x2E3, 0x2F1, 0x2F3, 0x31C, 0x31D, 0x31E, 0x31F, 0x324, 0x325, 0x326,
+    0x327, 0x32C, 0x32D, 0x32F, 0x330, 0x331, 0x332, 0x333, 0x334}, open = {0x20A, 0x221, 0x214, 0x20E, 0x204, 0x220, 0x222, 0x223}, edges = {0x205, 0x207, 0x209, 0x20B, 0x20D, 0x20F}},
+  building__battle_pyramid = {high = 4, floor = 0x28D, open = {0x28D, 0x28E}, edges = {}},
+  EM_NEW_MAUVILLE_ENTRANCE = {high = 16, floor = 0x3D0, open = {0x3D0, 0x3CE, 0x3CF, 0x3C7, 0x2C3, 0x2C4, 0x2C5, 0x2CB, 0x2CC, 0x2CD}, edges = {}},
+}
+-- Rooms with one wall behind another, two blocks high each: {the back one's first column, its last, the row of floor the front one's foot meets}
+local BEHIND = {
+  EM_MT_PYRE_4F = {{0, 6, 6}},
+  EM_MT_PYRE_5F = {{6, 12, 6}},
+}
+-- Rooms whose back wall steps forward, or is taller than the voxel mod's two blocks: {first column, last column, the row of floor its
+-- foot meets, how many rows of the picture it stands}. What the picture has above those rows is the wall's top. `plain` names the
+-- block behind furniture where no bare one can be seen, `y` the height of the floor the wall stands on, `clip` how many pixels at
+-- the top of the picture are empty.
+local WALLS = {
+  EM_LITTLEROOT_TOWN_BRENDANS_HOUSE_1F = {{0, 6, 2, 2}, {7, 10, 3, 2}},
+  EM_LITTLEROOT_TOWN_MAYS_HOUSE_1F = {{0, 3, 3, 2}, {4, 10, 2, 2}},
+  EM_MAUVILLE_CITY_GAME_CORNER = {{0, 17, 2, 2}, {18, 21, 3, 2}},
+  EM_RUSTBORO_CITY_DEVON_CORP_1F = {{0, 2, 5, 2}, {3, 8, 2, 2}, {9, 12, 5, 2}, {13, 15, 2, 2}, {16, 18, 5, 2}},
+  EM_LILYCOVE_CITY_CONTEST_HALL = {{0, 4, 8, 4}, {5, 9, 6, 4}, {10, 40, 4, 4}, {41, 45, 6, 4}, {46, 50, 8, 4}},
+  EM_LILYCOVE_CITY_LILYCOVE_MUSEUM_2F = {{0, 3, 3, 2}, {4, 17, 2, 2}, {18, 21, 3, 2}},
+  EM_SLATEPORT_CITY_POKEMON_FAN_CLUB = {{0, 13, 2, 2}, clip = 8},
+  EM_BATTLE_FRONTIER_BATTLE_DOME_LOBBY = {{0, 22, 5, 5}},
+  EM_BATTLE_FRONTIER_BATTLE_FACTORY_LOBBY = {{0, 18, 5, 5}},
+  EM_BATTLE_FRONTIER_BATTLE_ARENA_LOBBY = {{0, 15, 3, 3}, y = 8},
+  EM_BATTLE_FRONTIER_BATTLE_ARENA_BATTLE_ROOM = {{0, 15, 3, 3}},
+}
+WALLS.EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM = {{0, 4, 4, 4}, {5, 7, 3, 3}, {8, 12, 4, 4}}
+WALLS.EM_BATTLE_FRONTIER_BATTLE_PALACE_LOBBY = {{0, 24, 5, 5}}
+-- The pyramid's back wall is on its upper floor, and its pillars stand a block in front of it
+WALLS.EM_BATTLE_FRONTIER_BATTLE_PYRAMID_LOBBY = {{0, 1, 4, 4}, {2, 2, 6, 6}, {3, 11, 4, 4}, {12, 12, 6, 6}, {13, 14, 4, 4}, y = 48, deck = true}
+WALLS.EM_BATTLE_FRONTIER_RANKING_HALL = {{3, 4, 7, 3}, {5, 11, 5, 3}, {12, 13, 7, 3}, {14, 18, 9, 3}, {19, 20, 7, 3}, {21, 22, 4, 3}, {23, 29, 3, 3},
+  {30, 31, 4, 3}, {32, 33, 7, 3}, {34, 38, 9, 3}, {39, 40, 7, 3}, {41, 47, 5, 3}, {48, 49, 7, 3}}
+WALLS.EM_BATTLE_FRONTIER_LOUNGE1 = {{0, 8, 2, 2}, plain = {[1] = 0x3C5}}
+for _, who in ipairs({'SIDNEYS', 'PHOEBES', 'GLACIAS', 'DRAKES'}) do WALLS['EM_EVER_GRANDE_CITY_' .. who .. '_ROOM'] = {{0, 12, 3, 3}} end
+for n = 1, 5 do WALLS['EM_EVER_GRANDE_CITY_HALL' .. n] = {{0, 10, 3, 3}, y = 24} end
+WALLS.EM_BATTLE_FRONTIER_BATTLE_PIKE_CORRIDOR = {{0, 13, 4, 4}, plain = {[3] = 0x2B9}}
+WALLS.EM_BATTLE_FRONTIER_BATTLE_PIKE_ROOM_FINAL = {{0, 4, 4, 4}}
+for _, room in ipairs({'ROOM_NORMAL', 'ROOM_WILD_MONS', 'THREE_PATH_ROOM', 'LOBBY'}) do WALLS['EM_BATTLE_FRONTIER_BATTLE_PIKE_' .. room] = {{0, 99, 4, 4}, plain = {[3] = 0x2B9}} end
+-- How high the stairs in the Elite Four's halls are at a row of the picture: 24 pixels at the platform, none at the way in
+local function SLOPE(z, deep) return 24 * (1 - max(0, min(1, (z - 80) / (deep - 80)))) end
+local voxel, own, cover, seats
+function P.levels() return voxel.V.data('gen3_heightmaps') end
+function P.build(id, module, padX, padZ, folder)
+  do
+    voxel = voxels(folder)
+    if not cover then own, cover, seats = models(module) end
+    local back, rooms = voxel.V.require('InteriorDiorama').BACK_BY_MAP, voxel.V.require('Gen3EmeraldInteriors')
+    -- The top row of these rooms' pictures is empty: the back wall stands in front of it
+    back.EM_RUSTBORO_CITY_POKEMON_SCHOOL = 1
+    for n = 1, 5 do back['EM_FORTREE_CITY_HOUSE' .. n] = 2 end
+    back.EM_FORTREE_CITY_DECORATION_SHOP = 2
+    -- Stairs go up or down behind a doorway in the wall, whose picture has their steps, not in front of it
+    local flights = voxel.V.require('Gen3Stairs').WALL
+    for pair in pairs(flights) do flights[pair] = nil end
+    -- Doorways that can be walked into are part of the wall's picture too. The voxel mod paints only the blocks nobody can enter.
+    local Shell = voxel.V.require('InteriorDiorama')
+    Shell.VOID_BY_MAP.EM_RUSTBORO_CITY_DEVON_CORP_1F = nil
+    for map, walls in pairs(WALLS) do
+      local line, tall = 1e9, 0
+      for _, s in ipairs(walls) do line, tall = min(line, s[3]), max(tall, s[4]) end
+      if not walls.y or walls.deck then back[map] = line end
+      if not walls.y then
+        Shell.HEIGHT_BY_MAP[map] = tall * 16 + 8 - (walls.clip or 0)
+      end
+    end
+    Shell.HEIGHT_BY_MAP.EM_BATTLE_FRONTIER_BATTLE_PYRAMID_LOBBY = 120
+    -- The champion's room narrows to the front: what's drawn there is the rest of its floor and the sides of its platform
+    for mid = 0x2E8, 0x33F do rooms.elite_four.walls[mid] = nil end
+    local paint = Shell.paintWall
+    function Shell.paintWall(def, cells)
+      local p, opened = Shell.forMap(def), {}
+      if p and p.top and p.bounds then
+        local face = floor((p.bounds[2] + .12) / 16 + .5) * 16
+        for _, c in pairs(cells) do
+          if c.cy >= p.top and c.cy < p.top + 2 and c.cy * 16 < face and (c.collision or 0) == 0 and not c.prop and not c.stairs then
+            opened[#opened + 1] = c
+            c.collision = 7
+          end
+        end
+      end
+      paint(def, cells)
+      for _, c in ipairs(opened) do c.collision = 0 end
+    end
+    -- The school's pillars, windows and cupboards stand out from its wall by different amounts (`SHAPED`)
+    for _, mid in ipairs({0x218, 0x219, 0x21A, 0x230, 0x231, 0x232, 0x233}) do rooms.pokemon_school.walls[mid] = nil end
+    -- The walls of this gym are terraces seen from above, which the voxel mod would leave out but for their fronts
+    rooms.sootopolis_gym.walls = {}
+    rooms.mossdeep_gym.walls[0x214] = nil
+    -- A corner of the railing on the department store's roof, no wall
+    for _, mid in ipairs({0x27A, 0x254}) do
+      voxel.V.require('Gen3ShapesByMap').shapes.EM_LILYCOVE_CITY_DEPARTMENT_STORE_ROOFTOP[mid] = {kind = 'flat', noFurniture = true}
+    end
+    -- Each of Trainer Hill's challenges has mazes in its own colours, and the voxel mod has shapes for some of them. The others are the
+    -- same boxes on another floor. The blue bars and round posts stand on floors with colours the green ones' bars have.
+    local hill = voxel.V.require('Gen3ShapesByMap').shapes.EM_TRAINER_HILL_1F
+    local ob = hill[0x22B].ob
+    hill[0x001] = {kind = 'flat', noFurniture = true}
+    for _, low in ipairs(HILL.low) do
+      local colours = {}
+      for _, c in ipairs(low.floor) do colours[c] = true end
+      for _, mid in ipairs(low) do
+        hill[mid] = {kind = 'obwall', ground = low.ground, ob = ob, floor = colours}
+        ob.hBy[mid] = low.high
+      end
+    end
+    -- Dewford's gym is a maze of walls seen from above, and these are pieces of their tops
+    for n = #rooms.dewford_gym.props, 1, -1 do
+      local mid = rooms.dewford_gym.props[n][1]
+      if mid == 0x220 or mid == 0x228 or mid == 0x230 or mid == 0x231 then
+        table.remove(rooms.dewford_gym.props, n)
+      end
+    end
+    local maze = voxel.V.require('Gen3ShapesByMap').shapes.EM_DEWFORD_TOWN_GYM
+    for _, mid in ipairs({0x220, 0x228, 0x230, 0x231, 0x238, 0x239, 0x23A, 0x23B, 0x23C, 0x243, 0x244}) do maze[mid] = maze[0x204] end
+    maze[0x206] = maze[0x205]
+    for _, mid in ipairs({0x23B, 0x23C, 0x243, 0x244}) do maze[0x204].ob.solid[mid] = true end
+    -- The halls between the Elite Four's rooms: the picture has the platform 24 pixels above the floor, and one long flight of stairs from
+    -- the way in up to it (`flight` draws them)
+    local halls = voxel.V.require('Gen3Elevation').DAIS
+    for n = 1, 5 do
+      local hall = halls['EM_EVER_GRANDE_CITY_HALL' .. n]
+      hall.h, hall.steps, hall.anySteps = 24, {}, nil
+      hall.fall = function(y, height) return SLOPE(y * 16 + 8, height * 16) end
+      Shell.HEIGHT_BY_MAP['EM_EVER_GRANDE_CITY_HALL' .. n] = 72
+    end
+    -- The rocks, graves and ice beside the Elite Four's arenas lie in pits, whose edges are drawn level with the floor
+    for _, mid in ipairs({0x216, 0x21E, 0x226, 0x23A, 0x22E, 0x217, 0x21F, 0x227, 0x22F, 0x23E, 0x21D, 0x225, 0x23F, 0x22D, 0x215, 0x245, 0x246, 0x247, 0x241,
+      0x24D, 0x24E, 0x24F, 0x340, 0x255, 0x256, 0x257, 0x341, 0x25D, 0x25E, 0x342, 0x265, 0x266, 0x267, 0x343, 0x29E, 0x276, 0x277, 0x275, 0x27D, 0x27E,
+      0x27F, 0x285, 0x286, 0x287, 0x28D, 0x271, 0x28E, 0x28F, 0x2CE, 0x2A6, 0x2A7, 0x2A5, 0x2AD, 0x2AE, 0x2AF, 0x2B5, 0x2B6, 0x2B7, 0x2BD, 0x2A1, 0x2BE,
+      0x2BF}) do rooms.elite_four.walls[mid] = nil end
+    -- The floor round the Hall of Fame's screen is only drawn with an edge
+    for _, mid in ipairs({0x2E8, 0x2E9, 0x2EA, 0x2EB, 0x2F0}) do rooms.cable_club.walls[mid] = nil end
+    -- The Battle Pike's doorways are part of its curtain, not tables
+    for n = #rooms.battle_pike.props, 1, -1 do
+      local mid = rooms.battle_pike.props[n][1]
+      if mid >= 0x2B2 and mid <= 0x2B4 or mid >= 0x2BA and mid <= 0x2BC then table.remove(rooms.battle_pike.props, n) end
+    end
+    for _, mid in ipairs({0x2B2, 0x2B3, 0x2B4, 0x2BA, 0x2BB, 0x2BC}) do rooms.battle_pike.walls[mid] = true end
+    -- The Trick House's scroll lies open on the floor
+    for n = #rooms.trick_house_puzzle.props, 1, -1 do
+      if rooms.trick_house_puzzle.props[n][1] == 0x213 then table.remove(rooms.trick_house_puzzle.props, n) end
+    end
+    rooms.trick_house_puzzle.walls[0x213] = nil
+    -- The harbors' fences turn the corner with one rail, from the back fence to the front one
+    local deep = voxel.V.require('Gen3Fence').SPECS.general__island_harbor.deep
+    deep[0x3C1], deep[0x3C5] = nil, nil
+    -- The life rings hang on the cabins' walls
+    rooms.inside_ship.walls[0x27E] = true
+  end
+  local maps, def = H.maps(), H.maps()[id]
+  H.Map.enter(id)
+  local Grid, Mesh, Water, I, Art = module('grid'), module('mesh'), module('water'), module('instances'), module('art')
+  local l = def.midLayout
+  local outdoor = def.mapType <= 3 or def.mapType == 5 or def.mapType == 6
+  if not outdoor then padX, padZ = 1, 1 end
+  local x0, z0, x1, z1 = -padX, -padZ, l.width - 1 + padX, l.height - 1 + padZ
+
+  -- The map and what's joined to it, for the voxel mod: names without the region, places in cells
+  local placed = {['MAP_' .. id:sub(4)] = {x = 0, y = 0}}
+  local world = outdoor and H.Map.computeWorld(maps, id, 2, padX, padZ) or EMPTY
+  for _, e in ipairs(world) do placed['MAP_' .. e.id:sub(4)] = {x = e.ox, y = e.oy} end
+  voxel.Map.place('MAP_' .. id:sub(4), placed)
+  local vdef = voxel.Map.currentDef()
+  local regions = voxel.V.require('Gen3Boundary').regions(vdef, voxel.Map.world)
+  for k = #voxel.meshes, 1, -1 do voxel.meshes[k] = nil end
+  local cache = voxel.V.require('Gen3Scene')._build({cam = {level = 3}, def = vdef, regions = regions, x0 = x0, z0 = z0, x1 = x1, z1 = z1,
+    px = l.width * 8, pz = l.height * 8, radius = max(l.width, l.height) + padX}, {}, nil)
+
+  -- Papermon's grid: the bookkeeping its shadows, water and characters use
+  local g = setmetatable({x0 = x0, x1 = x1, z0 = z0, z1 = z1, cx = 0, cz = 0, mapId = id, cells = {}, def = def, layout = l,
+    batches = {}, primary = l.pair, outdoor = outdoor, cave = def.mapType == 4 and id ~= 'EM_ABANDONED_SHIP_DECK', building = {}, contacts = {}, sources = {},
+    samples = {}, sampleCount = 0, originX = 0, originZ = 0, whole = not outdoor}, Grid)
+  local o = B.origin(id)
+  g.originX, g.originZ = o[1], o[2]
+  local W, D = x1 - x0 + 1, z1 - z0 + 1
+
+  -- The sheet: a row of blocks for each picture asked for, then the voxel mod's own pictures
+  local WIDE = 64
+  local blocks, count, order = {}, 0, {}
+  local function slot(pair, mid, mode)
+    local key = pair .. '/' .. mid .. '/' .. mode
+    local s = blocks[key]
+    if not s then
+      s = {pair = pair, mid = mid, mode = mode, u = count % WIDE, v = floor(count / WIDE)}
+      count = count + 1
+      blocks[key], order[#order + 1] = s, s
+    end
+    return s
+  end
+  local pictures, list = {}, {}
+  local faces = {}
+
+  local function key(x, z) return x .. ':' .. z end
+  local function cellAt(x, z) return cache.cells[key(x, z)] end
+  local heights = {}
+  -- On a ship's decks, a roof and the Battle Pyramid the voxel mod builds what the picture shows: a floor stands as much further south as it
+  -- is high, and so does everyone on it
+  g.setBack = voxel.V.require('Gen3Decks').MAPS[id] and true
+  local function ground(px, pz)
+    for _, r in ipairs(cache.floorRegions or EMPTY) do
+      local u, v = px - r.x * 16, pz - r.y * 16
+      if u >= 0 and v >= 0 and u < r.w * 16 and v < r.h * 16 then
+        return (voxel.V.require('TerrainLevels').at(r.floorField, u, v) + (r.floorOffset or 0)) / 16
+      end
+    end
+    return 0
+  end
+
+  for z = z0, z1 do for x = x0, x1 do
+    local c = cellAt(x, z)
+    if c then
+      local inside = x >= 0 and z >= 0 and x < l.width and z < l.height
+      local coll = c.collision
+      if coll == nil then coll = 1 end
+      local kind = c.shape and c.shape.kind
+      local solid = not OPEN[coll]
+      g.sources[c.pair] = H.Tiles.get(c.pair)
+      g.cells[g.key(x, z)] = {mid = c.mid, pair = c.pair, void = not inside and not outdoor, coll = solid and 7 or 0, beh = c.behavior or 0, elev = 0,
+        kind = kind, base = (c.base or 0) / 16, water = kind == 'water', plate = 0}
+      if kind == 'water' then
+        local w = g.water
+        if not w then w = {x = x, z = z, X = x, Z = z} g.water = w end
+        w.x, w.z, w.X, w.Z = min(w.x, x), min(w.z, z), max(w.X, x), max(w.Z, z)
+      end
+    end
+    if not c then
+      g.cells[g.key(x, z)] = {mid = 0, pair = l.pair, void = true, coll = 255, beh = 0, elev = 0, base = 0, plate = 0}
+    end
+  end end
+  local ledges = outdoor and Made.planLedges(g, Art, function(px, pz) return ground(px, pz) end, slot)
+  local boxes, coils
+  if id:find('TRAINER_HILL_%dF$') or l.pair == 'building__mauville_gym' then
+    local cells = {}
+    for z = 0, l.height - 1 do for x = 0, l.width - 1 do
+      local mid = l:midAt(x, z)
+      if l.pair == 'building__mauville_gym' then if Made.COIL_FEET[mid] then cells[#cells + 1] = {x = x, z = z, mid = mid} end
+      elseif BOXES[mid] then cells[#cells + 1] = {x, z} end
+    end end
+    if l.pair == 'building__mauville_gym' then coils = Made.planCoils(cells, l.pair, slot, H.Tiles.get(l.pair), Art, list) else boxes = Made.planBoxes(cells, l.pair, slot) end
+  end
+  local stones, loose, stood = {}, {}, {}
+  for name, at in pairs(outdoor and placed or EMPTY) do
+    for _, s in ipairs(voxel.mapOf(name).stones) do
+      local x, z = s.x + at.x, s.z + at.y
+      if x >= x0 and x <= x1 and z >= z0 and z < z1 then stones[#stones + 1], stood[key(x, z)] = {x = x, z = z, pair = s.pair, mid = s.mid}, true end
+    end
+    for _, s in ipairs(LOOSE[name] or EMPTY) do loose[#loose + 1] = {mid = s[1], x = s[2] + at.x, z = s[3] + at.y} end
+  end
+  table.sort(stones, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end)
+  stones = Made.planStones(g, Art, ground, stones, H.Tiles.get, list)
+  local banked = {}
+  for _, ledge in ipairs(ledges and ledges.list or EMPTY) do banked[key(ledge.x, ledge.z)] = ledge end
+  function g:surface(x, z)
+    -- Whoever is in a hot spring stands on its floor, 8 pixels of them under the water, as the game draws them
+    local c, bank = g.cells[g.key(floor(x + .5), floor(z + .5))], banked[key(floor(x + .5), floor(z + .5))]
+    -- On a stone, whoever is there stands on its top
+    if stood[key(floor(x + .5), floor(z + .5))] then return (bank and bank.y or ground(x * 16 + 8, z * 16 + 12)) + Made.STONE_HIGH end
+    if bank then return bank.y end
+    return ground(x * 16 + 8, z * 16 + 12) - (c and c.beh == 0x28 and .665 or 0)
+  end
+  -- On raised ground the camera rises with the player, as on Papermon's own climbs
+  for z = 0, l.height - 1 do for x = 0, l.width - 1 do
+    if not g.climb and g:surface(x, z) > .05 then g.climb = true end
+  end end
+
+  -- Which block of a tileset picture a corner's place is in, and where in it
+  local function blockOf(ts, a, b, c)
+    local u, v = (a[4] + b[4] + c[4]) / 3 * ts.cols, (a[5] + b[5] + c[5]) / 3 * ts.rows
+    return floor(v) * ts.cols + floor(u), floor(u), floor(v)
+  end
+
+  local function face(kind, a, b, c, d, where)
+    faces[#faces + 1] = {kind, a, b, c, d, where}
+  end
+  local function each(mesh, call)
+    local v, i = mesh.v, mesh.i
+    local n = i and #i or #v
+    local k = 1
+    while k <= n do
+      local a, b, c = i and i[k] or k, i and i[k + 1] or k + 1, i and i[k + 2] or k + 2
+      -- Two triangles written as one quad stay one, so that a face's picture isn't cut along its diagonal
+      if i and k + 5 <= n and i[k + 3] == a and i[k + 4] == c then
+        call(v[a], v[b], v[c], v[i[k + 5]])
+        k = k + 6
+      else
+        call(v[a], v[b], v[c])
+        k = k + 3
+      end
+    end
+  end
+
+  -- Ground, cliffs and whatever stands from the tiles' own art
+  local STAND = {tree = true, grass = true, flowers = true}
+  -- A wood of small trees is drawn as one mass of treetops, and the voxel mod leaves it flat on the ground. Its cells get grass, and
+  -- Papermon's trees every second cell. Fortree is left as it is: its houses and bridges stand among the treetops.
+  local TOPS, woods = {[0x0C6] = true, [0x0C7] = true}, {}
+  if outdoor and id ~= 'EM_FORTREE_CITY' then
+    for z = z0, z1 do for x = x0, x1 do
+      local c = cellAt(x, z)
+      if c and TOPS[c.mid] and c.pair:sub(1, 9) == 'general__' and c.shape and c.shape.kind == 'flat' then woods[key(x, z)] = c end
+    end end
+  end
+  -- Round bushes and the front edge of long grass, which are Papermon's bush and grass here, on plain ground
+  local bare = {}
+  if outdoor then
+    for z = z0, z1 do for x = x0, x1 do
+      local c = cellAt(x, z)
+      if c then
+        for _, mid in ipairs(ROUND[c.pair] or EMPTY) do if c.mid == mid then bare[key(x, z)] = 'bush' end end
+        if c.behavior == 0x09 then
+          for up = 1, 3 do
+            local n = cellAt(x, z - up)
+            if n and n.behavior == 0x03 then bare[key(x, z)] = n break end
+          end
+        end
+      end
+    end end
+  end
+  local function tiles(part, mesh, mode)
+    local ts = H.Tiles.get(part.pair)
+    each(mesh, function(a, b, c, d)
+      local mid, cu, cv = blockOf(ts, a, b, c)
+      local layer = mode
+      if TOPS[mid] and woods[key(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))] then
+        if mode == 2 then return end
+        mid, layer = 1, 0
+      elseif l.pair == 'building__generic_building' and a[2] < .5 and b[2] < .5 and c[2] < .5 and (d or c)[2] < .5 then
+        local on = cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))
+        mid = on and RUG[on.mid] or mid
+      elseif l.pair == 'building__brendans_mays_house' and a[2] < .5 and b[2] < .5 and c[2] < .5 and (d or c)[2] < .5 then
+        local on = cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))
+        if on and INK[on.mid] then
+          if mode == 2 then return end
+          mid, layer = INK[on.mid], 0
+          cu, cv = mid % ts.cols, floor(mid / ts.cols)
+          local function dyed(q) return q and {q[1], q[2], q[3], (cu + .78) / ts.cols, (cv + .53) / ts.rows, q[6]} end
+          a, b, c, d = dyed(a), dyed(b), dyed(c), dyed(d)
+        end
+      elseif mid == 0x28D and id == 'EM_BATTLE_FRONTIER_BATTLE_PYRAMID_LOBBY' and (floor((a[1] + c[1]) / 32) == 5 or floor((a[1] + c[1]) / 32) == 11) then
+        -- The foot of a statue, as beside the other two
+        mid = 0x21F
+      elseif mid == 0x202 and id == 'EM_ABANDONED_SHIP_DECK' then
+        -- The deck goes on under its rails and crates
+        mid = 0x228
+      elseif mid == 0x231 and l.pair == 'building__pokemon_fan_club' then
+        -- But the rug's edge does run behind the big sofa
+        local behind = cellAt(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))
+        if behind and behind.mid >= 0x250 and behind.mid <= 0x253 then mid = 0x229 end
+      elseif bare[key(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))] then
+        if mode == 2 then return end
+        mid, layer = 1, 0
+      end
+      face(mode == 'water' and 2 or nil, a, b, c, d, {tile = {part.pair, mid, layer}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+    end)
+  end
+  local function image(mesh, data, front)
+    local at = pictures[data]
+    if not at then
+      at = {data = data, w = data:getWidth(), h = data:getHeight()}
+      pictures[data], list[#list + 1] = at, at
+    end
+    -- Which of the shades of its side walls is the east one: the one whose walls stand further east
+    local where = {picture = at}
+    local sum, count = {}, {}
+    each(mesh, function(a, b, c, d)
+      if a[1] == b[1] and b[1] == c[1] then
+        local k = a[6] or 1
+        sum[k], count[k] = (sum[k] or 0) + a[1], (count[k] or 0) + 1
+      end
+      face(front and 10 or 0, a, b, c, d, where)
+    end)
+    local far = -math.huge
+    for k, total in pairs(sum) do
+      if total / count[k] > far then far, where.east = total / count[k], k end
+    end
+  end
+  local function data(img) return type(img) == 'table' and img.data or img end
+  for _, p in ipairs(cache.parts) do
+    local ts = voxel.Tiles._pairs[p.pair]
+    if ts then
+      if p.under then tiles(p, p.under, p.over and p.over ~= p.under and 1 or 0) end
+      if p.over and p.over ~= p.under then tiles(p, p.over, 2) end
+      -- Hedges
+      if p.canopy then tiles(p, p.canopy, 0) end
+      if p.roof then
+        local material = voxel.V.require('Gen3RoofDetails').image(ts, p.secondary, voxel.V.require('Gen3TileShape').of, p.roofMids)
+        if material and data(material) ~= ts.imageData then image(p.roof, data(material)) else tiles(p, p.roof, 0) end
+      end
+      for _, w in ipairs(p.waters or EMPTY) do tiles(p, w.mesh, 'water') end
+    end
+  end
+  -- Papermon lights the glass in a building's front in the evening
+  for _, b in ipairs(cache.buildingModels or EMPTY) do image(b.mesh, data(b.image), true) end
+  -- Which of the room's corners are cut: back left, back right, front left, front right
+  local corners
+  if not outdoor then
+    local raw = H.raw()[id]
+    local function block(x, z) return bit.band(raw.blocks[z * raw.width + x + 1], 0x3FF) end
+    local kinds = l.pair == 'building__generic_building' and HOUSE_CORNERS or {CORNERS[l.pair]}
+    for _, k in ipairs(kinds) do
+      local cut = {block(0, 0) == k[1], block(raw.width - 1, 0) == k[2], block(0, raw.height - 1) == k[3], block(raw.width - 1, raw.height - 1) == k[4]}
+      if cut[1] or cut[2] or cut[3] or cut[4] then corners = cut end
+    end
+  end
+  -- A wall round a cut corner is the back wall's own strips, laid across it
+  local function bend(v, side, bounds, along)
+    local bx, bz, ex, ez = bounds[1], bounds[2], bounds[3], bounds[4]
+    local out = {}
+    for n, q in ipairs(v) do
+      local p = {unpack(q)}
+      out[n] = p
+      if along then
+        local t, d = q[1] < (bx + ex) / 2 and 0 or 1, (q[3] - bz) * .7071
+        if along == 1 then p[1], p[3] = bx + 16 * t + d, bz + 16 * (1 - t) + d
+        else p[1], p[3] = ex - 16 + 16 * t - d, bz + 16 * t + d end
+      elseif side == 1 then
+        if corners[1] and q[1] < bx + 5 then p[1] = q[1] + 16 elseif corners[2] and q[1] > ex - 5 then p[1] = q[1] - 16 end
+      else
+        if corners[side == 4 and 1 or 2] and q[3] < bz + 5 then p[3] = q[3] + 16
+        elseif corners[side == 4 and 3 or 4] and q[3] > ez - 5 then p[3] = q[3] - 16 end
+      end
+    end
+    return out
+  end
+  -- A room's walls, without the one the camera looks over
+  if not outdoor then
+    local Room = voxel.V.require('InteriorDiorama')
+    local room = Room.forMap(vdef)
+    if room then
+      Room.setOpenings(room, cache.openings)
+      room.openedSides = {false, false, true, false}
+      for _, side in ipairs({1, 2, 4}) do
+        local v, i = Room.geometry(room, side, false)
+        if v and #v > 0 then
+          local paper = data(room.surround or Room.wallpaper(room.theme))
+          -- The voxel mod's skirting board and rails stand out from the back wall, in front of the wall's own picture: flush with it here
+          if side == 1 and not room.cave then
+            for _, q in ipairs(v) do q[3] = min(q[3], room.bounds[2]) end
+          end
+          if corners then
+            corners.line = floor(room.bounds[2] / 16 + .5) * 16
+            if side == 1 then
+              for n = 1, 2 do if corners[n] then image({v = bend(v, side, room.bounds, n), i = i}, paper) end end
+            end
+            v = bend(v, side, room.bounds)
+          end
+          image({v = v, i = i}, paper)
+        end
+      end
+    end
+  end
+
+  -- The voxel mod can leave no wall between two flat blocks of rock at different heights, and the hole shows what's behind the map.
+  -- The upper block's own picture goes down to the lower one.
+  local walls = {}
+  for _, f in ipairs(faces) do
+    local a, b, c = f[2], f[3], f[4]
+    -- One that faces north is left out below, so it fills nothing
+    local nz = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
+    local north = (a[6] or 1) < .7 and (f[6].picture or nz < 0)
+    if not north and abs(a[3] - b[3]) < .1 and abs(b[3] - c[3]) < .1 and max(a[2], b[2], c[2]) - min(a[2], b[2], c[2]) > 1 then
+      local z = floor(a[3] / 16 + .5)
+      if abs(a[3] - z * 16) < 1 then
+        for x = floor(min(a[1], b[1], c[1]) / 16 + .1), math.ceil(max(a[1], b[1], c[1]) / 16 - .1) - 1 do walls[key(x, z)] = true end
+      end
+    end
+  end
+  for z = z0, z1 - 1 do for x = x0, x1 do
+    local c, d = cellAt(x, z), cellAt(x, z + 1)
+    if c and d and c.shape and d.shape and c.shape.kind == 'flat' and d.shape.kind == 'flat' and not g.setBack and not walls[key(x, z + 1)] then
+      local high, low = c.base or 0, d.base or 0
+      if high - low > 4 then
+        local ts = H.Tiles.get(c.pair)
+        local cu, cv = c.mid % ts.cols, floor(c.mid / ts.cols)
+        local function at(i, y, v) return {(x + i) * 16, y, (z + 1) * 16, (cu + i) / ts.cols, (cv + v) / ts.rows, 1} end
+        face(0, at(0, high, 0), at(1, high, 0), at(1, low, 1), at(0, low, 1), {tile = {c.pair, c.mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+        P.filled = (P.filled or 0) + 1
+      end
+    end
+  end end
+
+  -- Each piece of that furniture stands in front of the wall: its own picture on the front and the top, and its edges down the sides
+  if FEET[l.pair] then
+    local ts, stands = H.Tiles.get(l.pair), {}
+    for _, mid in ipairs(FEET[l.pair]) do stands[mid] = true end
+    local function wall(x, z) local c = cellAt(x, z) return c and c.shape and c.shape.kind == 'roomWall' and not c.prop and c end
+    -- The block most of the wall in a row is made of
+    local function plain(z)
+      local seen, best = {}, nil
+      for x = 0, l.width - 1 do
+        local c = wall(x, z)
+        if c then
+          seen[c.mid] = (seen[c.mid] or 0) + 1
+          if not best or seen[c.mid] > seen[best] or seen[c.mid] == seen[best] and c.mid < best then best = c.mid end
+        end
+      end
+      return best
+    end
+    for z = 2, l.height - 1 do for x = 0, l.width - 1 do
+      local c, b, a = cellAt(x, z), wall(x, z - 1), wall(x, z - 2)
+      local shaped = c and SHAPED[l.pair] and SHAPED[l.pair][c.mid]
+      -- That bookshelf is made whole in every other house
+      if shaped and shaped[4] and id ~= 'EM_ROUTE114_FOSSIL_MANIACS_HOUSE' then shaped = nil end
+      if c and (stands[c.mid] or shaped) and not c.prop and (a and b or shaped) then
+        local mids, bare = {(a or cellAt(x, z - 2)).mid, (b or cellAt(x, z - 1)).mid, c.mid}, {plain(z - 2), plain(z - 1)}
+        if shaped and shaped[4] then mids[1], mids[2] = shaped[4][1], shaped[4][2] end
+        local function ink(mid, i, row) return Art.pixel(ts, Art.tile(ts, mid), i, row % 16) end
+        local function differs(i, row) return ink(mids[floor(row / 16) + 1], i, row) ~= ink(bare[floor(row / 16) + 1], i, row) end
+        -- Up from the floor for as long as it isn't bare wall, and down for as long as the feet's outline goes on. The wall's own dark
+        -- lines look like the furniture's, so a few rows alike don't end it.
+        local top, left, right, gap = 32, 16, -1, 0
+        for row = 31, shaped and 32 or 0, -1 do
+          local n = 0
+          for i = 0, 15 do if differs(i, row) then n = n + 1 end end
+          gap = n < 5 and gap + 1 or 0
+          if gap > 4 then break end
+          if gap == 0 then
+            top = row
+            for i = 0, 15 do if differs(i, row) then left, right = min(left, i), max(right, i) end end
+          end
+        end
+        local feet, bare = 0, 0
+        for row = 32, 43 do
+          local n = 0
+          for i = 0, 15 do
+            local v = ink(c.mid, i, row)
+            if floor(v / 65536) % 256 + floor(v / 256) % 256 + v % 256 < 330 then n = n + 1 end
+          end
+          bare = n < 4 and bare + 1 or 0
+          if bare > 6 then break end
+          if bare == 0 then feet = row - 31 end
+        end
+        local deep = feet
+        if shaped then top, feet, deep, left, right = shaped[1], shaped[2], shaped[3], 0, 15 end
+        if feet > 0 and (top < 28 or shaped) and right > left then
+          local X, Z = x * 16, z * 16
+          local Y = (c.base or 0) + 32 + feet - top - deep
+          local function put(row, last, corners)
+            -- One face for each block its rows are in
+            while row <= last do
+              local k = floor(row / 16)
+              local stop = min(last, k * 16 + 15)
+              local mid = mids[k + 1]
+              local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+              local pts = corners(row, stop + 1)
+              for _, q in ipairs(pts) do q[4], q[5], q[6] = (cu + q[4] / 16) / ts.cols, (cv + (q[5] - k * 16) / 16) / ts.rows, P.ROUND end
+              face(0, pts[1], pts[2], pts[3], pts[4], {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+              row = stop + 1
+            end
+          end
+          local L, R, front = X + left, X + right + 1, Z + feet
+          local base = c.base or 0
+          -- The front's rows run from under the top's down to the feet
+          local first, rear = top + deep, Z + feet - deep
+          local function high(row) return base + (32 + feet - row) end
+          put(top, first - 1, function(from, to) return {{L, Y, rear + from - top, left, from}, {R, Y, rear + from - top, right + 1, from}, {R, Y, rear + to - top, right + 1, to}, {L, Y, rear + to - top, left, to}} end)
+          put(first, 31 + feet, function(from, to) return {{L, high(from), front, left, from}, {R, high(from), front, right + 1, from}, {R, high(to), front, right + 1, to}, {L, high(to), front, left, to}} end)
+          put(first, 31 + feet, function(from, to) return {{L, high(from), Z, left, from}, {L, high(from), front, left + 1, from}, {L, high(to), front, left + 1, to}, {L, high(to), Z, left, to}} end)
+          put(first, 31 + feet, function(from, to) return {{R, high(from), front, right, from}, {R, high(from), Z, right + 1, from}, {R, high(to), Z, right + 1, to}, {R, high(to), front, right, to}} end)
+        end
+      end
+    end end
+  end
+
+  -- The wall behind the Oceanic Museum's tall glass cases, which the voxel mod leaves open
+  if l.pair == 'building__oceanic_museum' then
+    local ts = H.Tiles.get(l.pair)
+    for x = 0, l.width - 1 do
+      local c = cellAt(x, 0)
+      if c and c.prop and c.shape and c.shape.kind == 'roomWall' then
+        local L, R = x * 16, x * 16 + 16
+        local function put(mid, q, v0, v1)
+          local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+          for n, uv in ipairs({{0, v0}, {1, v0}, {1, v1}, {0, v1}}) do q[n][4], q[n][5], q[n][6] = (cu + uv[1]) / ts.cols, (cv + uv[2]) / ts.rows, 1 end
+          face(0, q[1], q[2], q[3], q[4], {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+        end
+        put(0x204, {{L, 32, 32}, {R, 32, 32}, {R, 16, 32}, {L, 16, 32}}, 0, 1)
+        put(0x20C, {{L, 16, 32}, {R, 16, 32}, {R, 0, 32}, {L, 0, 32}}, 0, 1)
+        put(0x204, {{L, 32, 28}, {R, 32, 28}, {R, 32, 32}, {L, 32, 32}}, .1, .2)
+      end
+    end
+  end
+
+  -- The museum's partitions: as high as their front's two blocks, so their tops, two rows up in the picture, go over the floor
+  for _, wall in ipairs(not outdoor and voxel.mapOf(id:gsub('^EM_', 'MAP_')).partitions or EMPTY) do
+    local ts = H.Tiles.get(l.pair)
+    local raw = H.raw()[id]
+    local L, R, front = wall.x * 16, wall.x * 16 + 16, (wall.to + 3) * 16
+    local function put(mid, q, shade)
+      local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+      for n, uv in ipairs({{0, 0}, {1, 0}, {1, 1}, {0, 1}}) do q[n][4], q[n][5], q[n][6] = (cu + uv[1]) / ts.cols, (cv + uv[2]) / ts.rows, shade end
+      face(0, q[1], q[2], q[3], q[4], {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+    end
+    for y = wall.from, wall.to do
+      local z = (y + 2) * 16
+      put(bit.band(raw.blocks[y * raw.width + wall.x + 1], 0x3FF), {{L, 32, z}, {R, 32, z}, {R, 32, z + 16}, {L, 32, z + 16}}, P.ROUND)
+      for n, mid in ipairs({0x20B, 0x213}) do
+        local high = 48 - n * 16
+        put(mid, {{L, high, z}, {L, high, z + 16}, {L, high - 16, z + 16}, {L, high - 16, z}}, P.ROUND)
+        put(mid, {{R, high, z + 16}, {R, high, z}, {R, high - 16, z}, {R, high - 16, z + 16}}, P.ROUND)
+      end
+    end
+    put(0x20C, {{L, 32, front}, {R, 32, front}, {R, 16, front}, {L, 16, front}}, P.ROUND)
+    put(0x214, {{L, 16, front}, {R, 16, front}, {R, 0, front}, {L, 0, front}}, P.ROUND)
+  end
+
+  -- Rocks in the sea: round ones that wear their picture on the side the camera sees
+  if outdoor then
+    local names = {}
+    for name in pairs(placed) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local def, off = voxel.mapOf(name), placed[name]
+      for _, rock in ipairs(def and def.rocks or EMPTY) do
+        local x, z, k = rock[1] + off.x, rock[2] + off.y, rock[3]
+        if x >= x0 and z >= z0 and x < x1 and z < z1 then
+          local ts = H.Tiles.get(def.pair)
+          local blue = {}
+          for j = 0, 15 do for i = 0, 15 do blue[Art.pixel(ts, Art.tile(ts, 0x170), i, j)] = true end end
+          local tilt = math.rad(90 - 48.68)
+          local fall, rise, R = math.cos(tilt), math.sin(tilt), 17
+          local function point(i, j)
+            local u, v = i - 16, j - 17
+            local d = math.sqrt(u * u + v * v)
+            if d > R then u, v = u * R / d, v * R / d end
+            local w = math.sqrt(max(0, R * R - u * u - v * v))
+            return x * 16 + 16 + u, max(-1, 2 - v * rise + w * fall), z * 16 + 14 + v * fall + w * rise
+          end
+          for j = 0, 31 do for i = 0, 31 do
+            local mid = k[1 + floor(i / 16) + 2 * floor(j / 16)]
+            if not blue[Art.pixel(ts, Art.tile(ts, mid), i % 16, j % 16)] then
+              local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+              local u, v = (cu + (i % 16 + .5) / 16) / ts.cols, (cv + (j % 16 + .5) / 16) / ts.rows
+              local function corner(a, b) local X, Y, Z = point(a, b) return {X, Y, Z, u, v, P.ROUND} end
+              face(0, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1), {tile = {def.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+            end
+          end end
+        end
+      end
+    end
+  end
+
+  -- A whole block lying on the floor or standing in a wall, and the first row of the map's picture it covers
+  local function whole(f)
+    local w = f[6]
+    if not w.tile or w.tile[3] == 'water' or w.set or not f[5] then return end
+    local lx, hx, ly, hy, lz, hz, lu, hu, lv, hv = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+    for n = 2, 5 do
+      local q = f[n]
+      lx, hx, ly, hy, lz, hz = min(lx, q[1]), max(hx, q[1]), min(ly, q[2]), max(hy, q[2]), min(lz, q[3]), max(hz, q[3])
+      local u, v = q[4] * w.cols - w.cu, q[5] * w.rows - w.cv
+      lu, hu, lv, hv = min(lu, u), max(hu, u), min(lv, v), max(hv, v)
+    end
+    if abs(hx - lx - 16) > .1 or lx % 16 > .1 and lx % 16 < 15.9 or lu > .01 or hu < .99 or lv > .01 or hv < .99 then return end
+    local wall
+    if hy - ly < .1 and abs(hz - lz - 16) < .1 then wall = false elseif hz - lz < .1 and abs(hy - ly - 16) < .1 then wall = true else return end
+    local from = floor(lz - hy + .5)
+    if from % 16 ~= 0 or from < 0 or from >= l.height * 16 or not wall and hy > .5 then return end
+    return floor(lx / 16 + .5), from / 16, wall, hz
+  end
+  -- What a room's floor and walls show is held against the game's own picture. Seen along the game's slant, a point's place in the
+  -- picture is how far south it is less how high, so each pixel of the map belongs to the face nearest the camera there. The voxel mod's
+  -- fills under and behind furniture are guesses: a wrong rug, a second picture on the wall, a shade that stops short.
+  local function restore()
+    local wide, deep = l.width * 16, l.height * 16
+    local cells = H.raw()[id].blocks
+    local function light(c) return floor(c / 65536) * .3 + floor(c / 256) % 256 * .59 + c % 256 * .11 end
+    local function game(x, y)
+      local cx, cy = floor(x / 16), floor(y / 16)
+      local ts = H.Tiles.get(l.pair)
+      return Art.pixel(ts, Art.tile(ts, bit.band(cells[cy * l.width + cx + 1], 0x3FF)), x % 16, y % 16)
+    end
+    local spots, order = {}, {}
+    local depth, owner = {}, {}
+    for n, f in ipairs(faces) do
+      local a, b, c, d, w = f[2], f[3], f[4], f[5], f[6]
+      local cx, cy, wall, front = whole(f)
+      local spot
+      if cx and cx >= 0 and cx < l.width then
+        local k = cx .. ':' .. cy .. (wall and 'w' or 'f')
+        spot = spots[k]
+        if not spot then
+          spot = {cx = cx, cy = cy, wall = wall, front = front, parts = {}}
+          spots[k], order[#order + 1] = spot, spot
+        end
+        spot.parts[#spot.parts + 1] = n
+      end
+      local nx, nz = (b[2] - a[2]) * (c[3] - a[3]) - (b[3] - a[3]) * (c[2] - a[2]), (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
+      local flat = abs(a[2] - b[2]) + abs(b[2] - c[2]) < .01
+      if flat or not ((a[6] or 1) < .7 and (w.picture or nz < 0)) and abs(nx) <= abs(nz) then
+        local function tri(p, q, r)
+          local x1, y1, x2, y2, x3, y3 = p[1], p[3] - p[2], q[1], q[3] - q[2], r[1], r[3] - r[2]
+          local det = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1)
+          if abs(det) < 1e-6 then return end
+          for y = max(0, floor(min(y1, y2, y3))), min(deep - 1, floor(max(y1, y2, y3))) do
+            for x = max(0, floor(min(x1, x2, x3))), min(wide - 1, floor(max(x1, x2, x3))) do
+              local X, Y = x + .5 - x1, y + .5 - y1
+              local s, t = (X * (y3 - y1) - (x3 - x1) * Y) / det, ((x2 - x1) * Y - X * (y2 - y1)) / det
+              if s >= -1e-4 and t >= -1e-4 and s + t <= 1.0001 then
+                local near, at = p[2] + s * (q[2] - p[2]) + t * (r[2] - p[2]), y * wide + x
+                if near > (depth[at] or -1e9) - (spot and spot == owner[at] and .01 or 0) then depth[at], owner[at] = near, spot or true end
+              end
+            end
+          end
+        end
+        tri(a, b, c)
+        if d then tri(a, c, d) end
+      end
+    end
+    -- The colours of bare floor and of bare wall
+    local known, many = {[true] = {}, [false] = {}}, {[true] = 0, [false] = 0}
+    local seat, count = {}, {}
+    for k = 1, l.width * l.height do
+      local mid = bit.band(cells[k], 0x3FF)
+      count[mid] = (count[mid] or 0) + 1
+      for _, side in ipairs({'left', 'right', 'back'}) do
+        for _, m in ipairs(CHAIRS[l.pair] and CHAIRS[l.pair][side] or EMPTY) do if m == mid then seat[k - 1] = true end end
+      end
+    end
+    for _, s in ipairs(order) do
+      local c = cellAt(s.cx, s.cy)
+      local mid = bit.band(cells[s.cy * l.width + s.cx + 1], 0x3FF)
+      local same = faces[s.parts[1]][6].tile[2] == mid
+      s.plain = count[mid] > 2 or s.wall
+      s.bare = same and c and not c.prop and not seat[s.cy * l.width + s.cx]
+      if s.bare and (s.wall or (c.collision or 0) ~= 7) then
+        s.inks = {}
+        for j = 0, 15 do for i = 0, 15 do s.inks[game(s.cx * 16 + i, s.cy * 16 + j)] = true end end
+        for ink in pairs(s.inks) do known[s.wall][ink] = (known[s.wall][ink] or 0) + 1 end
+        many[s.wall] = many[s.wall] + 1
+      end
+    end
+    -- A mat's or a cupboard's colour is only taken for the floor's right beside it, or if a good part of the floor has it
+    local function knows(s, ink)
+      if (known[s.wall][ink] or 0) > max(2, many[s.wall] * .15) then return true end
+      for j = -1, 1 do for i = -1, 1 do
+        local n = spots[(s.cx + i) .. ':' .. (s.cy + j) .. (s.wall and 'w' or 'f')]
+        if n and n.inks and n.inks[ink] and n.plain then return true end
+      end end
+    end
+    -- What isn't theirs is a piece of furniture's, and so is a dark line that touches one
+    local taken, queue = {}, {}
+    local function take(at) if not taken[at] then taken[at] = true queue[#queue + 1] = at end end
+    for y = 0, deep - 1 do for x = 0, wide - 1 do
+      local at = y * wide + x
+      local s = owner[at]
+      if type(s) ~= 'table' or not s.bare and not knows(s, game(x, y)) then take(at) end
+    end end
+    local n = 1
+    while queue[n] do
+      local at = queue[n]
+      n = n + 1
+      local x, y = at % wide, floor(at / wide)
+      for _, d in ipairs({{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) do
+        local u, v = x + d[1], y + d[2]
+        if u >= 0 and v >= 0 and u < wide and v < deep and not taken[v * wide + u] and light(game(u, v)) < 100 then take(v * wide + u) end
+      end
+    end
+    -- Where furniture hides the floor, it shows between chairs and table legs in 3D. A rug goes on there if it's the same on both sides.
+    local under, pit = {}, id:find('^EM_TRAINER_HILL') ~= nil
+    for y = 0, deep - 1 do
+      local x = 0
+      local function seen(u) local s = owner[y * wide + u] return type(s) == 'table' and not s.wall and not taken[y * wide + u] end
+      while x < wide do
+        if seen(x) then x = x + 1 else
+          local a = x
+          while x < wide and not seen(x) do x = x + 1 end
+          if a > 1 and x < wide - 1 and x - a <= 96 and seen(a - 2) and seen(x + 1) then
+            local ink = game(a - 1, y)
+            if ink == game(a - 2, y) and ink == game(x, y) and ink == game(x + 1, y) then for u = a, x - 1 do under[y * wide + u] = ink end end
+          end
+        end
+      end
+    end
+    local gone
+    for _, s in ipairs(order) do
+      local function shown(i, j)
+        local v
+        for _, n in ipairs(s.parts) do
+          local w = faces[n][6]
+          local ts = H.Tiles.get(w.tile[1])
+          local x, y = w.tile[2] % ts.cols * 16 + i, floor(w.tile[2] / ts.cols) * 16 + j
+          for _, layer in ipairs(w.tile[3] == 1 and {ts.imageData} or w.tile[3] == 2 and {ts.overImageData} or {ts.imageData, ts.overImageData}) do
+            local r, gr, b, a = layer:getPixel(x, y)
+            if a > .5 then v = floor(r * 255 + .5) * 65536 + floor(gr * 255 + .5) * 256 + floor(b * 255 + .5) end
+          end
+        end
+        return v or 0
+      end
+      local ink, differs, has = {}, 0, {}
+      for j = 0, 15 do for i = 0, 15 do has[shown(i, j)] = true end end
+      for j = 0, 15 do for i = 0, 15 do
+        local at = (s.cy * 16 + j) * wide + s.cx * 16 + i
+        local now, want = shown(i, j), nil
+        if owner[at] == s and not taken[at] then want = game(s.cx * 16 + i, s.cy * 16 + j)
+        elseif not s.wall and not s.bare and not (pit and faces[s.parts[1]][6].tile[2] == 0x001) and under[at] and not has[under[at]] then want = under[at] end
+        if want and want ~= now then differs = differs + 1 end
+        ink[j * 16 + i] = want or now
+      end end
+      if differs > 0 then
+        local picture = love.image.newImageData(16, 16)
+        for j = 0, 15 do for i = 0, 15 do
+          local v = ink[j * 16 + i]
+          picture:setPixel(i, j, floor(v / 65536) / 255, floor(v / 256) % 256 / 255, v % 256 / 255, 1)
+        end end
+        local at = {data = picture, w = 16, h = 16}
+        list[#list + 1] = at
+        local f = faces[s.parts[1]]
+        local w = f[6]
+        for n = 2, 5 do
+          local q = f[n]
+          f[n] = {q[1], q[2], q[3], q[4] * w.cols - w.cu, q[5] * w.rows - w.cv, q[6]}
+        end
+        f[6] = {picture = at}
+        gone = gone or {}
+        for n = 2, #s.parts do gone[s.parts[n]] = true end
+        P.restored = (P.restored or 0) + 1
+      end
+    end
+    if gone then
+      local kept = {}
+      for n, f in ipairs(faces) do if not gone[n] then kept[#kept + 1] = f end end
+      faces = kept
+    end
+  end
+  -- The back wall goes on behind whatever stands in front of it: where the voxel mod leaves floor there, or nothing, the row's plain
+  -- block of wall goes in
+  local function stand(spans)
+    local ts = H.Tiles.get(l.pair)
+    local y0, clip, south = spans.y or 0, spans.clip or 0, spans.deck and spans.y or 0
+    local fronts, tall = {}, {}
+    for _, s in ipairs(spans) do
+      for cx = s[1], min(s[2], l.width - 1) do fronts[cx], tall[cx] = s[3], s[4] end
+    end
+    local function bare(cx, cy)
+      local c = cellAt(cx, cy)
+      return c and not c.prop and not c.stairs and not (id == 'EM_MAUVILLE_CITY_GAME_CORNER' and cy < 2 and cx > 8 and cx < 16)
+    end
+    if spans.deck then
+      -- The voxel mod's own pieces of this wall and its pillars, but not what stands along it
+      local rest = {}
+      for _, f in ipairs(faces) do
+        local near, high, left = -1e9, -1e9, 1e9
+        for n = 2, 5 do if f[n] then near, high, left = max(near, f[n][3]), max(high, f[n][2]), min(left, f[n][1]) end end
+        local cx = floor(left / 16 + .01)
+        local front = fronts[cx]
+        if front and front == 4 and (cx < 2 or cx > 12) then front = 5 end
+        -- What it cuts from the wall's blocks to stand behind the statues and flames is in the wall already
+        local t = f[6].tile
+        local cut = front == 4 and high > south + .1 and near < 5 * 16 + south + .2 and t and (t[2] == 0x201 or t[2] >= 0x203 and t[2] <= 0x20A
+          or cx == 5 or cx == 11 or t[2] == 0x20C and high > south + 16)
+        if not front or f[6].picture or not cut and near > front * 16 + south + .2 then rest[#rest + 1] = f end
+      end
+      faces = rest
+    end
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local w, drop = f[6], false
+      if w.tile and f[5] then
+        local lx, hx, ly, hy, lz, hz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+        for n = 2, 5 do
+          local q = f[n]
+          lx, hx, ly, hy, lz, hz = min(lx, q[1]), max(hx, q[1]), min(ly, q[2]), max(hy, q[2]), min(lz, q[3]), max(hz, q[3])
+        end
+        local cx = floor((lx + hx) / 32)
+        local front = fronts[cx]
+        -- The voxel mod's own thin walls inside this one
+        if front and hy > 31 and lx >= cx * 16 - .1 and hx <= cx * 16 + 16.1 and hz <= front * 16 + .1 and l:collAt(cx, floor((lz + hz) / 32)) == 7 and bare(cx, floor((lz + hz) / 32)) then drop = true end
+        if front and lx % 16 < .1 and abs(hx - lx - 16) < .1 and hz <= front * 16 + .1 then
+          if hy - ly < .1 then drop = abs(hz - lz - 16) < .1
+          elseif hz - lz < .1 then
+            for cy = 0, front - 1 do drop = drop or l:midAt(cx, cy) == w.tile[2] and bare(cx, cy) end
+          end
+        end
+      end
+      if not drop then kept[#kept + 1] = f end
+    end
+    faces = kept
+    local function put(mid, a, b, c, d)
+      local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+      for _, q in ipairs({a, b, c, d}) do q[4], q[5], q[6] = (cu + q[4] / 16) / ts.cols, (cv + q[5] / 16) / ts.rows, P.ROUND end
+      face(0, a, b, c, d, {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows, set = y0 > 0 or nil})
+    end
+    if spans.deck then
+      for _, cx in ipairs({0, 1, 13, 14}) do
+        local x, z = cx * 16, 4 * 16 + south
+        put(l:midAt(cx, 4), {x, y0, z, 0, 0}, {x + 16, y0, z, 16, 0}, {x + 16, y0, z + 16, 16, 16}, {x, y0, z + 16, 0, 16})
+      end
+    end
+    -- The block to draw: the game's own, or behind furniture the one the rest of that row has most of
+    local function block(cx, cy)
+      if bare(cx, cy) then return l:midAt(cx, cy) end
+      if spans.plain and spans.plain[cy] then return spans.plain[cy] end
+      local tally, best = {}, nil
+      for x = 0, l.width - 1 do
+        if fronts[x] == fronts[cx] and bare(x, cy) then
+          local mid = l:midAt(x, cy)
+          tally[mid] = (tally[mid] or 0) + 1
+          if not best or tally[mid] > tally[best] then best = mid end
+        end
+      end
+      return best or l:midAt(cx, cy)
+    end
+    for cx, front in pairs(fronts) do
+      local L, R, z, n = cx * 16, cx * 16 + 16, front * 16 + south, tall[cx]
+      for cy = 0, front - 1 do
+        local mid = cy >= front - n and block(cx, cy) or l:midAt(cx, cy)
+        if cy >= front - n then
+          local top, cut = (front - cy) * 16 + y0, cy == 0 and clip or 0
+          put(mid, {L, top - cut, z, 0, cut}, {R, top - cut, z, 16, cut}, {R, top - 16, z, 16, 16}, {L, top - 16, z, 0, 16})
+        else
+          local y, near = n * 16 + y0, (cy + n) * 16 + south
+          put(mid, {L, y, near, 0, 0}, {R, y, near, 16, 0}, {R, y, near + 16, 16, 16}, {L, y, near + 16, 0, 16})
+        end
+      end
+      -- Where a wall stands further forward than the one beside it, its end shows: its own colours, taken just inside its edge
+      for _, side in ipairs({-1, 1}) do
+        local other = fronts[cx + side]
+        if other and other < front then
+          local x, u = side < 0 and L or R, side < 0 and 5 or 11
+          for cy = front - n, front - 1 do
+            local mid, top = block(cx, cy), (front - cy) * 16 + y0
+            for at = other, front - 1 do
+              local far, near = at * 16 + south, at * 16 + 16 + south
+              if side < 0 then put(mid, {x, top, far, u, 0}, {x, top, near, u, 0}, {x, top - 16, near, u, 16}, {x, top - 16, far, u, 16})
+              else put(mid, {x, top, near, u, 0}, {x, top, far, u, 0}, {x, top - 16, far, u, 16}, {x, top - 16, near, u, 16}) end
+            end
+          end
+        end
+      end
+    end
+  end
+  -- The roof over Mauville's prize counter: a U on the wall like the counter below it, with a front of its own that is cut off at the
+  -- corners. The wall goes on behind it.
+  local function kiosk()
+    local ts = H.Tiles.get(l.pair)
+    local high = 24
+    local function put(x, y, a, b, c, d)
+      local mid = l:midAt(floor(x / 16), floor(y / 16))
+      local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+      local u, v = (cu + (x % 16 + .5) / 16) / ts.cols, (cv + (y % 16 + .5) / 16) / ts.rows
+      for _, q in ipairs({a, b, c, d}) do q[4], q[5], q[6] = u, v, P.ROUND end
+      face(0, a, b, c, d, {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+    end
+    for i = 0, 111 do
+      local X, n = 144 + i, min(i, 111 - i)
+      local from, to = min(26, 18 + n), min(30, 23 + n)
+      for y = 8, from - 1 do
+        -- Inside the U is the wall
+        if n < 10 or y >= 18 or n < 12 and y >= n + 6 then
+          put(X, y, {X, high, y + high}, {X + 1, high, y + high}, {X + 1, high, y + high + 1}, {X, high, y + high + 1})
+        end
+      end
+      for y = from, to do
+        local top, Z = high - (y - from), from + high
+        put(X, y, {X, top, Z}, {X + 1, top, Z}, {X + 1, top - 1, Z}, {X, top - 1, Z})
+      end
+    end
+  end
+  -- The Elite Four's halls: the platform, the floor below it, the flight between its two rails
+  local function flight()
+    local ts = H.Tiles.get(l.pair)
+    local kept, deep = {}, l.height * 16
+    for _, f in ipairs(faces) do
+      local near, high = -1e9, -1e9
+      for n = 2, 5 do if f[n] then near, high = max(near, f[n][3]), max(high, f[n][2]) end end
+      if not (f[6].tile or f[6].picture) or near < 48.1 or high > 49 then kept[#kept + 1] = f end
+    end
+    faces = kept
+    local function put(mid, ...)
+      local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+      local q = {...}
+      for _, p in ipairs(q) do p[4], p[5], p[6] = (cu + p[4] / 16) / ts.cols, (cv + p[5] / 16) / ts.rows, P.ROUND end
+      face(0, q[1], q[2], q[3], q[4], {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows, set = true})
+    end
+    local function flat(mid, x, a, b, y, z, v, w)
+      put(mid, {x + a, y, z, a, v}, {x + b, y, z, b, v}, {x + b, y, z + w - v, b, w}, {x + a, y, z + w - v, a, w})
+    end
+    local function edge(mid, x, a, b)
+      flat(mid, x, a, b, 24, 80, 0, 8)
+      put(mid, {x + a, 24, 88, a, 8}, {x + b, 24, 88, b, 8}, {x + b, 16, 88, b, 16}, {x + a, 16, 88, a, 16})
+      put(0x2E4, {x + a, 16, 88, a, 0}, {x + b, 16, 88, b, 0}, {x + b, 0, 88, b, 16}, {x + a, 0, 88, a, 16})
+      flat(0x2E7, x, a, b, 0, 88, 8, 16)
+      flat(0x2E7, x, a, b, 0, 96, 0, 16)
+    end
+    for cx = 0, l.width - 1 do
+      local x = cx * 16
+      for cy = 3, 4 do flat(l:midAt(cx, cy), x, 0, 16, 24, cy * 16, 0, 16) end
+      local rail = (cx == 3 or cx == 7) and (cx == 3 and {3, 15, 0, 3} or {1, 13, 13, 16})
+      if rail then edge(0x2DC, x, rail[3], rail[4]) elseif cx < 3 or cx > 7 then edge(0x2DC, x, 0, 16) end
+      for cy = 5, l.height - 1 do
+        local mid, z = l:midAt(cx, cy), cy * 16
+        local a, b = SLOPE(z, deep), SLOPE(z + 16, deep)
+        if rail then
+          local L, R = rail[1], rail[2]
+          if cy > 6 then flat(0x2E7, x, rail[3], rail[4], 0, z, 0, 16) end
+          put(mid, {x + L, a + 8, z, L, 0}, {x + R, a + 8, z, R, 0}, {x + R, b + 8, z + 16, R, 16}, {x + L, b + 8, z + 16, L, 16})
+          -- Its sides, in the colour just inside its outline
+          for _, s in ipairs({{L, L + 1.5, true}, {R, R - 1.5}}) do
+            local X, u, west = x + s[1], s[2], s[3]
+            local low = (west == (cx == 3 or nil)) and 0 or nil
+            if west then put(mid, {X, a + 8, z, u, 8}, {X, b + 8, z + 16, u, 8}, {X, low or b, z + 16, u, 15}, {X, low or a, z, u, 15})
+            else put(mid, {X, b + 8, z + 16, u, 8}, {X, a + 8, z, u, 8}, {X, low or a, z, u, 15}, {X, low or b, z + 16, u, 15}) end
+          end
+        elseif cx > 3 and cx < 7 then
+          put(mid, {x, a, z, 0, 0}, {x + 16, a, z, 16, 0}, {x + 16, b, z + 16, 16, 16}, {x, b, z + 16, 0, 16})
+        elseif cy > 6 then flat(mid, x, 0, 16, 0, z, 0, 16) end
+      end
+    end
+  end
+  local function mend()
+    if id == 'EM_BATTLE_FRONTIER_BATTLE_ARENA_LOBBY' then
+      -- The game marks one block of the wooden floor's edge as the way down from it: it looks like the one beside it
+      local kept = {}
+      for _, f in ipairs(faces) do
+        local low, high, near, far = 1e9, -1e9, -1e9, 1e9
+        for n = 2, 5 do if f[n] then low, high, near, far = min(low, f[n][1]), max(high, f[n][1]), max(near, f[n][3]), min(far, f[n][3]) end end
+        local inside = far > 111 and near < 129.5
+        if not (inside and low > 111 and high < 129) then kept[#kept + 1] = f end
+        if inside and low > 127 and high < 145 and high - low > 15 then
+          local g = {unpack(f, 1, 6)}
+          for n = 2, 5 do if f[n] then g[n] = {f[n][1] - 16, unpack(f[n], 2, 6)} end end
+          kept[#kept + 1] = g
+        end
+      end
+      faces = kept
+    end
+    if WALLS[id] then
+      stand(WALLS[id])
+      if id:find('^EM_EVER_GRANDE_CITY_HALL%d$') then flight() end
+      if id == 'EM_MAUVILLE_CITY_GAME_CORNER' then kiosk() end
+      return
+    end
+    local walls = {}
+    for _, f in ipairs(faces) do
+      local cx, cy, wall, front = whole(f)
+      if cx and wall then
+        walls[cy] = walls[cy] or {}
+        walls[cy][cx] = {front, f[6].tile}
+      end
+    end
+    for cy = 0, 2 do
+      local row, tally, best, fronts, front = walls[cy], {}, nil, {}, nil
+      for cx = 0, l.width - 1 do
+        local w = row and row[cx]
+        if w then
+          tally[w[2][2]] = (tally[w[2][2]] or 0) + 1
+          fronts[w[1]] = (fronts[w[1]] or 0) + 1
+          if not best or tally[w[2][2]] > tally[best] then best = w[2][2] end
+          if not front or fronts[w[1]] > fronts[front] then front = w[1] end
+        end
+      end
+      if best and fronts[front] >= 3 then
+        for cx = 0, l.width - 1 do
+          if not row[cx] and not (vdef.id and voxel.V.require('InteriorDiorama').VOID_BY_MAP[vdef.id] or EMPTY)[l:midAt(cx, cy)] then
+            local ts = H.Tiles.get(l.pair)
+            -- A machine or a doorway that no furniture is made of is part of the wall's picture
+            local c = cellAt(cx, cy)
+            local mid = c and not c.prop and not c.stairs and (cy + 1) * 16 <= front and l:midAt(cx, cy) or id == 'EM_EVER_GRANDE_CITY_HALL_OF_FAME' and 0x2D1 or best
+            local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+            local L, R, top = cx * 16, cx * 16 + 16, front - cy * 16
+            local function at(x, y, u, v) return {x, y, front, (cu + u) / ts.cols, (cv + v) / ts.rows, 1} end
+            if cy == 0 then
+              face(0, {L, top, front - 4, cu / ts.cols, (cv + .03) / ts.rows, P.ROUND}, {R, top, front - 4, cu / ts.cols, (cv + .03) / ts.rows, P.ROUND},
+                {R, top, front, cu / ts.cols, (cv + .03) / ts.rows, P.ROUND}, {L, top, front, cu / ts.cols, (cv + .03) / ts.rows, P.ROUND},
+                {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+            end
+            face(0, at(L, top, 0, 0), at(R, top, 1, 0), at(R, top - 16, 1, 1), at(L, top - 16, 0, 1), {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+          end
+        end
+      end
+    end
+  end
+  if not outdoor and def.mapType == 8 then
+    mend()
+    restore()
+    -- Where the wall beside a room's back wall is lower, the game's picture is black above it. That is no lid on the wall: the back
+    -- wall goes on behind it. Deeper black places keep theirs.
+    local kept, ts = {}, H.Tiles.get(l.pair)
+    local function strip(cx)
+      if cx < 0 or cx >= l.width or l.height < 2 then return false end
+      local below = Art.tile(ts, bit.band(H.raw()[id].blocks[l.width + cx + 1], 0x3FF))
+      for y = 0, 15 do for x = 0, 15 do if Art.pixel(ts, below, x, y) < 0x080808 then return false end end end
+      return true
+    end
+    for _, f in ipairs(faces) do
+      local w, x0, x1, y0, y1 = f[6], 0, 16, 0, 16
+      if w.tile and w.cols and w.tile[1] == l.pair and f[2][2] > 0 and f[2][2] == f[3][2] and f[3][2] == f[4][2]
+        and min(f[2][3], f[3][3], f[4][3]) - f[2][2] < 16 and strip(floor((min(f[2][1], f[3][1], f[4][1]) + .5) / 16)) then
+        x0, x1, y0, y1 = 16, 0, 16, 0
+        for y = 0, 15 do for x = 0, 15 do
+          if Art.pixel(ts, Art.tile(ts, w.tile[2]), x, y) >= 0x080808 then x0, x1, y0, y1 = min(x0, x), max(x1, x + 1), min(y0, y), max(y1, y + 1) end
+        end end
+      end
+      local whole = x0 == 0 and x1 == 16 and y0 == 0 and y1 == 16
+      if not whole and x1 > x0 then
+        -- The corners with the smallest and the largest place in the picture, across and down
+        local across, down = {}, {}
+        for n = 2, 5 do
+          local q = f[n]
+          if q then
+            local u, v = q[4] * w.cols - w.cu, q[5] * w.rows - w.cv
+            if not across[1] or u < across[1][1] then across[1] = {u, q[1]} end
+            if not across[2] or u > across[2][1] then across[2] = {u, q[1]} end
+            if not down[1] or v < down[1][1] then down[1] = {v, q[3]} end
+            if not down[2] or v > down[2][1] then down[2] = {v, q[3]} end
+          end
+        end
+        local function cut(at, ends, from, to)
+          local wide = ends[2][1] - ends[1][1]
+          local new = max(from / 16, min(to / 16, at))
+          return new, wide > 0 and ends[1][2] + (ends[2][2] - ends[1][2]) * (new - ends[1][1]) / wide or ends[1][2]
+        end
+        if f[5] and across[1][1] < x1 / 16 and across[2][1] > x0 / 16 and down[1][1] < y1 / 16 and down[2][1] > y0 / 16 then
+          for n = 2, 5 do
+            local q = f[n]
+            local u, x = cut(q[4] * w.cols - w.cu, across, x0, x1)
+            local v, z = cut(q[5] * w.rows - w.cv, down, y0, y1)
+            f[n] = {x, q[2], z, (u + w.cu) / w.cols, (v + w.cv) / w.rows, q[6]}
+          end
+          whole = true
+        end
+      end
+      if whole then kept[#kept + 1] = f end
+    end
+    faces = kept
+  end
+
+  local function extent(f)
+    local lx, hx, ly, hy, lz, hz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+    for n = 2, 5 do
+      local q = f[n]
+      if q then lx, hx, ly, hy, lz, hz = min(lx, q[1]), max(hx, q[1]), min(ly, q[2]), max(hy, q[2]), min(lz, q[3]), max(hz, q[3]) end
+    end
+    return lx, hx, ly, hy, lz, hz
+  end
+  local function piece(mid, a, b, c, d)
+    local ts = H.Tiles.get(l.pair)
+    local cu, cv = mid % ts.cols, floor(mid / ts.cols)
+    for _, q in ipairs({a, b, c, d}) do q[4], q[5], q[6] = (cu + q[4] / 16) / ts.cols, (cv + q[5] / 16) / ts.rows, P.ROUND end
+    face(0, a, b, c, d, {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows, set = true})
+  end
+  -- The voxel mod takes a wall behind a wall for one of four blocks, and squeezes both pictures into it. It also lays the front wall's
+  -- doorway and the posts beside the stairs flat on the floor: the whole front wall stands here, all but the stairs.
+  for _, s in ipairs(BEHIND[id] or EMPTY) do
+    local front, back = s[3] * 16, s[3] * 16 - 32
+    local function stands(cx)
+      local mid = cx >= 0 and cx < l.width and l:midAt(cx, s[3] - 1)
+      return mid and mid ~= 0x2DE and mid ~= 0x0CF
+    end
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local lx, hx, ly, hy, lz, hz = extent(f)
+      local cx = floor((lx + hx) / 32)
+      local inside = stands(cx) and hx - lx < 16.2 and hz <= front + .1 and lz > (cx >= s[1] and cx <= s[2] and back - 32.1 or back - .1)
+      -- What stands on the upper floor's last row ends where this wall begins
+      if inside and hz <= back + .1 and not (cx >= s[1] and cx <= s[2]) then inside = false end
+      if not (inside and (f[6].tile or f[6].picture)) then kept[#kept + 1] = f end
+    end
+    faces = kept
+    for cx = 0, l.width - 1 do
+      if stands(cx) then
+        local L, R = cx * 16, cx * 16 + 16
+        for n = cx >= s[1] and cx <= s[2] and 0 or 2, 3 do
+          local z, top, mid = n < 2 and back or front, 32 - n % 2 * 16, l:midAt(cx, s[3] - 4 + n)
+          piece(mid, {L, top, z, 0, 0}, {R, top, z, 16, 0}, {R, top - 16, z, 16, 16}, {L, top - 16, z, 0, 16})
+          -- Beside the stairs the wall's end shows, in the colour at its edge
+          if n > 1 and not stands(cx - 1) and cx > 0 then
+            piece(mid, {L, top, z - 6, 1.5, 0}, {L, top, z, 1.5, 0}, {L, top - 16, z, 1.5, 16}, {L, top - 16, z - 6, 1.5, 16})
+          end
+          if n > 1 and not stands(cx + 1) and cx < l.width - 1 then
+            piece(mid, {R, top, z, 14.5, 0}, {R, top, z - 6, 14.5, 0}, {R, top - 16, z - 6, 14.5, 16}, {R, top - 16, z, 14.5, 16})
+          end
+        end
+        for z = back, front - 16, 16 do piece(0x2E7, {L, 0, z, 0, 0}, {R, 0, z, 16, 0}, {R, 0, z + 16, 16, 16}, {L, 0, z + 16, 0, 16}) end
+      end
+    end
+  end
+  local low = LOW[id] or (id:find('SQUARE') or id:find('PYRAMID_FLOOR')) and LOW[l.pair] or l.pair:sub(1, 11) == 'secret_base' and LOW.secret_base
+  if low then
+    local ts, high = H.Tiles.get(l.pair), low.high
+    local open, edges, colours = {}, {}, {}
+    for mid = low.made or 0x400, 0x3FF do open[mid] = true end
+    for _, mid in ipairs(low.wall or EMPTY) do open[mid] = nil end
+    for _, mid in ipairs(low.open) do open[mid] = true end
+    for _, mid in ipairs(low.edges) do edges[mid] = true end
+    for y = 0, 15 do for x = 0, 15 do colours[Art.pixel(ts, Art.tile(ts, low.floor), x, y)] = true end end
+    local y0
+    for cy = 0, l.height - 1 do for cx = 0, l.width - 1 do
+      if not y0 and open[l:midAt(cx, cy)] then y0 = ground(cx * 16 + 8, cy * 16 + 8) * 16 end
+    end end
+    y0 = y0 or 0
+    -- Off the map the rock goes on
+    local function rock(cx, cy) return cx < 0 or cy < 0 or cx >= l.width or cy >= l.height or not open[l:midAt(cx, cy)] end
+    local function filled(x, y)
+      local cx, cy = floor(x / 16), floor(y / 16)
+      if not rock(cx, cy) then return false end
+      if cx < 0 or cy < 0 or cx >= l.width or cy >= l.height then return true end
+      local mid = l:midAt(cx, cy)
+      return not edges[mid] or not colours[Art.pixel(ts, Art.tile(ts, mid), x % 16, y % 16)]
+    end
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local lx, hx, ly, hy, lz, hz = extent(f)
+      local cx, cy = floor((lx + hx) / 32), floor((lz + hz) / 32)
+      if hy - ly > 1 then cy = floor((max(lz, hz) - .5) / 16) end
+      local on = cx >= 0 and cy >= 0 and cx < l.width and cy < l.height
+      if not (f[6].tile and on and not open[f[6].tile[2]]) and not (f[6].tile and on and rock(cx, cy)) and not (f[6].picture and on and rock(cx, cy) and hx - lx < 17 and hz - lz < 17 and lz > 1) then kept[#kept + 1] = f end
+    end
+    faces = kept
+    for cy = 0, l.height - 1 do for cx = 0, l.width - 1 do
+      if rock(cx, cy) then
+        local mid, X, Z = l:midAt(cx, cy), cx * 16, cy * 16
+        local lift = rock(cx, cy + 1) and 16 or 16 - high
+        piece(low.floor, {X, y0, Z, 0, 0}, {X + 16, y0, Z, 16, 0}, {X + 16, y0, Z + 16, 16, 16}, {X, y0, Z + 16, 0, 16})
+        -- The top, and below it the front, which is as many rows of the picture as it is high
+        local function part(a, b, r, s)
+          if r < lift then
+            local e = min(s, lift)
+            piece(mid, {X + a, y0 + high, Z + r + high, a, r}, {X + b, y0 + high, Z + r + high, b, r}, {X + b, y0 + high, Z + e + high, b, e}, {X + a, y0 + high, Z + e + high, a, e})
+          end
+          if s > lift then
+            local e = max(r, lift)
+            piece(mid, {X + a, y0 + 16 - e, Z + 16, a, e}, {X + b, y0 + 16 - e, Z + 16, b, e}, {X + b, y0 + 16 - s, Z + 16, b, s}, {X + a, y0 + 16 - s, Z + 16, a, s})
+          end
+        end
+        if not edges[mid] then part(0, 16, 0, 16)
+        else
+          for r = 0, 15 do
+            local from
+            for x = 0, 16 do
+              local on = x < 16 and filled(X + x, Z + r)
+              if on and not from then from = x elseif not on and from then part(from, x, r, r + 1) from = nil end
+            end
+          end
+        end
+        -- Its sides, in the colour at the edge
+        for r = 0, lift - 1 do for x = 0, 15 do
+          if filled(X + x, Z + r) then
+            for _, d in ipairs({-1, 1}) do
+              if not filled(X + x + d, Z + r) then
+                local at, u, v, z = X + x + (d + 1) / 2, x + .5, r + .5, Z + r + high
+                local n, m = d < 0 and z or z + 1, d < 0 and z + 1 or z
+                piece(mid, {at, y0 + high, n, u, v}, {at, y0 + high, m, u, v}, {at, y0, m, u, v}, {at, y0, n, u, v})
+              end
+            end
+          end
+        end end
+      end
+    end end
+  end
+
+  -- Cut corners: the wall's picture goes across them, and the floor in front ends on a slant
+  if corners then
+    local right = l.width * 16
+    local line = corners.line
+    for _, f in ipairs(faces) do
+      if f[6].tile then
+        local lx, hx, ly, hy, lz, hz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+        for n = 2, 5 do
+          local q = f[n]
+          if q then lx, hx, ly, hy, lz, hz = min(lx, q[1]), max(hx, q[1]), min(ly, q[2]), max(hy, q[2]), min(lz, q[3]), max(hz, q[3]) end
+        end
+        local west, east = lx > -1 and hx < 17, lx > right - 17 and hx < right + 1
+        if hy - ly > 1 and abs(lz - line) < 1.5 and abs(hz - line) < 1.5 and (west and corners[1] or east and corners[2]) then
+          for n = 2, 5 do
+            local q = f[n]
+            if q then
+              local moved = {unpack(q)}
+              moved[3] = q[3] + (west and 16 - q[1] or q[1] - (right - 16))
+              f[n] = moved
+            end
+          end
+        elseif hy - ly < .5 and hy < 1 and f[5] and lz > l.height * 16 - 17 and (west and corners[3] or east and corners[4]) then
+          -- The corner of the block that is outside the room goes
+          local kept = {}
+          for n = 2, 5 do
+            local q = f[n]
+            if not (q[3] > l.height * 16 - 1 and (west and q[1] < 1 or east and q[1] > right - 1)) then kept[#kept + 1] = q end
+          end
+          if #kept == 3 then f[2], f[3], f[4], f[5] = kept[1], kept[2], kept[3], nil end
+        end
+      end
+    end
+  end
+
+  -- Papermon's plants, in Emerald's colours
+  local function stamp(pair, rows)
+    local first
+    for j, row in ipairs(rows) do for i, mid in ipairs(row) do
+      local s = slot(pair, mid, 0)
+      first = first or s
+    end end
+    return first
+  end
+  local plants = {}
+  local trees = 0
+  for _, batch in ipairs(cache.treeInstances or EMPTY) do
+    for _, p in ipairs(batch.offsets.v) do plants[#plants + 1] = {'tree', p[1] / 16, p[2] / 16, p[3] / 16} trees = trees + 1 end
+  end
+  for name, at in pairs(placed) do
+    for _, pine in ipairs(outdoor and voxel.mapOf(name).pines or EMPTY) do
+      local x, z = pine[1] + at.x, pine[2] + at.y
+      if x >= x0 and x < x1 and z >= z0 and z < z1 then
+        plants[#plants + 1] = {'tree', x + 1, ground(x * 16 + 16, z * 16 + 24), z + 1.5}
+        trees = trees + 1
+      end
+    end
+  end
+  -- One tree for every two by two cells of a wood, on a grid that runs on from map to map
+  for z = z0, z1 do for x = x0, x1 do
+    if (x + g.originX) % 2 == 0 and (z + g.originZ) % 2 == 0 then
+      local n = 0
+      for j = 0, 1 do for i = 0, 1 do if woods[key(x + i, z + j)] then n = n + 1 end end end
+      if n >= 2 then plants[#plants + 1] = {'tree', x + 1, ground(x * 16 + 16, z * 16 + 16), z + 1.4} trees = trees + 1 end
+    end
+  end end
+  -- In the same order each time
+  table.sort(plants, function(a, b)
+    if a[4] ~= b[4] then return a[4] < b[4] end
+    if a[2] ~= b[2] then return a[2] < b[2] end
+    return a[3] < b[3]
+  end)
+  for z = z0, z1 do for x = x0, x1 do
+    local c = g:at(x, z)
+    if c and (c.beh == 0x02 or c.beh == 0x03) and c.pair:sub(1, 9) == 'general__' then plants[#plants + 1] = {'grass', x, ground(x * 16 + 8, z * 16 + 8), z, c}
+    elseif bare[key(x, z)] then
+      local what = bare[key(x, z)]
+      if what == 'bush' then plants[#plants + 1] = {'bush', x, ground(x * 16 + 8, z * 16 + 8), z, c}
+      else plants[#plants + 1] = {'grass', x, ground(x * 16 + 8, z * 16 + 8), z, {pair = what.pair, mid = what.mid}} end
+    elseif c and c.kind == 'flowers' then plants[#plants + 1] = {'flower', x, ground(x * 16 + 8, z * 16 + 8), z, c} end
+  end end
+  local chairs = {}
+  if CHAIRS[l.pair] then
+    for z = 0, l.height - 1 do for x = 0, l.width - 1 do
+      for _, side in ipairs({'left', 'right', 'back'}) do
+        for _, mid in ipairs(CHAIRS[l.pair][side] or EMPTY) do
+          if l:midAt(x, z) == mid then chairs[#chairs + 1] = {x, z, side, slot(l.pair, mid, 0)} end
+        end
+      end
+    end end
+  end
+  -- The leafy plants. Which pixels are the plant's is read once, off the one on the Pokémon Centers' plain floor; the rest of its
+  -- picture is painted over in the nearest colour of the plant's.
+  local pots, palms = {}, {}
+  for _, mids in ipairs(WALL_PALMS[l.pair] or EMPTY) do palms[#palms + 1] = {mids, 10, 6} end
+  for _, recipe in ipairs(voxel.V.require('Gen3PixelFurniture').recipes) do
+    if isPalm(recipe.name) and #recipe.rows == 2 and l.pair:match('__(.+)$') == recipe.secondary then
+      palms[#palms + 1] = {{recipe.rows[1][1], recipe.rows[2][1]}, 2, 9}
+    end
+  end
+  for _, kind in ipairs(palms) do
+    local mids, picture = kind[1], nil
+    for z = 0, l.height - #mids do for x = 0, l.width - 1 do
+      local here = true
+      for k = 1, #mids do here = here and l:midAt(x, z + k - 1) == mids[k] end
+      if here then
+        if not picture then
+          if not P.palm then
+            local center, behind = H.Tiles.get('building__pokemon_center'), {}
+            for _, mid in ipairs({0x202, 0x206, 0x22F}) do
+              local t = Art.tile(center, mid)
+              for j = 0, 15 do for i = 0, 15 do behind[Art.pixel(center, t, i, j)] = true end end
+            end
+            P.palm = {}
+            for j = 0, 29 do
+              local row = 2 + j
+              local t = Art.tile(center, row < 16 and 0x25E or 0x266)
+              for i = 0, 15 do P.palm[j * 16 + i] = not behind[Art.pixel(center, t, i, row % 16)] end
+            end
+          end
+          local ts, data, ink = H.Tiles.get(l.pair), love.image.newImageData(16, 32), nil
+          for j = 0, 31 do
+            local row = min(kind[2] + j, #mids * 16 - 1)
+            local t = Art.tile(ts, mids[floor(row / 16) + 1])
+            local function own(i, bright)
+              if i < 0 or i > 15 or not P.palm[j * 16 + i] then return end
+              local v = Art.pixel(ts, t, i, row % 16)
+              if not bright or floor(v / 65536) + floor(v / 256) % 256 + v % 256 >= 330 then return v end
+            end
+            for i = 0, 15 do
+              -- Around the plant goes the nearest colour that isn't its outline's
+              local here = own(i)
+              for d = 1, here and 0 or 15 do
+                here = own(i - d, true) or own(i + d, true)
+                if here then break end
+              end
+              ink = here or ink or 0x9CC54A
+              data:setPixel(i, j, floor(ink / 65536) % 256 / 255, floor(ink / 256) % 256 / 255, ink % 256 / 255, 1)
+            end
+          end
+          picture = {data = data, w = 16, h = 32}
+          list[#list + 1] = picture
+        end
+        pots[#pots + 1] = {x, z + #mids - 1, kind[3], picture}
+      end
+    end end
+  end
+  P.debug = {trees = trees, plants = #plants, faces = #faces, pictures = #list}
+
+  -- Everything asked for its picture: lay the sheet out, then make the triangles
+  -- The three rows of Emerald's round tree. Its leaves start 7 pixels further down their picture than FireRed's.
+  local treeRows, treeDown = {{0x1CE, 0x1CF}, {0x1D6, 0x1D7}, {0x1E6, 0x1E7}}, 7 / 16
+  local pair = l.pair
+  local general
+  for p in pairs(g.sources) do if p:sub(1, 9) == 'general__' then general = (not general or p < general) and p or general end end
+  while count % WIDE ~= 0 do count = count + 1 end
+  local treeV
+  if general then
+    treeV = floor(count / WIDE)
+    for j, row in ipairs(treeRows) do for i, mid in ipairs(row) do
+      order[#order + 1] = {pair = general, mid = mid, mode = 0, u = i - 1, v = treeV + j - 1}
+    end end
+    count = count + WIDE * 4
+  end
+  local used = {}
+  for _, f in ipairs(faces) do
+    local t = f[6].tile
+    if t then f[6].at = slot(t[1], t[2], t[3] == 'water' and 0 or t[3]) end
+  end
+  for _, p in ipairs(plants) do if p[5] then p[6] = slot(p[5].pair, p[5].mid, 0) end end
+  local rows = math.ceil(count / WIDE)
+  local y, x, tall = rows * 16, 0, 0
+  table.sort(list, function(a, b) return a.h > b.h end)
+  for _, p in ipairs(list) do
+    if x + p.w > WIDE * 16 then y, x, tall = y + tall, 0, 0 end
+    p.x, p.y = x, y
+    x, tall = x + p.w, max(tall, p.h)
+  end
+  g.texture = love.graphics.newCanvas(max(WIDE * 16, 16), math.ceil((y + tall) / 16) * 16)
+  g.sheet, g.pictures = order, list
+
+  local m = Mesh.new(g.texture, 0, 0)
+  m.solids = nil
+  -- Whether the part of a block a face shows is mostly the ground's grass, which is bluer than any plant
+  local function meadow(w, pts)
+    local pair, mid = w.tile[1], w.tile[2]
+    if pair:sub(1, 9) ~= 'general__' then return false end
+    local ts = H.Tiles.get(pair)
+    local lu, lv, hu, hv = 16, 16, 0, 0
+    for _, p in ipairs(pts) do
+      local u, v = (p[4] * w.cols - w.cu) * 16, (p[5] * w.rows - w.cv) * 16
+      lu, lv, hu, hv = min(lu, u), min(lv, v), max(hu, u), max(hv, v)
+    end
+    lu, lv, hu, hv = max(0, min(15, floor(lu + .1))), max(0, min(15, floor(lv + .1))), max(0, min(15, math.ceil(hu - .1) - 1)), max(0, min(15, math.ceil(hv - .1) - 1))
+    local t, green, all = Art.tile(ts, mid), 0, 0
+    if not t then return false end
+    for j = lv, max(lv, hv) do for i = lu, max(lu, hu) do
+      local c = Art.pixel(ts, t, i, j)
+      local red, gr, b = floor(c / 65536) % 256, floor(c / 256) % 256, c % 256
+      all = all + 1
+      if gr > red + 30 and gr > b + 5 and b > red + 15 then green = green + 1 end
+    end end
+    return green > all / 2
+  end
+  local function emit(f)
+    local kind, a, b, c, d, w = unpack(f, 1, 6)
+    local pts = {a, b, c, d}
+    local function pos(p) return {p[1] / 16, p[2] / 16, p[3] / 16} end
+    local function uv(p)
+      if w.at then return w.at.u + p[4] * w.cols - w.cu, w.at.v + p[5] * w.rows - w.cv end
+      return (w.picture.x + p[4] * w.picture.w) / 16, (w.picture.y + p[5] * w.picture.h) / 16
+    end
+    local A, Bp, C = pos(a), pos(b), pos(c)
+    local ex, ey, ez = Bp[1] - A[1], Bp[2] - A[2], Bp[3] - A[3]
+    local fx, fy, fz = C[1] - A[1], C[2] - A[2], C[3] - A[3]
+    local ny = fz * ex - fx * ez
+    local nx, nz = fy * ez - fz * ey, fx * ey - fy * ex
+    local len = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if len < 1e-9 then return end
+    local up = abs(ny) / len
+    -- The voxel mod draws both sides of a face; Papermon lights the side it faces. The mod's own shade tells a north wall,
+    -- which Papermon's camera never sees, and a model's two side walls apart. The tiles' faces are wound outwards already.
+    local side, shade = up <= .3 and abs(nx) > abs(nz), a[6] or 1
+    if up <= .3 and not side and shade < .7 and (w.picture or nz < 0) then return end
+    local flip
+    if shade == P.ROUND then flip = false
+    elseif up > .3 then flip = ny < 0
+    elseif not side then flip = nz < 0
+    elseif w.picture then flip = (nx > 0) ~= (shade == w.east)
+    else flip = false end
+    -- Grass that slopes up to a ledge or a bank is ground too: only ground has Papermon's colours for grass
+    local light, tint = 1, nil
+    if kind == nil then
+      local green = up <= .95 and outdoor and w.at and (up > .3 or ledges.blocks[w.tile[1] .. w.tile[2]]) and meadow(w, pts)
+      kind = (up > .95 or green and up > .6) and 5 or 0
+      -- The ground casts no shadow, and a steep side has to: it gets the colour alone, as the shader makes it for the ground
+      if green and kind == 0 then light, tint = 1.19, 0xFFC9A8 end
+    end
+    local region
+    if w.at then region = {w.at.u, w.at.v, w.at.u + 1, w.at.v + 1}
+    else
+      local lu, lv, hu, hv = 1e9, 1e9, -1e9, -1e9
+      for _, p in ipairs(pts) do local u, v = uv(p) lu, lv, hu, hv = min(lu, u), min(lv, v), max(hu, u), max(hv, v) end
+      region = {lu, lv, hu, hv}
+    end
+    -- A block's upper picture lies in the same place as its lower one: it goes a hair in front, or only the lower would show
+    local over = w.tile and w.tile[3] == 2 and (flip and -.004 or .004) / len or 0
+    local function lifted(p) local q = pos(p) return {q[1] + nx * over, q[2] + ny * over, q[3] + nz * over} end
+    local function tri(p, q, r)
+      if flip then q, r = r, q end
+      local u1, v1 = uv(p) local u2, v2 = uv(q) local u3, v3 = uv(r)
+      m:tri(lifted(p), lifted(q), lifted(r), u1, v1, u2, v2, u3, v3, light, tint, kind, region)
+    end
+    local V, I = m.vertices, m.indices
+    local first = #V
+    tri(a, b, c)
+    if not d then return end
+    tri(a, c, d)
+    -- The two triangles of a quad share their long edge
+    if #V == first + 6 then
+      local n, k = #I, flip and {1, 4, 2} or {1, 3, 4}
+      V[first + 4] = flip and V[first + 5] or V[first + 6]
+      V[first + 5], V[first + 6] = nil, nil
+      I[n - 2], I[n - 1], I[n] = first + k[1], first + k[2], first + k[3]
+    end
+  end
+  for _, f in ipairs(faces) do
+    -- What the voxel mod made of a ledge gives way to Papermon's bank
+    local bank
+    if next(banked) and f[6].tile then
+      local n, x, z, high = 0, 0, 0, -1e9
+      for k = 2, 5 do if f[k] then n, x, z, high = n + 1, x + f[k][1], z + f[k][3], max(high, f[k][2]) end end
+      x, z = x / n / 16, z / n / 16
+      bank = banked[key(floor(x), floor(z - .001))]
+      bank = bank and (f[6].tile[2] == bank.mid or high < bank.y * 16 + 11)
+      -- Its rock leans out over the next cell, which can have a ledge of its own
+      local own = cellAt(floor(x), floor(z))
+      if not bank and not (own and own.mid == f[6].tile[2]) then
+        for i = -1, 1 do for j = -1, 1 do
+          local side = banked[key(floor(x + i * .3), floor(z + j * .3))]
+          bank = bank or side and f[6].tile[2] == side.mid
+        end end
+      end
+    end
+    for _, s in ipairs(f[6].tile and loose or EMPTY) do
+      if f[6].tile[2] == s.mid and f[2][1] >= s.x * 16 and f[2][1] <= s.x * 16 + 33 and f[2][3] > s.z * 16 + 1 and f[2][3] < s.z * 16 + 16 then bank = s end
+    end
+    if not bank then emit(f) end
+  end
+  if ledges then Made.makeLedges(g, m, ledges) end
+  Made.makeStones(g, m, stones)
+  if boxes then Made.makeBoxes(g, m, boxes) end
+  if coils then Made.makeCoils(g, m, coils, Art) end
+
+  local blooms = {}
+  for _, p in ipairs(plants) do
+    local what, px, py, pz, c, s = unpack(p, 1, 6)
+    local sx, sz = px + g.originX, pz + g.originZ
+    local n = own.hash(sx, sz)
+    if what == 'tree' and treeV then
+      I.place(g, own.pines[1 + floor(n * 3)], px + (n - .5) * .084, py, pz, .92 * (.957 + .074 * n), .88 * (.936 + .135 * own.hash(sz, sx)), .92, x0, z0 + treeV + treeDown, .953 + .077 * own.hash(sx + 31, sz - 9))
+      g:contact(px, pz, 1.3, 1.23, .84, py > .024 and py or nil)
+    elseif what == 'grass' then
+      I.place(g, cover.grass, px + .5, py, pz + .55 + .035 * math.sin(n * 19), 1, .92 + .16 * n, 1, x0 + s.u, z0 + s.v, 1)
+      g:contact(px + .5, pz + .65, .85, .66, .29, py > .024 and py or nil)
+    elseif what == 'bush' then
+      I.place(g, cover.shrub, px + .5, py, pz + .55, 1, .941 + .1 * n, 1, x0 + s.u, z0 + s.v, 1)
+      g:contact(px + .5, pz + .6, .95, .8, .5, py > .024 and py or nil)
+    elseif what == 'flower' then
+      local ts = H.Tiles.get(c.pair)
+      -- Each looks at a tile of its own, since it keeps what it found there
+      local function fresh() local t = {} for k, v in pairs(Art.tile(ts, c.mid)) do if k ~= 'bloom' then t[k] = v end end return t end
+      local k = c.pair .. c.mid
+      if blooms[k] == nil then
+        local t = fresh()
+        for j = 0, 15 do for i = 0, 15 do
+          local ink = Art.pixel(ts, t, i, j)
+          local r, gr, b = floor(ink / 65536) % 256, floor(ink / 256) % 256, ink % 256
+          if gr > r + 20 and gr > b + 40 or gr > r and gr > b + 60 then
+            if not t.light or gr > t.light then t.light, t.leaf = gr, ink end
+            if not t.dim or gr < t.dim then t.dim, t.shade = gr, ink end
+          end
+        end end
+        blooms[k] = t.leaf and cover.dark(ts, t) or cover.blossom(ts, fresh()) or false
+        if t.leaf and not blooms[k] then
+          -- Blue petals and yellow ones, each with its own brightest shade
+          local h = fresh()
+          h.leaf, h.shade, h.petals, h.middles = t.leaf, t.shade, {}, {}
+          local top, ink = {}, {}
+          for j = 0, 15 do for i = 0, 15 do
+            local c = Art.pixel(ts, h, i, j)
+            local r, gr, b = floor(c / 65536) % 256, floor(c / 256) % 256, c % 256
+            local hue = b > gr + 25 and b > r + 25 and 'blue' or r > b + 60 and r >= gr and 'yellow'
+            if hue then
+              h.petals[c] = true
+              local light = r + gr * 2 + b
+              if light > (top[hue] or -1) then top[hue], ink[hue] = light, c end
+            end
+          end end
+          for _, c in pairs(ink) do h.middles[c] = true end
+          if next(ink) then blooms[k] = cover.hued(ts, h) or false end
+        end
+      end
+      local bloom = blooms[k]
+      if not bloom then
+        -- A flower Papermon can't make keeps its flat picture
+        local y, u, v, box = py + .01, s.u, s.v, {s.u, s.v, s.u + 1, s.v + 1}
+        m:tri({px, y, pz}, {px + 1, y, pz + 1}, {px, y, pz + 1}, u, v, u + 1, v + 1, u, v + 1, 1, nil, 5, box)
+        m:tri({px, y, pz}, {px + 1, y, pz}, {px + 1, y, pz + 1}, u, v, u + 1, v, u + 1, v + 1, 1, nil, 5, box)
+        P.flat = P.flat or {}
+        if not P.flat[k] then P.flat[k] = true print('flat flower ' .. k .. ': its middle was not found') end
+      else
+        I.place(g, bloom, px + .47 + n * .064, py, pz + .567, 1, 1, 1, x0 + s.u, z0 + s.v)
+        g:contact(px + .5, pz + .57, .67, .53, .74, py > .024 and py or nil)
+      end
+    end
+  end
+  for _, seat in ipairs(chairs) do
+    local x, z, side, s = unpack(seat)
+    seats[l.pair].chair(module('parts').at(m, g, x, z, s.u, s.v), {key = 'house_chair', back = side == 'back' and 'north' or side, finish = 'red'})
+  end
+  for _, pot in ipairs(pots) do
+    local x, z, depth, picture = unpack(pot)
+    local c = g:at(x, z)
+    local before = c.object
+    c.object = {left = picture.x / 16, top = picture.y / 16, art = {0, 0}}
+    module('fixtures').plant(module('parts').at(m, g, x, z), 8, depth, .95)
+    c.object = before
+  end
+  -- Shade where walls and props meet the ground
+  for z = z0, z1 do for x = x0, x1 do
+    local c = g:at(x, z)
+    if c and (c.kind == 'extrude' or c.kind == 'wall' or c.kind == 'obwall' or c.kind == 'fence' or c.kind == 'sign' or c.kind == 'rock' or c.kind == 'shrub') then
+      local h = ground(x * 16 + 8, z * 16 + 15)
+      g:contact(x + .5, z + .6, .95, .9, .5, h > .024 and h or nil)
+    end
+  end end
+  -- Where the healing machine's balls and screen are. The game draws both at fixed places on its screen, with the player at the
+  -- nurse's counter (7, 4), so each corner is a pixel of the map's picture: it's where the face showing that pixel has it.
+  if id:match('_POKEMON_CENTER_1F$') then
+    local function at(px, pz)
+      local cx, cz = floor(px / 16), floor(pz / 16)
+      local mid, best = l:midAt(cx, cz), nil
+      for _, f in ipairs(faces) do
+        local w = f[6]
+        if w.tile and w.tile[2] == mid then
+          for _, t in ipairs({{f[2], f[3], f[4]}, f[5] and {f[2], f[4], f[5]} or nil}) do
+            local function lu(p) return (p[4] * w.cols - w.cu) * 16, (p[5] * w.rows - w.cv) * 16 end
+            local au, av = lu(t[1]) local bu, bv = lu(t[2]) local cu, cv = lu(t[3])
+            local u, v = px - cx * 16, pz - cz * 16
+            local d = (bu - au) * (cv - av) - (cu - au) * (bv - av)
+            if abs(d) > 1e-6 then
+              local s, q = ((u - au) * (cv - av) - (cu - au) * (v - av)) / d, ((bu - au) * (v - av) - (u - au) * (bv - av)) / d
+              if s > -.02 and q > -.02 and s + q < 1.02 then
+                local p = {}
+                for k = 1, 3 do p[k] = t[1][k] + s * (t[2][k] - t[1][k]) + q * (t[3][k] - t[1][k]) end
+                -- The same picture can lie on the floor beneath too, out of sight, and stand elsewhere in the room
+                if abs(p[1] - px) < 1 and abs(p[3] - pz) < 32 and (not best or p[2] > best[2]) then best = p end
+              end
+            end
+          end
+        end
+      end
+      return best
+    end
+    local function rect(x, z, X, Z)
+      local a, b, c, d = at(x, z), at(X, z), at(X, Z), at(x, Z)
+      if not (a and b and c and d) then return end
+      local out = {}
+      for k, p in ipairs({a, b, c, d}) do out[k] = {p[1] / 16, p[2] / 16 + .012, p[3] / 16 + .012} end
+      return out
+    end
+    local tray, monitor = rect(89.5, 24.5, 102.5, 39.5), rect(112.5, 8.5, 135.5, 23.5)
+    if tray and monitor then g.anchors = {tray = tray, monitor = monitor} else print('flat healing machine of ' .. id .. ': no face shows it') end
+  end
+  -- Doors that open stand at the front of their cell, on the ground before them
+  g.doors, g.doorFront = {}, 1.012
+  for z = z0, z1 do for x = x0, x1 do
+    local c = g:at(x, z)
+    if c and c.beh == 0x69 then for _, v in ipairs({x, z, ground(x * 16 + 8, z * 16 + 24), 1}) do g.doors[#g.doors + 1] = v end end
+  end end
+  g:prepareContact()
+  if #m.indices > 768 then m:partition(g, 8) end
+  Water.prepare(g)
+  return g, m
+end
+return P

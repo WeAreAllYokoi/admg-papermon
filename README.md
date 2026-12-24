@@ -1,0 +1,71 @@
+# Papermon 3D Field
+
+Kanto and Hoenn in 3D, for Emerald Expansion on [ADMG-101](https://github.com/ADMG-101).
+
+**Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).**
+
+## Thank you, Nexhas28
+
+Everything you'll love about how this mod looks is the work of [Nexhas28](https://github.com/Nexhas28), who put months into
+[Papermon](https://github.com/Nexhas28/papermon). The light through the trees, the water and its reflections, the streets that join up,
+every furnished room, the windows that light up in the evening: Nexhas28 designed and built all of it, for FireRed, with a care that shows in every
+map. Papermon is a work of art, and Nexhas28 shared it with its source so that others could build on it. This mod exists because of that.
+
+Please visit the original:
+
+- [Papermon](https://github.com/Nexhas28/papermon): the project, with screenshots and a guide. If you enjoy this mod, give it a star.
+- [The launch trailer](https://github.com/Nexhas28/papermon/releases/download/v1.10.4/Papermon-Launch-Trailer.mp4)
+- [Nexhas28 on GitHub](https://github.com/Nexhas28)
+
+Thanks also to Petya Bouianov, whose Emerald voxel mod gives Hoenn its buildings and heights.
+
+Papermon's files are kept here unchanged. A few are adjusted as they're loaded: the circle of light in dark caves, and the colours of Hoenn's
+flowers and chairs. The mod adds what Papermon needs to run in ADMG-101: a renderer for the game window, a one-time setup that builds every
+map from the player's own game, and Hoenn. Any mistakes in that are ours, not Nexhas28's.
+
+## What it does
+
+- Kanto is drawn as Papermon draws it: buildings, trees, water with reflections, shadows, indoor light, and 3D item balls, boulders,
+  signs and ships.
+- Hoenn has the same light, water, trees, grass, bushes, grassy ledges and potted plants. Its buildings, rooms and heights come from the Emerald voxel mod by
+  Petya Bouianov.
+- F9 switches between 2D and 3D at any time in the field, and so does Settings > Presentation in the pause menu. The game remembers
+  the choice.
+- Each region has its own setting. With a region turned off, the game draws it as it always has.
+- The Camera setting has Papermon's three views: 3D, Original and HGSS.
+- With Expansion's day and night on, the field follows the game's clock, and windows light up in the evening. The
+  Time of day setting can keep it in daylight.
+
+## Setup
+
+The mod holds no maps. The first time it runs it builds them from the player's own game, which can take over ten minutes, and keeps them until the
+game or the mod changes. The launcher does this before the game opens. If the game is started another way, the mod does it beside the
+running game, which stays in 2D until each region is ready.
+
+## Folders
+
+| Folder | Holds |
+|---|---|
+| `src` | The mod: setup, what it reads from the game, and `Field`, the renderer |
+| `builder` | What runs Papermon's builders with no window, and Hoenn's maps |
+| `viewer` | Draws chosen views outside the game, for comparing pictures, and checks that every built map loads |
+| `third_party` | Papermon, the Emerald voxel mod and LÖVE, each with its license |
+
+## Building
+
+Building needs the .NET 10 SDK and access to the package feed that provides `ADMG101.ModApi`, `ADMG101.ModApi.Godot` and
+`EmeraldExpansion.Sdk`, the ADMG-101 organization's GitHub Packages. Set `ADMG_PACKAGES_USER` to your GitHub user name and
+`ADMG_PACKAGES_TOKEN` to a personal access token (classic) with the `read:packages` scope. Then run:
+
+```text
+dotnet build src/PapermonField.csproj -c Release
+```
+
+The mod's package is `src/bin/Release/net10.0/package/admg-papermon.zip`.
+
+## License
+
+Copyright (C) 2026 Nexhas28 for Papermon, and WeAreAllYokoi for what this mod adds.
+
+GPL-3.0 with Papermon's attribution term: see [LICENSE](LICENSE) and [ATTRIBUTION.md](ATTRIBUTION.md). The Emerald voxel mod is MIT. This mod
+holds no ROM data.
