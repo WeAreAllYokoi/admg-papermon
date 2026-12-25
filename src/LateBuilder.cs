@@ -60,7 +60,7 @@ internal sealed class LateBuilder(Mod mod, CancellationToken cancellation) : IDi
                 string love = await UnpackAsync(work, folder, region).ConfigureAwait(false);
                 await WriteMapAsync(work, region, name, now, pair).ConfigureAwait(false);
                 string last = "";
-                int code = await FieldPreparation.RunAsync(love, work, ["builder", "papermon", Input(region), Output(region), region.Root, region.Id, "2", "2", name], line => last = line, cancellation)
+                int code = await Programs.RunAsync(love, work, ["builder", "papermon", Input(region), Output(region), region.Root, region.Id, "2", "2", name], line => last = line, cancellation)
                     .ConfigureAwait(false);
                 if (code != 0 || !last.StartsWith("built ", StringComparison.Ordinal))
                 {
@@ -102,7 +102,7 @@ internal sealed class LateBuilder(Mod mod, CancellationToken cancellation) : IDi
         if (!_love.TryGetValue(region.Id, out string? love))
         {
             FieldPreparation.Remove(input);
-            love = _love.IsEmpty ? await FieldPreparation.UnpackKitAsync(mod, work, cancellation).ConfigureAwait(false) : _love.Values.First();
+            love = _love.IsEmpty ? await Programs.UnpackKitAsync(mod.ReadFile(FieldPreparation.Kit), work, cancellation).ConfigureAwait(false) : _love.Values.First();
             await ZipFile.ExtractToDirectoryAsync(Path.Combine(folder, FieldPreparation.InputFile), input, cancellation).ConfigureAwait(false);
             foreach (string pair in Directory.EnumerateFiles(folder, "*.tiles"))
             {

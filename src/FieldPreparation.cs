@@ -21,7 +21,8 @@ namespace PapermonField;
 internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPreparation
 {
     public const string IndexFile = "index.json", InputFile = "input.zip";
-    private const string Kit = "builder-kit.zip", WorkFolder = "building", DoneFile = "built.json";
+    public const string Kit = "builder-kit.zip";
+    private const string WorkFolder = "building", DoneFile = "built.json";
 
     // How much of the setup is reading the game, against building the maps
     private const double GameRead = 0.1;
@@ -145,7 +146,7 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
         progress.Report(GameRead);
         try
         {
-            string love = await UnpackKitAsync(mod, work, cancellation).ConfigureAwait(false);
+            string love = await Programs.UnpackKitAsync(mod.ReadFile(Kit), work, cancellation).ConfigureAwait(false);
             int total = regions.Sum(r => r.Export.Index.Count + r.Export.Versions.Sum(v => v.Value.Count)), built = 0;
             foreach (var (region, export) in regions)
             {
@@ -184,17 +185,6 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
         }
     }
 
-    /// <summary>Unpacks the builders and LÖVE, and returns LÖVE's program.</summary>
-    public static async Task<string> UnpackKitAsync(Mod mod, string work, CancellationToken cancellation)
-    {
-        using (var kit = new ZipArchive(new MemoryStream(mod.ReadFile(Kit))))
-        {
-            kit.ExtractToDirectory(work, overwriteFiles: true);
-        }
-
-        return OperatingSystem.IsWindows() ? Path.Combine(work, "lovec", "lovec.exe") : await UnpackLinuxLoveAsync(work, cancellation).ConfigureAwait(false);
-    }
-
     private static void KeepAtlases(string from, string to)
     {
         foreach (string under in Directory.EnumerateFiles(from, "*.under"))
@@ -216,7 +206,8 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
         var cuts = new ConcurrentQueue<Task>();
         using var cutting = new SemaphoreSlim(1);
         string folder = Path.Combine(work, "..", region.Id);
-        var parts = Enumerable.Range(1, builders).Select(part => RunBuilderAsync(love, work, region, [$"{part}", $"{builders}"], onMap, OnBuilt, failed, stop.Token)).ToArray();
+        var job = new Job(love, work, region, onMap, OnBuilt);
+        var parts = Enumerable.Range(1, builders).Select(part => RunBuilderAsync(job, [$"{part}", $"{builders}"], failed, stop.Token)).ToArray();
         var flat = new ConcurrentQueue<string>();
         try
         {
@@ -231,7 +222,7 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
             {
                 string map = line.Split(':')[0];
                 mod.Log.Info($"One map is built again, because it failed the first time: {line}");
-                await RunBuilderAsync(love, work, region, ["2", "2", map], () => { }, OnBuilt, flat, cancellation).ConfigureAwait(false);
+                await RunBuilderAsync(job with { OnMap = () => { } }, ["2", "2", map], flat, cancellation).ConfigureAwait(false);
             }
 
             await Task.WhenAll(cuts).ConfigureAwait(false);
@@ -316,25 +307,27 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
         return (int)Math.Clamp(Math.Min(Environment.ProcessorCount / 4, (FreeMemory.Read() - Spare) / BuilderMemory), 1, 4);
     }
 
-    private async Task RunBuilderAsync(string love, string work, Region region, string[] share, Action onMap, Action<string> onBuilt, ConcurrentQueue<string> failed,
-        CancellationToken cancellation)
+    // What every builder of a region is given: LÖVE, the folder it runs in, and whom to tell of each build and of each map that's done
+    private sealed record Job(string Love, string Work, Region Region, Action OnMap, Action<string> OnBuilt);
+
+    private async Task RunBuilderAsync(Job job, string[] share, ConcurrentQueue<string> failed, CancellationToken cancellation)
     {
         // A builder ends after a big map, for its memory, and says where the next one goes on
         string? next = null;
         do
         {
-            next = await RunBuilderOnceAsync(love, work, region, next is null ? share : [.. share, next], onMap, onBuilt, failed, cancellation).ConfigureAwait(false);
+            next = await RunBuilderOnceAsync(job, next is null ? share : [.. share, next], failed, cancellation).ConfigureAwait(false);
         }
         while (next is not null);
     }
 
-    private async Task<string?> RunBuilderOnceAsync(string love, string work, Region region, string[] share, Action onMap, Action<string> onBuilt,
-        ConcurrentQueue<string> failed, CancellationToken cancellation)
+    private async Task<string?> RunBuilderOnceAsync(Job job, string[] share, ConcurrentQueue<string> failed, CancellationToken cancellation)
     {
+        var (love, work, region, onMap, onBuilt) = job;
         string[] arguments = ["builder", "papermon", "input-" + region.Id, "../" + region.Id, region.Root, region.Id, .. share];
         string last = "";
         string? next = null;
-        int code = await RunAsync(love, work, arguments, line =>
+        int code = await Programs.RunAsync(love, work, arguments, line =>
         {
             if (line.StartsWith("built ", StringComparison.Ordinal))
             {
@@ -373,77 +366,6 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
         }
 
         return next;
-    }
-
-    // LÖVE's Linux version is one AppImage file. Run as it is, it needs FUSE 2, which newer Linux systems leave out, so it
-    // unpacks itself first and its start script is run from the folder that makes.
-    private static async Task<string> UnpackLinuxLoveAsync(string work, CancellationToken cancellation)
-    {
-        string file = Path.Combine(work, "love-linux", "love-11.5-x86_64.AppImage");
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-
-        int code = await RunAsync(file, work, ["--appimage-extract"], _ => { }, cancellation).ConfigureAwait(false);
-        return code == 0 ? Path.Combine(work, "squashfs-root", "AppRun") : throw new InvalidOperationException($"LÖVE couldn't be unpacked (exit code {code})");
-    }
-
-    // The game, or whatever else the player runs, comes first
-    private static void GiveWay(Process running)
-    {
-        try
-        {
-            running.PriorityClass = ProcessPriorityClass.BelowNormal;
-        }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            // Linux refuses it to a program that gives way more than that already, and one that has ended has none
-        }
-    }
-
-    /// <summary>Runs a program with no window, handing over each line it writes, and returns its exit code.</summary>
-    public static async Task<int> RunAsync(string program, string work, string[] arguments, Action<string> onLine, CancellationToken cancellation)
-    {
-        var start = new ProcessStartInfo(program)
-        {
-            WorkingDirectory = work, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-        };
-        foreach (string argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        // Anything started from an AppImage inherits its APPDIR, and LÖVE's start script would look for LÖVE in there
-        start.Environment.Remove("APPDIR");
-        using var running = Process.Start(start) ?? throw new InvalidOperationException($"{Path.GetFileName(program)} didn't start");
-        try
-        {
-            ProgramJob.Add(running);
-            GiveWay(running);
-            var errors = running.StandardError.ReadToEndAsync(cancellation);
-            while (await running.StandardOutput.ReadLineAsync(cancellation).ConfigureAwait(false) is { } line)
-            {
-                onLine(line);
-            }
-
-            await running.WaitForExitAsync(cancellation).ConfigureAwait(false);
-            string error = (await errors.ConfigureAwait(false)).Trim();
-            if (error.Length > 0)
-            {
-                onLine(error);
-            }
-
-            return running.ExitCode;
-        }
-        finally
-        {
-            if (!running.HasExited)
-            {
-                running.Kill(entireProcessTree: true);
-                await running.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-        }
     }
 
     public static void Remove(string folder)

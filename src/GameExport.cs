@@ -9,15 +9,6 @@ using EmeraldExpansion.Sdk.Maps;
 
 namespace PapermonField;
 
-/// <summary>A part of the world with its own switch: the maps on FireRed's tilesets, or the ones on Emerald's.</summary>
-internal sealed record Region(string Id, bool Frlg, string Prefix, string Root)
-{
-    public static readonly Region Kanto = new("kanto", true, "FR_", "FR_PALLET_TOWN"), Hoenn = new("hoenn", false, "EM_", "EM_LITTLEROOT_TOWN");
-
-    /// <summary>The setting that turns it on and off, whose first choice is on.</summary>
-    public string Setting => Id + "-3d";
-}
-
 /// <summary>
 /// Reads the maps and tilesets of the player's own game for Papermon's builders, which know FireRed's tilesets by where they are
 /// in its ROM and its tiles by FireRed's behavior numbers. Read it on the game's thread; it runs no game code.
@@ -436,6 +427,3 @@ internal sealed class GameExport
 
     private static byte Widen(int channel) => (byte)(((channel & 31) * 255 + 15) / 31);
 }
-
-/// <summary>A built map: its file, the maps a step or a door leads to, and the pieces for when the game changes its blocks.</summary>
-internal sealed record FieldEntry(string File, string[] Beside, MapPieces Pieces);

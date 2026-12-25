@@ -1,0 +1,49 @@
+// Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
+
+namespace PapermonField;
+
+/// <summary>What every pass over the scene is told: the camera, the sun and the clock.</summary>
+internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, float Z) Centre, (float X, float Z) Focus,
+    (float X, float Z) Shadow, (float X, float Z) Slope, float Extent, float Moment, float Width, float Height,
+    float South)
+{
+    public bool Indoors => (Map.MapType == 8 && !Map.Outdoor) || Map.MapType == 9;
+
+    public void Project(Pass pass, Target target, float scale)
+    {
+        pass.Set("sheetSize", Map.TextureWidth, Map.TextureHeight);
+        pass.Set("centre", Centre.X, Centre.Z);
+        pass.Set("shadowCentre", Shadow.X, Shadow.Z);
+        pass.Set("walkAt", Focus.X, Focus.Z - .1f);
+        pass.Set("moment", Moment);
+        pass.Set("extent", Extent);
+        pass.Set("worldOffset", Map.OriginX, Map.OriginZ);
+        pass.Set("resolution", target.Width, target.Height);
+        pass.Set("sunSlope", Slope.X, Slope.Z);
+        pass.Set("camera", Camera.Depth, Camera.Rise, scale, Camera.Inverse);
+        pass.Set("eyeLevel", Camera.Lift);
+        pass.Set("originY", Camera.OriginY);
+        pass.Set("datum", Map.Datum);
+    }
+
+    /// <param name="mask">How many pixels wide the picture of the shadows is.</param>
+    public static SceneView Of(FieldMap map, FieldFrame frame, int mask)
+    {
+        var meta = map.Field.Meta;
+        bool indoors = (meta.MapType == 8 && !meta.Outdoor) || meta.MapType == 9;
+        var (x, z, width, height) = FieldCamera.Frame(meta, frame.CameraX, frame.CameraY, frame.ViewWidth, frame.ViewHeight, (float)frame.Width / frame.Height, indoors, frame.View);
+        var player = frame.Player ?? (frame.CameraX + frame.ViewWidth / 2f - 8, frame.CameraY + frame.ViewHeight / 2f - 8);
+        (float X, float Z) focus = (player.X / 16 + .5f, player.Y / 16 + .78f);
+        float lift = meta.Climb ? map.Field.Surface(focus.X - .5f, focus.Z - .78f) : 0;
+        float south = meta.SetBack ? lift : 0;
+        (z, focus.Z) = (z + south, focus.Z + south);
+        var camera = FieldCamera.For(meta, frame.Height / height, height, lift, frame.View);
+        (float X, float Z) slope = meta.Cave ? (-1.14f, -.69f) : indoors ? (-.52f, .34f) : (-.84f, .48f);
+        float extent = camera.SunExtent(width, height).Extent, texel = extent / mask;
+
+        // The shadow's grid stays put in the world as the camera moves over it
+        float Snap(float at, int origin) => MathF.Floor((at + origin) / texel + .5f) * texel - origin;
+        return new SceneView(meta, camera, (x, z), focus, (Snap(x, meta.OriginX), Snap(z, meta.OriginZ)), slope, extent,
+            (float)(frame.Time % 7200), width, height, south);
+    }
+}

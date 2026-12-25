@@ -103,11 +103,11 @@ public partial class Viewer : Node
         return new Pose(shape.Width, shape.Height, shape.Picture, thing.X * 16, thing.Y * 16) { Solid = shape };
     }
 
-    private static Field Join(string folder, Job job)
+    private static Field Join(string folder, Job job, Joined[] pieces)
     {
         BlockFile Open(string name) => new(Path.Combine(folder, name + ".field"));
-        var files = job.Pieces!.Select(p => p.From).Distinct().ToDictionary(n => n, Open);
-        var placed = job.Pieces!.Select(p =>
+        var files = pieces.Select(p => p.From).Distinct().ToDictionary(n => n, Open);
+        var placed = pieces.Select(p =>
         {
             var cells = new CellRect(p.Cells[0], p.Cells[1], p.Cells[2], p.Cells[3]);
             // Written and read again, as the setup and the game do
@@ -125,7 +125,7 @@ public partial class Viewer : Node
 
     private static void Run(string path)
     {
-        var jobs = JsonSerializer.Deserialize<Jobs>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var jobs = JsonSerializer.Deserialize<Jobs>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? throw new InvalidDataException($"{path} has no jobs");
         var device = RenderingServer.CreateLocalRenderingDevice();
         var renderer = new FieldRenderer(device, name => File.ReadAllText(Path.Combine(jobs.Shaders, name)));
         var atlases = new Dictionary<string, TileAtlas>();
@@ -145,7 +145,7 @@ public partial class Viewer : Node
         foreach (var job in jobs.Views)
         {
             var clock = Stopwatch.StartNew();
-            using var map = job.Pieces is null ? new FieldMap(jobs.Baked, job.Map, Atlas, models) : new FieldMap(jobs.Baked, Join(jobs.Baked, job), Atlas, models);
+            using var map = job.Pieces is not { } pieces ? new FieldMap(jobs.Baked, job.Map, Atlas, models) : new FieldMap(jobs.Baked, Join(jobs.Baked, job, pieces), Atlas, models);
             long read = clock.ElapsedMilliseconds;
             map.Upload(renderer.Gpu);
             var pose = new Pose(16, 32, PlayerPicture(sheet, jobs.Frames, job.Facing), job.X * 16, job.Y * 16) { Player = true };

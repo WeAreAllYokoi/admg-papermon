@@ -1,0 +1,18 @@
+# aislop (https://github.com/scanaislop/aislop) settings for this repository.
+overrides:
+  # aislop 0.20.1 reads a class with a primary constructor as one function as long as the class. No method in these is over its
+  # limit. With the rule off, a long method added to one of them isn't reported either.
+  - files:
+      - "src/ChangedField.cs"
+      - "src/FieldPreparation.cs"
+      - "src/LateBuilder.cs"
+      - "src/MapVersions.cs"
+      - "src/Field/MeshCut.cs"
+      - "src/Field/People.cs"
+    rules:
+      complexity/function-too-long: "off"
+  # The script reader's switch has one case for each command that changes what the reader knows, so its length is the list's.
+  - files:
+      - "src/ScriptBlocks.cs"
+    rules:
+      complexity/function-too-long: "off"

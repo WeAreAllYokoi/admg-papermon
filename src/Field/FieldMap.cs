@@ -27,6 +27,7 @@ internal sealed class FieldMap : IDisposable
     private readonly Dictionary<string, TileAtlas> _art = [];
     private byte[]? _repainted;
     private ushort[]? _inks;
+    private Target? _texture, _shade;
 
     // What Recolour shows in place of the tileset's own colours, over whatever Repaint paints
     private IReadOnlyDictionary<uint, uint>? _swaps;
@@ -89,9 +90,9 @@ internal sealed class FieldMap : IDisposable
 
     public GpuMesh Mesh { get; private set; } = new();
 
-    public Target Texture { get; private set; } = null!;
+    public Target Texture => _texture ?? throw NotUploaded();
 
-    public Target Contact { get; private set; } = null!;
+    public Target Contact => _shade ?? throw NotUploaded();
 
     public Target? Glow { get; private set; }
 
@@ -354,8 +355,8 @@ internal sealed class FieldMap : IDisposable
             yield return piece;
         }
 
-        Texture = gpu.Picture(meta.TextureWidth, meta.TextureHeight, Rgba, _sheet);
-        Contact = gpu.Picture(w * 12, h * 12, Rgba, _contact);
+        _texture = gpu.Picture(meta.TextureWidth, meta.TextureHeight, Rgba, _sheet);
+        _shade = gpu.Picture(w * 12, h * 12, Rgba, _contact);
         Glow = _glow is null ? null : gpu.Picture(w * 6, h * 6, Rgba, _glow);
         Shore = meta.Water is null ? null : gpu.Picture(w, h, Rgba, Field.File.Bytes("SHOR"));
 
@@ -395,6 +396,8 @@ internal sealed class FieldMap : IDisposable
         Field.File.Drop("VERT", "INDX", "INST", "PICS");
     }
 
+    private static InvalidOperationException NotUploaded() => new("The map isn't on the graphics card.");
+
     public void Dispose()
     {
         if (_gpu is not { } gpu)
@@ -410,7 +413,7 @@ internal sealed class FieldMap : IDisposable
             gpu.Free(rows);
         }
 
-        foreach (var picture in new[] { Texture, Contact, Glow, Shore })
+        foreach (var picture in new[] { _texture, _shade, Glow, Shore })
         {
             gpu.Free(picture);
         }

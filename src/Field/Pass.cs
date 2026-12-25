@@ -5,6 +5,12 @@ using Godot;
 
 namespace PapermonField;
 
+/// <summary>How what's drawn goes over what's there, and which channels it writes (1 red, 2 green, 4 blue, 8 alpha).</summary>
+internal readonly record struct Ink(Blend Blend, DepthUse Depth, int Channels = 15);
+
+/// <summary>The picture on what's drawn. <paramref name="Tile"/> is how many of its pixels one block of the map takes, for models that repeat on it.</summary>
+internal readonly record struct Paint(Target Picture, bool Linear = true, float Tile = 0);
+
 /// <summary>One use of a shader in a frame: its settings, the images it reads, and what it draws into.</summary>
 internal sealed class Pass : IDisposable
 {
@@ -71,10 +77,12 @@ internal sealed class Pass : IDisposable
         _list = device.DrawListBegin(frame, flags, [clear ?? default], 1);
     }
 
-    private void Bind(Blend blend, DepthUse depth, int channels, bool scene, Target picture, bool linear, float tileX, float tileY, bool repeated)
+    private void Bind(Ink ink, Paint paint, bool scene, bool repeated)
     {
+        var target = _target ?? throw new InvalidOperationException("Nothing can be drawn before Begin.");
+        var (picture, linear, tile) = paint;
         var device = _gpu.Device;
-        device.DrawListBindRenderPipeline(_list, _gpu.Pipeline(Shader.Rid, blend, depth, channels, _format, scene));
+        device.DrawListBindRenderPipeline(_list, _gpu.Pipeline(Shader.Rid, ink.Blend, ink.Depth, ink.Channels, _format, scene));
         if (_set.IsValid)
         {
             device.DrawListBindUniformSet(_list, _set, 0);
@@ -87,22 +95,22 @@ internal sealed class Pass : IDisposable
         }
 
         device.DrawListBindUniformSet(_list, set, 1);
-        ReadOnlySpan<float> push = [_target!.Width, _target.Height, tileX, tileY, repeated ? BitConverter.UInt32BitsToSingle(1) : 0, 0, 0, 0];
+        ReadOnlySpan<float> push = [target.Width, target.Height, tile / picture.Width, tile / picture.Height, repeated ? BitConverter.UInt32BitsToSingle(1) : 0, 0, 0, 0];
         device.DrawListSetPushConstant(_list, MemoryMarshal.AsBytes(push), 32);
     }
 
-    public void Draw(GpuMesh mesh, Target picture, bool linear, Blend blend, DepthUse depth, int channels = 15, Rid? indices = null)
+    public void Draw(GpuMesh mesh, Paint paint, Ink ink, Rid? indices = null)
     {
-        Bind(blend, depth, channels, true, picture, linear, 0, 0, false);
+        Bind(ink, paint, true, false);
         _gpu.Device.DrawListBindVertexArray(_list, mesh.VertexArray);
         _gpu.Device.DrawListBindIndexArray(_list, indices ?? mesh.IndexArray);
         _gpu.Device.DrawListDraw(_list, true, 1);
     }
 
     /// <summary>Draws a model at each of its places on the map.</summary>
-    public void DrawMany(Rid vertices, Rid indices, int count, Target sheet, bool linear, float unit, Blend blend, DepthUse depth, int channels = 15)
+    public void DrawMany(Rid vertices, Rid indices, int count, Paint paint, Ink ink)
     {
-        Bind(blend, depth, channels, true, sheet, linear, unit / sheet.Width, unit / sheet.Height, true);
+        Bind(ink, paint, true, true);
         _gpu.Device.DrawListBindVertexArray(_list, vertices);
         _gpu.Device.DrawListBindIndexArray(_list, indices);
         _gpu.Device.DrawListDraw(_list, true, (uint)count);
@@ -111,7 +119,7 @@ internal sealed class Pass : IDisposable
     /// <summary>Runs the shader over the whole target.</summary>
     public void Fill(Target picture, bool linear = true, Blend blend = Blend.Replace)
     {
-        Bind(blend, DepthUse.None, 15, false, picture, linear, 0, 0, false);
+        Bind(new Ink(blend, DepthUse.None), new Paint(picture, linear), false, false);
         _gpu.Device.DrawListDraw(_list, false, 1, 3);
     }
 

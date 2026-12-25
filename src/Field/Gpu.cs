@@ -9,7 +9,7 @@ internal enum Blend { Replace, Alpha, Lighten, Add }
 
 internal enum DepthUse { None, Write, Test, TestEqual }
 
-/// <summary>A picture passes draw into and read from.</summary>
+/// <summary>A picture on the graphics card, which passes draw into and read from.</summary>
 internal sealed class Target(Rid texture, RD.DataFormat format, int width, int height)
 {
     public Rid Texture { get; } = texture;

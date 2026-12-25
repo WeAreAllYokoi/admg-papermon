@@ -1,0 +1,33 @@
+// Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
+
+using EmeraldExpansion.Sdk;
+
+namespace PapermonField;
+
+/// <summary>Everything the field reads from the running game each frame.</summary>
+internal sealed class FieldWatch
+{
+    public FieldWatch(ExpansionGame game)
+    {
+        Pyramid = new PyramidFloor(game);
+        (Blocks, Doors, Clock) = (new MapWatch(game), new DoorWatch(game), new GameClock(game));
+        (Weather, Cave) = (new SkyWeather(game), new CaveLight(game, Pyramid));
+        (Machine, Poison) = (new HealMachine(game), new PoisonPulse(game));
+    }
+
+    public MapWatch Blocks { get; }
+
+    public DoorWatch Doors { get; }
+
+    public GameClock Clock { get; }
+
+    public SkyWeather Weather { get; }
+
+    public CaveLight Cave { get; }
+
+    public PyramidFloor Pyramid { get; }
+
+    public HealMachine Machine { get; }
+
+    public PoisonPulse Poison { get; }
+}

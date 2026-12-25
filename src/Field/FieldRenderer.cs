@@ -6,48 +6,18 @@ using RD = Godot.RenderingDevice;
 
 namespace PapermonField;
 
-/// <summary>One frame of the game's field, in map pixels.</summary>
-internal sealed record FieldFrame(float CameraX, float CameraY, int ViewWidth, int ViewHeight, int Width, int Height, double Time, IReadOnlyList<Pose> Poses)
-{
-    /// <summary>The player's place, for the focus of the lens and what stands in front of them. Null when they're hidden.</summary>
-    public (float X, float Y)? Player { get; init; }
-
-    /// <summary>The evening's light, from 0 by day to 1 at sunset.</summary>
-    public float Dusk { get; init; }
-
-    /// <summary>How much of each colour the time of day takes away.</summary>
-    public (float R, float G, float B) Shade { get; init; }
-
-    /// <summary>How far a dark cave can be seen, in game pixels from the middle; below 0 there's no limit.</summary>
-    public float FlashRadius { get; init; } = -1;
-
-    /// <summary>Whether the lit circle is round the player, as the game draws it, and not in the middle of the screen, as Papermon does.</summary>
-    public bool FlashAtPlayer { get; init; }
-
-    /// <summary>Which of Papermon's views it's seen in.</summary>
-    public FieldView View { get; init; }
-
-    /// <summary>The healing machine, while it works.</summary>
-    public Healing? Healing { get; init; }
-
-    /// <summary>How many extra pixels each block of the scenery takes when poison hurts the party, 0 for none.</summary>
-    public int Mosaic { get; init; }
-}
-
 /// <summary>Draws a map the way Papermon does. Render thread only.</summary>
 internal sealed class FieldRenderer : IDisposable
 {
-    private const RD.DataFormat Rgba = RD.DataFormat.R8G8B8A8Unorm;
+    private const RD.DataFormat Rgba = Screens.Rgba;
     private const int SunSize = 768, MaskSize = 256;
     private static readonly Color Dark = new(.047f, .06f, .098f);
     private readonly Pass _scene, _cutout, _light, _mirror, _coverage, _air, _lens, _mosaic;
     private readonly Pass[] _blur;
     private readonly Target _sun, _sunDepth, _contact, _scratch, _soft;
-    private Target? _view, _depth, _volume, _ping, _pong, _final, _reflected, _reflectedDepth, _crop, _cropDepth, _people;
-    private GpuMesh? _body, _marks, _attached;
-    private Rid _outline;
-    private readonly Dictionary<FieldObject, GpuMesh> _shapes = [];
-    private readonly List<(Rid Vertices, Rid Indices, Rid Row)> _things = [];
+    private Target? _crop, _cropDepth;
+    private Screens? _screens;
+    private readonly People _people;
 
     public FieldRenderer(RD device, Func<string, string> source)
     {
@@ -68,6 +38,7 @@ internal sealed class FieldRenderer : IDisposable
         _contact = Gpu.Picture(MaskSize, MaskSize, RD.DataFormat.R8G8Unorm);
         _scratch = Gpu.Picture(MaskSize, MaskSize, RD.DataFormat.R8G8Unorm);
         _soft = Gpu.Picture(MaskSize, MaskSize, RD.DataFormat.R8G8Unorm);
+        _people = new People(Gpu);
 
         // Papermon's own circle has its middle at the screen's
         static string Movable(string lens)
@@ -95,8 +66,8 @@ internal sealed class FieldRenderer : IDisposable
     /// </summary>
     public void Warm()
     {
-        Fit(64, 64);
-        var (scene, sun, mirror) = (Gpu.Frame(_view!, _depth).Format, Gpu.Frame(_sun, _sunDepth).Format, Gpu.Frame(_reflected!, _reflectedDepth).Format);
+        var on = Fit(64, 64);
+        var (scene, sun, mirror) = (Gpu.Frame(on.View, on.Depth).Format, Gpu.Frame(_sun, _sunDepth).Format, Gpu.Frame(on.Reflected, on.ReflectedDepth).Format);
         foreach (int channels in new[] { 15, 7 })
         {
             Gpu.Pipeline(_scene.Shader.Rid, Blend.Replace, DepthUse.Write, channels, scene, true);
@@ -108,142 +79,39 @@ internal sealed class FieldRenderer : IDisposable
         Gpu.Pipeline(_light.Shader.Rid, Blend.Replace, DepthUse.Write, 15, sun, true);
         Gpu.Pipeline(_light.Shader.Rid, Blend.Lighten, DepthUse.None, 15, sun, true);
         Gpu.Pipeline(_mirror.Shader.Rid, Blend.Replace, DepthUse.Write, 15, mirror, true);
-        foreach (var (pass, target) in new[] { (_coverage, _contact), (_blur[0], _contact), (_blur[0], _view!), (_air, _volume!), (_lens, _final!), (_mosaic, _view!) })
+        foreach (var (pass, target) in new[] { (_coverage, _contact), (_blur[0], _contact), (_blur[0], on.View), (_air, on.Volume), (_lens, on.Final), (_mosaic, on.View) })
         {
             Gpu.Pipeline(pass.Shader.Rid, Blend.Replace, DepthUse.None, 15, Gpu.Frame(target, null).Format, false);
         }
     }
 
     /// <summary>Whether the pictures are already this size, so that drawing keeps the last one it returned.</summary>
-    public bool Fits(int width, int height) => _view is { } view && view.Width == width && view.Height == height;
+    public bool Fits(int width, int height) => _screens is { } screens && screens.Width == width && screens.Height == height;
 
-    private void Fit(int width, int height)
+    private Screens Fit(int width, int height)
     {
-        if (_view is { } old && old.Width == width && old.Height == height)
+        if (_screens is { } screens && Fits(width, height))
         {
-            return;
+            return screens;
         }
 
-        foreach (var picture in new[] { _view, _depth, _volume, _ping, _pong, _final, _reflected, _reflectedDepth })
-        {
-            Gpu.Free(picture);
-        }
-
-        int w = (width + 3) / 4, h = (height + 3) / 4;
-        _view = Gpu.Picture(width, height, Rgba);
-        _depth = Gpu.Picture(width, height, RD.DataFormat.D32Sfloat);
-        _final = Gpu.Picture(width, height, Rgba);
-        _ping = Gpu.Picture(w, h, Rgba);
-        _pong = Gpu.Picture(w, h, Rgba);
-        _volume = Gpu.Picture(w, h, RD.DataFormat.R16G16B16A16Sfloat);
-        _reflected = Gpu.Picture(w, h, Rgba);
-        _reflectedDepth = Gpu.Picture(w, h, RD.DataFormat.D32Sfloat);
-    }
-
-    private void LoadPoses(Poses poses)
-    {
-        Gpu.Free(_outline);
-        Gpu.Free(_body);
-        Gpu.Free(_marks);
-        Gpu.Free(_attached);
-        (_body, _marks, _attached, _outline) = (null, null, null, default);
-        foreach (var (vertices, _, row) in _things)
-        {
-            Gpu.Free(vertices, row);
-        }
-
-        _things.Clear();
-        foreach (var (thing, place) in poses.Things)
-        {
-            if (!_shapes.TryGetValue(thing, out var shape))
-            {
-                _shapes[thing] = shape = Gpu.Mesh(thing.File.Bytes("VERT"), thing.File.Bytes("INDX"));
-            }
-
-            var row = Gpu.Own(Gpu.Device.VertexBufferCreate(Gpu.InstanceBytes, System.Runtime.InteropServices.MemoryMarshal.AsBytes(place.AsSpan()).ToArray()));
-            _things.Add((Gpu.Array(shape.Vertices, (uint)(thing.File.Bytes("VERT").Length / Gpu.VertexBytes), row), shape.IndexArray, row));
-        }
-
-        _people ??= Gpu.Picture(Poses.SheetWidth, Poses.SheetHeight, Rgba);
-        Gpu.Device.TextureUpdate(_people.Texture, 0, poses.Sheet);
-        if (poses.BodyIndices.Length > 0)
-        {
-            _body = Gpu.Mesh(poses.Body, poses.BodyIndices);
-            if (poses.Outline is var (first, count))
-            {
-                _outline = Gpu.Own(Gpu.Device.IndexArrayCreate(_body.Indices, (uint)first, (uint)count));
-            }
-        }
-
-        if (poses.MarkIndices.Length > 0)
-        {
-            _marks = Gpu.Mesh(poses.Marks, poses.MarkIndices);
-        }
-
-        if (poses.AttachedIndices.Length > 0)
-        {
-            _attached = Gpu.Mesh(poses.Attached, poses.AttachedIndices);
-        }
-    }
-
-    // What every pass over the scene is told: the camera, the sun and the clock
-    private sealed record View(FieldMeta Map, FieldCamera Camera, (float X, float Z) Centre, (float X, float Z) Focus,
-        (float X, float Z) Shadow, (float X, float Z) Slope, float Extent, float Moment, float Width, float Height,
-        float South)
-    {
-        public bool Indoors => (Map.MapType == 8 && !Map.Outdoor) || Map.MapType == 9;
-
-        public void Project(Pass pass, Target target, float scale)
-        {
-            pass.Set("sheetSize", Map.TextureWidth, Map.TextureHeight);
-            pass.Set("centre", Centre.X, Centre.Z);
-            pass.Set("shadowCentre", Shadow.X, Shadow.Z);
-            pass.Set("walkAt", Focus.X, Focus.Z - .1f);
-            pass.Set("moment", Moment);
-            pass.Set("extent", Extent);
-            pass.Set("worldOffset", Map.OriginX, Map.OriginZ);
-            pass.Set("resolution", target.Width, target.Height);
-            pass.Set("sunSlope", Slope.X, Slope.Z);
-            pass.Set("camera", Camera.Depth, Camera.Rise, scale, Camera.Inverse);
-            pass.Set("eyeLevel", Camera.Lift);
-            pass.Set("originY", Camera.OriginY);
-            pass.Set("datum", Map.Datum);
-        }
-    }
-
-    private static View Look(FieldMap map, FieldFrame frame)
-    {
-        var meta = map.Field.Meta;
-        bool indoors = (meta.MapType == 8 && !meta.Outdoor) || meta.MapType == 9;
-        var (x, z, width, height) = FieldCamera.Frame(meta, frame.CameraX, frame.CameraY, frame.ViewWidth, frame.ViewHeight, (float)frame.Width / frame.Height, indoors, frame.View);
-        var player = frame.Player ?? (frame.CameraX + frame.ViewWidth / 2f - 8, frame.CameraY + frame.ViewHeight / 2f - 8);
-        (float X, float Z) focus = (player.X / 16 + .5f, player.Y / 16 + .78f);
-        float lift = meta.Climb ? map.Field.Surface(focus.X - .5f, focus.Z - .78f) : 0;
-        float south = meta.SetBack ? lift : 0;
-        (z, focus.Z) = (z + south, focus.Z + south);
-        var camera = FieldCamera.For(meta, frame.Height / height, height, lift, frame.View);
-        (float X, float Z) slope = meta.Cave ? (-1.14f, -.69f) : indoors ? (-.52f, .34f) : (-.84f, .48f);
-        float extent = camera.SunExtent(width, height).Extent, texel = extent / MaskSize;
-
-        // The shadow's grid stays put in the world as the camera moves over it
-        float Snap(float at, int origin) => MathF.Floor((at + origin) / texel + .5f) * texel - origin;
-        return new View(meta, camera, (x, z), focus, (Snap(x, meta.OriginX), Snap(z, meta.OriginZ)), slope, extent,
-            (float)(frame.Time % 7200), width, height, south);
+        _screens?.Free();
+        return _screens = new Screens(Gpu, width, height);
     }
 
     /// <summary>Draws the frame and returns the picture, <see cref="FieldFrame.Width"/> by <see cref="FieldFrame.Height"/>.</summary>
     public Target Draw(FieldMap map, FieldFrame frame)
     {
-        Fit(frame.Width, frame.Height);
+        var on = Fit(frame.Width, frame.Height);
         var poses = new Poses(map.Field, frame.Poses, frame.Healing);
-        LoadPoses(poses);
-        var view = Look(map, frame);
+        _people.Load(poses);
+        var view = SceneView.Of(map, frame, MaskSize);
         Sun(map, view);
-        var reflected = Mirror(map, view, frame.Height);
-        var (crop, at) = Framing(map.Field, frame.Player is not null, view);
+        var reflected = Mirror(map, view, on);
+        var (crop, at) = Framing(map.Field, frame.Player is not null, view, on);
         foreach (var pass in new[] { _scene, _cutout })
         {
-            view.Project(pass, _view!, view.Camera.Scale);
+            view.Project(pass, on.View, view.Camera.Scale);
             Light(pass, map, view, frame, reflected);
             pass.Set("displayLight", poses.ScreenLight);
             pass.Set("trayLight", poses.TrayLight);
@@ -254,19 +122,20 @@ internal sealed class FieldRenderer : IDisposable
         if (frame.Mosaic > 0)
         {
             // Only the scenery is pixelated; whoever stands in it isn't
-            _scene.Begin(_final!, _depth, Dark);
+            _scene.Begin(on.Final, on.Depth, Dark);
             Scenery(_scene, map, 15);
             _scene.End();
-            Pixelate(frame);
-            _scene.Begin(_view!, _depth, null, false);
+            Pixelate(frame, on);
+            _scene.Begin(on.View, on.Depth, null, false);
         }
         else
         {
-            _scene.Begin(_view!, _depth, Dark);
+            _scene.Begin(on.View, on.Depth, Dark);
             Scenery(_scene, map, 15);
         }
 
-        People(_scene, map, 15);
+        _people.Draw(_scene, 15);
+        Glass(_scene, map, 15);
         _scene.End();
         if (crop is not null)
         {
@@ -274,37 +143,32 @@ internal sealed class FieldRenderer : IDisposable
             _cutout.Set("cropOrigin", at.Left, at.Top);
             _cutout.Begin(crop, _cropDepth, Dark with { A = 0 });
             Scenery(_cutout, map, 7);
-            People(_cutout, map, 7);
+            _people.Draw(_cutout, 7);
+            Glass(_cutout, map, 7);
 
             // The picture's alpha keeps the player's visible outline
-            if (_body is not null && _outline.IsValid)
-            {
-                _cutout.Draw(_body, _people!, false, Blend.Replace, DepthUse.TestEqual, 8, _outline);
-            }
+            _people.DrawOutline(_cutout);
 
             _cutout.End();
         }
 
-        Air(view);
-        float lens = MathF.Min(1, (view.Indoors ? 9.6f : 9.35f) / view.Height), step = .00355f * lens;
-        Blur(_blur[4], _view!, _ping!, step * frame.Height / frame.Width, 0);
-        Blur(_blur[5], _ping!, _pong!, 0, step);
-        Lens(view, frame, at, crop, lens);
-        return _final!;
+        Air(view, on);
+        float step = .00355f * LensScale(view);
+        Blur(_blur[4], on.View, on.Ping, step * frame.Height / frame.Width, 0);
+        Blur(_blur[5], on.Ping, on.Pong, 0, step);
+        Lens(view, frame, at, crop, on);
+        return on.Final;
     }
 
+    private static float LensScale(SceneView view) => MathF.Min(1, (view.Indoors ? 9.6f : 9.35f) / view.Height);
+
     // The sun's own view: how high the first thing it meets is, then how much of the ground that covers
-    private void Sun(FieldMap map, View view)
+    private void Sun(FieldMap map, SceneView view)
     {
         view.Project(_light, _sun, view.Camera.Scale);
         _light.Begin(_sun, _sunDepth, new Color(0, 0, 0));
         Scenery(_light, map, 15);
-        if (_body is not null && view.Map.Outdoor && !view.Map.Cave)
-        {
-            _light.Draw(_body, _people!, false, Blend.Lighten, DepthUse.None);
-        }
-
-        Things(_light, Blend.Lighten, DepthUse.None);
+        _people.Draw(_light, new Ink(Blend.Lighten, DepthUse.None), view.Map.Outdoor && !view.Map.Cave);
 
         _light.End();
         bool office = view.Map.Office;
@@ -335,23 +199,23 @@ internal sealed class FieldRenderer : IDisposable
 
     private static void Scenery(Pass pass, FieldMap map, int channels)
     {
-        pass.Draw(map.Mesh, map.Texture, true, Blend.Replace, DepthUse.Write, channels, map.Solid);
+        pass.Draw(map.Mesh, new Paint(map.Texture), new Ink(Blend.Replace, DepthUse.Write, channels), map.Solid);
         foreach (var (vertices, indices, count) in map.Instances)
         {
-            pass.DrawMany(vertices, indices, count, map.Texture, true, 16, Blend.Replace, DepthUse.Write, channels);
+            pass.DrawMany(vertices, indices, count, new Paint(map.Texture, Tile: 16), new Ink(Blend.Replace, DepthUse.Write, channels));
         }
     }
 
-    private void Things(Pass pass, Blend blend, DepthUse depth, int channels = 15)
+    private static void Glass(Pass pass, FieldMap map, int channels)
     {
-        foreach (var (vertices, indices, _) in _things)
+        if (map.Glass is { } glass)
         {
-            pass.DrawMany(vertices, indices, 1, _people!, false, 1, blend, depth, channels);
+            pass.Draw(map.Mesh, new Paint(map.Texture), new Ink(Blend.Alpha, DepthUse.Test, channels), glass);
         }
     }
 
     // The world upside down in the water, at a quarter of the size, when any water is near enough to see
-    private Target? Mirror(FieldMap map, View view, int height)
+    private Target? Mirror(FieldMap map, SceneView view, Screens on)
     {
         if (map.Shore is null || view.Map.Water is not { } water)
         {
@@ -366,21 +230,16 @@ internal sealed class FieldRenderer : IDisposable
             return null;
         }
 
-        view.Project(_mirror, _reflected!, view.Camera.Scale * _reflected!.Height / height);
-        _mirror.Begin(_reflected, _reflectedDepth, new Color(0, 0, 0, 0));
+        view.Project(_mirror, on.Reflected, view.Camera.Scale * on.Reflected.Height / on.Height);
+        _mirror.Begin(on.Reflected, on.ReflectedDepth, new Color(0, 0, 0, 0));
         Scenery(_mirror, map, 15);
-        if (_body is not null)
-        {
-            _mirror.Draw(_body, _people!, false, Blend.Replace, DepthUse.Write);
-        }
-
-        Things(_mirror, Blend.Replace, DepthUse.Write);
+        _people.Draw(_mirror, new Ink(Blend.Replace, DepthUse.Write), true);
 
         _mirror.End();
-        return _reflected;
+        return on.Reflected;
     }
 
-    private void Light(Pass pass, FieldMap map, View view, FieldFrame frame, Target? reflected)
+    private void Light(Pass pass, FieldMap map, SceneView view, FieldFrame frame, Target? reflected)
     {
         var meta = view.Map;
         pass.Set("focus", view.Focus.X, view.Focus.Z);
@@ -411,42 +270,17 @@ internal sealed class FieldRenderer : IDisposable
         pass.Set("timeShade", shade.R, shade.G, shade.B);
     }
 
-    private void Pixelate(FieldFrame frame)
+    private void Pixelate(FieldFrame frame, Screens on)
     {
         int block = frame.Mosaic + 1;
         _mosaic.Set("gameSize", frame.ViewWidth, frame.ViewHeight);
         _mosaic.Set("origin", Rest(frame.ViewWidth - 240, block), Rest(frame.ViewHeight - 160, block));
         _mosaic.Set("blockSize", block);
-        _mosaic.Begin(_view!, null, null);
-        _mosaic.Fill(_final!);
+        _mosaic.Begin(on.View, null, null);
+        _mosaic.Fill(on.Final);
         _mosaic.End();
 
         static float Rest(int spare, int block) => ((int)MathF.Floor(spare / 2f) % block + block) % block;
-    }
-
-    private void People(Pass pass, FieldMap map, int channels)
-    {
-        if (_attached is not null)
-        {
-            pass.Draw(_attached, _people!, false, Blend.Alpha, DepthUse.Write, channels);
-        }
-
-        if (_marks is not null)
-        {
-            pass.Draw(_marks, _people!, false, Blend.Alpha, DepthUse.Write, channels);
-        }
-
-        if (_body is not null)
-        {
-            pass.Draw(_body, _people!, false, Blend.Alpha, DepthUse.Write, channels);
-        }
-
-        Things(pass, Blend.Alpha, DepthUse.Write, channels);
-
-        if (map.Glass is { } glass)
-        {
-            pass.Draw(map.Mesh, map.Texture, true, Blend.Alpha, DepthUse.Test, channels, glass);
-        }
     }
 
     // Where the player is on screen, in pixels, and five points on them as screen place and depth
@@ -454,10 +288,10 @@ internal sealed class FieldRenderer : IDisposable
         int Left, int Top, int Radius, bool Overhead);
 
     // With something in front of the player, a second small picture is drawn without it
-    private (Target? Crop, Subject At) Framing(Field field, bool visible, View view)
+    private (Target? Crop, Subject At) Framing(Field field, bool visible, SceneView view, Screens screens)
     {
         var (camera, focus) = (view.Camera, view.Focus);
-        int w = _view!.Width, h = _view.Height;
+        int w = screens.Width, h = screens.Height;
         // The map's own place for the player, which is what its cells go by
         float on = focus.Z - view.South;
         float dx = focus.X - view.Centre.X, dz = focus.Z - view.Centre.Z, feet = field.ActorSurface(focus.X - .5f, on - .78f);
@@ -493,35 +327,35 @@ internal sealed class FieldRenderer : IDisposable
         return (behind ? _crop : null, subject);
     }
 
-    private void Air(View view)
+    private void Air(SceneView view, Screens on)
     {
         var camera = view.Camera;
-        _air.Set("geometry", _depth!, false);
+        _air.Set("geometry", on.Depth, false);
         _air.Set("outdoors", view.Map.Outdoor ? 1 : 0);
         _air.Set("camera", camera.Depth, camera.Rise, camera.Scale, camera.Inverse);
         _air.Set("eyeLevel", camera.Lift);
         _air.Set("originY", camera.OriginY);
         _air.Set("datum", view.Map.Datum);
         _air.Set("centre", view.Centre.X, view.Centre.Z);
-        _air.Set("viewSize", _view!.Width, _view.Height);
+        _air.Set("viewSize", on.View.Width, on.View.Height);
         _air.Set("origin", view.Map.OriginX, view.Map.OriginZ);
         _air.Set("sunMap", _sun);
         _air.Set("shadowCentre", view.Shadow.X, view.Shadow.Z);
         _air.Set("extent", view.Extent);
         _air.Set("sunSlope", view.Slope.X, view.Slope.Z);
         _air.Set("moment", view.Moment);
-        _air.Begin(_volume!, null, new Color(0, 0, 0));
-        _air.Fill(_view);
+        _air.Begin(on.Volume, null, new Color(0, 0, 0));
+        _air.Fill(on.View);
         _air.End();
     }
 
-    private void Lens(View view, FieldFrame frame, Subject at, Target? crop, float scale)
+    private void Lens(SceneView view, FieldFrame frame, Subject at, Target? crop, Screens on)
     {
-        _lens.Set("haze", _pong!);
-        _lens.Set("revealed", crop ?? _view!, crop is null);
-        _lens.Set("geometry", _depth!, false);
-        _lens.Set("atmosphere", _volume!);
-        _lens.Set("volumeSize", _volume!.Width, _volume.Height);
+        _lens.Set("haze", on.Pong);
+        _lens.Set("revealed", crop ?? on.View, crop is null);
+        _lens.Set("geometry", on.Depth, false);
+        _lens.Set("atmosphere", on.Volume);
+        _lens.Set("volumeSize", on.Volume.Width, on.Volume.Height);
         _lens.Set("mist", 1);
         _lens.Set("subject", at.X, at.Y, at.Unit, at.Depth);
         _lens.Set("probeFeet", at.Near);
@@ -532,15 +366,15 @@ internal sealed class FieldRenderer : IDisposable
         _lens.Set("inverseDistance", view.Camera.Inverse);
         _lens.Set("hasDepth", 1);
         _lens.Set("flashRadius", frame.FlashRadius);
-        _lens.Set("flashCentre", frame.FlashAtPlayer ? at.X / _view!.Width : .5f, frame.FlashAtPlayer ? at.Y / _view!.Height : .5f);
+        _lens.Set("flashCentre", frame.FlashAtPlayer ? at.X / on.View.Width : .5f, frame.FlashAtPlayer ? at.Y / on.View.Height : .5f);
         _lens.Set("strength", 1);
-        _lens.Set("lensScale", scale);
+        _lens.Set("lensScale", LensScale(view));
         _lens.Set("outdoors", view.Map.Outdoor ? 1 : 0);
         TimeOfDay(_lens, view.Map, frame);
-        _lens.Set("pixel", 1f / _view!.Width, 1f / _view.Height);
+        _lens.Set("pixel", 1f / on.View.Width, 1f / on.View.Height);
         _lens.Set("gameSize", frame.ViewWidth, frame.ViewHeight);
-        _lens.Begin(_final!, null, null);
-        _lens.Fill(_view);
+        _lens.Begin(on.Final, null, null);
+        _lens.Fill(on.View);
         _lens.End();
     }
 

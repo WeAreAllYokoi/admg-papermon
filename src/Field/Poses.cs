@@ -5,45 +5,6 @@ using System.Runtime.InteropServices;
 
 namespace PapermonField;
 
-/// <summary>
-/// What a picture is: a character, what the player surfs on, a mark over someone's head, a moving door, a footprint, a ripple, the
-/// ring around someone in a hot spring, or a puff of dust or water.
-/// </summary>
-internal enum PoseKind { Character, Mount, Emote, Door, Track, Ripple, Ring, Puff, Gate }
-
-/// <summary>The healing machine at work: its balls, what one looks like, its screen, and how bright that is.</summary>
-internal sealed record Healing(int Balls, byte[]? Ball, PosePicture? Screen, float Level);
-
-/// <summary>A picture and the part of it that's used, in pixels.</summary>
-internal sealed record PosePicture(int Width, int Height, byte[] Pixels, (int X, int Y, int Width, int Height) Part);
-
-/// <summary>A character as the game draws it now: its picture and where it stands, in map pixels.</summary>
-internal sealed record Pose(int Width, int Height, byte[] Pixels, float X, float Y)
-{
-    /// <summary>How far the game moves the picture from where the character stands, as in a jump (up is negative).</summary>
-    public float OffsetX { get; init; }
-
-    public float OffsetY { get; init; }
-
-    public PoseKind Kind { get; init; }
-
-    public bool Player { get; init; }
-
-    public bool Mounted { get; init; }
-
-    public bool Reflects { get; init; } = true;
-
-    public bool Swims { get; init; }
-
-    public float Alpha { get; init; } = 1;
-
-    /// <summary>The solid shape drawn in place of the picture, for a thing that has one.</summary>
-    public FieldObject? Solid { get; init; }
-
-    /// <summary>Whether it's a lifeless thing with no shape of its own, which stands as a plain picture.</summary>
-    public bool Lifeless { get; init; }
-}
-
 /// <summary>The characters of one frame: one sheet with their pictures, upright quads, and the shadows at their feet.</summary>
 internal sealed class Poses
 {
@@ -130,7 +91,7 @@ internal sealed class Poses
                     {
                         if (ball[(y * 8 + x) * 4 + 3] != 0)
                         {
-                            Attach(Point(x, y), Point(x + 1, y), Point(x + 1, y + 1), Point(x, y + 1), u + x, v + y, 1, 1);
+                            Attach([Point(x, y), Point(x + 1, y), Point(x + 1, y + 1), Point(x, y + 1)], new Spot(u + x, v + y, 1, 1));
                         }
                     }
                 }
@@ -140,7 +101,7 @@ internal sealed class Poses
         if (healing.Screen is { } screen && Pack(new Pose(screen.Width, screen.Height, screen.Pixels, 0, 0)) is var (p, q))
         {
             var part = screen.Part;
-            Attach(monitor[0], monitor[1], monitor[2], monitor[3], p + part.X, q + part.Y, part.Width, part.Height);
+            Attach(monitor, new Spot(p + part.X, q + part.Y, part.Width, part.Height));
         }
 
         float[] Centre(float[][] a, float strength) => [(a[0][0] + a[2][0]) / 2, (a[0][1] + a[2][1]) / 2, (a[0][2] + a[2][2]) / 2, strength];
@@ -148,8 +109,13 @@ internal sealed class Poses
         TrayLight = Centre(tray, healing.Balls > 0 ? .3f + .7f * healing.Level : 0);
     }
 
-    private void Attach(float[] a, float[] b, float[] c, float[] d, float u, float v, float w, float h)
+    // A part of the characters' sheet, in pixels
+    private readonly record struct Spot(float U, float V, float W, float H);
+
+    // A picture on four corners of the machine, from its top left one round
+    private void Attach(float[][] corners, Spot spot)
     {
+        var ((u, v, w, h), a, b, c, d) = (spot, corners[0], corners[1], corners[2], corners[3]);
         var (e, f) = (new[] { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, new[] { d[0] - a[0], d[1] - a[1], d[2] - a[2] });
         float x = f[1] * e[2] - f[2] * e[1], y = f[2] * e[0] - f[0] * e[2], z = f[0] * e[1] - f[1] * e[0];
         float n = MathF.Max(1e-9f, MathF.Sqrt(x * x + y * y + z * z));
@@ -206,47 +172,8 @@ internal sealed class Poses
     private void Add(Pose pose)
     {
         float south = _field.South(pose.X / 16, pose.Y / 16);
-        if (Pack(pose) is not var (u, v))
+        if (Pack(pose) is not var (u, v) || AddMark(pose, u, v, south))
         {
-            return;
-        }
-
-        if (pose.Kind == PoseKind.Door)
-        {
-            Door((int)(pose.X / 16), (int)(pose.Y / 16), u, v, pose);
-            return;
-        }
-
-        if (pose.Solid is { } solid)
-        {
-            Thing(solid, pose, u, v);
-            return;
-        }
-
-        if (pose.Kind == PoseKind.Gate)
-        {
-            Gate(pose.X / 16, pose.Y / 16, u, v, pose);
-            return;
-        }
-
-        // These come with the cell they belong to
-        if (pose.Kind is PoseKind.Track or PoseKind.Ripple)
-        {
-            bool track = pose.Kind == PoseKind.Track;
-            Stamp(pose.X / 16, (track ? _field.Surface(pose.X / 16, pose.Y / 16) : 0) + .009f, pose.Y / 16 + (track ? south : .375f), u, v, pose);
-            return;
-        }
-
-        if (pose.Kind == PoseKind.Ring)
-        {
-            int i = (int)MathF.Floor(pose.X / 16 + .5f), j = (int)MathF.Floor(pose.Y / 16 + .5f);
-            Ring(_body, _bodyIndices, pose.X / 16 + .5f, pose.Y / 16 + .57f, _field.Ledge(i, j, out float pool, out _) ? pool : 0);
-            return;
-        }
-
-        if (pose.Kind == PoseKind.Puff)
-        {
-            Billboard(pose.X / 16 + .5f, _field.ActorSurface(pose.X / 16, pose.Y / 16) + .02f, pose.Y / 16 + .83f + south, u, v, pose, 8);
             return;
         }
 
@@ -305,7 +232,7 @@ internal sealed class Poses
         if (!pose.Mounted && _field.Cell(cx, cz).HasFlag(CellFlags.Spring) && _field.Ledge(cx, cz, out float level, out _))
         {
             int cut = Math.Min(pose.Height - 1, Math.Max(0, (int)MathF.Ceiling((level - bottom) / Sy)));
-            Upright(centre, bottom + cut * Sy, z - .21f, u, v, pose.Width, pose.Height - cut, 26, Math.Max(0, gap - cut), level);
+            Upright((centre, bottom + cut * Sy, z - .21f), new Spot(u, v, pose.Width, pose.Height - cut), 26, Math.Max(0, gap - cut), level);
             return;
         }
 
@@ -316,12 +243,57 @@ internal sealed class Poses
             Ring(_marks, _markIndices, centre, z - gap * Sx / FieldCamera.FloorDepth, 0);
         }
 
-        Upright(centre, bottom, z, u, v, pose.Width, pose.Height, pose.Reflects ? 4 : 26, gap, support);
+        Upright((centre, bottom, z), new Spot(u, v, pose.Width, pose.Height), pose.Reflects ? 4 : 26, gap, support);
         if (!_field.Meta.Outdoor && bottom >= -.02f && !pose.Swims && !pose.Mounted && pose.Alpha > .25f)
         {
             float foot = z - .42f * seated - gap * Sx / FieldCamera.FloorDepth;
-            FootShadow(centre, foot, support, -pose.OffsetY, u, v, pose.Width, pose.Height - gap);
+            FootShadow(centre, foot, support, -pose.OffsetY, new Spot(u, v, pose.Width, pose.Height - gap));
         }
+    }
+
+    // Whatever isn't a character: doors, things with a shape, gates, and marks on the ground. False for a character.
+    private bool AddMark(Pose pose, int u, int v, float south)
+    {
+        if (pose.Kind == PoseKind.Door)
+        {
+            Door((int)(pose.X / 16), (int)(pose.Y / 16), u, v, pose);
+            return true;
+        }
+
+        if (pose.Solid is { } solid)
+        {
+            Thing(solid, pose, u, v);
+            return true;
+        }
+
+        if (pose.Kind == PoseKind.Gate)
+        {
+            Gate(pose.X / 16, pose.Y / 16, u, v, pose);
+            return true;
+        }
+
+        // These come with the cell they belong to
+        if (pose.Kind is PoseKind.Track or PoseKind.Ripple)
+        {
+            bool track = pose.Kind == PoseKind.Track;
+            Stamp(pose.X / 16, (track ? _field.Surface(pose.X / 16, pose.Y / 16) : 0) + .009f, pose.Y / 16 + (track ? south : .375f), u, v, pose);
+            return true;
+        }
+
+        if (pose.Kind == PoseKind.Ring)
+        {
+            int i = (int)MathF.Floor(pose.X / 16 + .5f), j = (int)MathF.Floor(pose.Y / 16 + .5f);
+            Ring(_body, _bodyIndices, pose.X / 16 + .5f, pose.Y / 16 + .57f, _field.Ledge(i, j, out float pool, out _) ? pool : 0);
+            return true;
+        }
+
+        if (pose.Kind == PoseKind.Puff)
+        {
+            Billboard(pose.X / 16 + .5f, _field.ActorSurface(pose.X / 16, pose.Y / 16) + .02f, pose.Y / 16 + .83f + south, u, v, pose, 8);
+            return true;
+        }
+
+        return false;
     }
 
     private void Thing(FieldObject solid, Pose pose, int u, int v)
@@ -356,8 +328,7 @@ internal sealed class Poses
         {
             float w = across * Sx, d = down * Sx;
             y += ground;
-            Attach([x - w, y, z - d], [x + w, y, z - d], [x + w, y, z + d], [x - w, y, z + d],
-                u + pose.Width / 2 - across, v + pose.Height / 2 - down, across * 2, down * 2);
+            Attach([[x - w, y, z - d], [x + w, y, z - d], [x + w, y, z + d], [x - w, y, z + d]], new Spot(u + pose.Width / 2 - across, v + pose.Height / 2 - down, across * 2, down * 2));
         }
     }
 
@@ -423,19 +394,20 @@ internal sealed class Poses
     }
 
     // A plain upright picture, without the live poses' own depth and rim light
-    private void Billboard(float x, float y, float z, int u, int v, Pose pose, float kind) => Flat(x, y, z, pose.Height * Sy, u, v, pose, kind);
+    private void Billboard(float x, float y, float z, int u, int v, Pose pose, float kind) => Flat((x, y, z), pose.Height * Sy, (u, v), pose, kind);
 
     // The doorway's own geometry says where the door is
     private void Door(int x, int z, int u, int v, Pose pose)
     {
         if (_field.Door(x, z) is var (foot, tall, front))
         {
-            Flat(x + .5f, foot, z + front, tall * pose.Height / 16, u, v, pose, 15);
+            Flat((x + .5f, foot, z + front), tall * pose.Height / 16, (u, v), pose, 15);
         }
     }
 
-    private void Flat(float x, float y, float z, float height, int u, int v, Pose pose, float kind)
+    private void Flat((float X, float Y, float Z) at, float height, (int U, int V) spot, Pose pose, float kind)
     {
+        var ((x, y, z), (u, v)) = (at, spot);
         float l = x - pose.Width * Sx / 2, r = x + pose.Width * Sx / 2, top = y + height;
         float u0 = u * Su, v0 = v * Sv, u1 = (u + pose.Width) * Su, v1 = (v + pose.Height) * Sv;
         uint first = (uint)(_body.Count / 16);
@@ -459,8 +431,9 @@ internal sealed class Poses
         return t * t * (3 - 2 * t);
     }
 
-    private void Upright(float x, float y, float z, float u, float v, float w, float h, float kind, float gap, float support)
+    private void Upright((float X, float Y, float Z) at, Spot spot, float kind, float gap, float support)
     {
+        var ((x, y, z), (u, v, w, h)) = (at, spot);
         float l = x - w * Sx / 2, r = x + w * Sx / 2, top = y + h * Sy;
         uint first = (uint)(_body.Count / 16);
         Corner(l, top, u, v);
@@ -475,8 +448,9 @@ internal sealed class Poses
     }
 
     // Indoors a character's own outline lies on the floor behind it, over the edge of a ledge if there is one
-    private void FootShadow(float x, float z, float support, float lift, float u, float v, float w, float h)
+    private void FootShadow(float x, float z, float support, float lift, Spot spot)
     {
+        var (u, v, w, h) = spot;
         float contact = 1 - MathF.Max(0, lift) / 6;
         if (contact <= 0)
         {

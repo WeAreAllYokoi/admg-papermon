@@ -33,15 +33,8 @@ public sealed class PapermonMod : IMod
         var field = new FieldContent(mod, game, builder);
         preparation.Ready += field.Add;
         mod.Provide<IWorldContent>(field);
-        var blocks = new MapWatch(game);
-        var doors = new DoorWatch(game);
-        var clock = new GameClock(game);
-        var weather = new SkyWeather(game);
-        var pyramid = new PyramidFloor(game);
-        var cave = new CaveLight(game, pyramid);
-        var machine = new HealMachine(game);
-        var poison = new PoisonPulse(game);
-        mod.FrameFinished += () => field.Watch(blocks, doors, clock, weather, cave, pyramid, machine, poison);
+        var watch = new FieldWatch(game);
+        mod.FrameFinished += () => field.Watch(watch);
         mod.Quitting += () =>
         {
             stop.Cancel();

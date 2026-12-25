@@ -20,7 +20,7 @@ internal sealed class LiveArt
         _colours = [.. MemoryMarshal.Cast<byte, ushort>(bytes.AsSpan(Tiles * (TileBytes + 16), 512)).ToArray().Select(Colour)];
     }
 
-    /// <summary>The tiles as the game first loads them.</summary>
+    /// <summary>The tiles as they are before the game animates any, which is how the builder painted the maps.</summary>
     public byte[] First { get; }
 
     private static uint Colour(ushort c) => Widen(c) | Widen(c >> 5) << 8 | Widen(c >> 10) << 16 | 0xFF000000;

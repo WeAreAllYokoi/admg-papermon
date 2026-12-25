@@ -344,16 +344,16 @@ internal sealed class FieldContent : IWorldContent
     }
 
     /// <summary>Keeps the map tiles the game has now, when it changed any, the door that's moving, the hour and the weather. Game thread, once a frame.</summary>
-    public void Watch(MapWatch blocks, DoorWatch doors, GameClock clock, SkyWeather weather, CaveLight cave, PyramidFloor pyramid, HealMachine machine, PoisonPulse poison)
+    public void Watch(FieldWatch watch)
     {
-        _changes.Watch(blocks.Read());
-        _sky = weather.Read();
-        _healing = machine.Read();
-        _pulse = poison.Read();
-        _sight = cave.Read();
-        _floor = pyramid.Read();
-        _hour = _alwaysDay ? -1 : clock.Read();
-        _door = doors.Read();
+        _changes.Watch(watch.Blocks.Read());
+        _sky = watch.Weather.Read();
+        _healing = watch.Machine.Read();
+        _pulse = watch.Poison.Read();
+        _sight = watch.Cave.Read();
+        _floor = watch.Pyramid.Read();
+        _hour = _alwaysDay ? -1 : watch.Clock.Read();
+        _door = watch.Doors.Read();
         var now = Guest.Memory.Vram[..(LiveArt.Tiles * 32)];
         if (!now.SequenceEqual(_tiles))
         {
@@ -414,7 +414,7 @@ internal sealed class FieldContent : IWorldContent
         {
             if (_loaded.TryRemove(old, out var gone))
             {
-                gone.ContinueWith(t => RenderingServer.CallOnRenderThread(Callable.From(() => Drop(t.Result))), TaskContinuationOptions.OnlyOnRanToCompletion);
+                _ = DropLoadedAsync(gone);
             }
         }
     }
@@ -438,6 +438,20 @@ internal sealed class FieldContent : IWorldContent
             _mod.Log.Error($"The 3D field can't run on this graphics card, and the game shows in 2D: {error}");
         }
     }));
+
+    // A map that's still being read is let go of once it's there
+    private async Task DropLoadedAsync(Task<FieldMap> gone)
+    {
+        try
+        {
+            var map = await gone.ConfigureAwait(false);
+            RenderingServer.CallOnRenderThread(Callable.From(() => Drop(map)));
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // It never loaded, and whoever asked for it has logged why
+        }
+    }
 
     private void Drop(FieldMap map)
     {
@@ -529,93 +543,4 @@ internal sealed class FieldContent : IWorldContent
         _renderer = null;
         _shown = default;
     }));
-}
-
-/// <summary>The host's characters as the renderer takes them.</summary>
-internal static class ActorPoses
-{
-    // The Pokémon the player surfs on, and the marks over someone's head
-    private const string Effect = "game:effect/", Mount = Effect + "updatesurfblobfieldeffect", Emote = Effect + "spritecb_trainericons";
-
-    /// <summary>The top left of the cell a character stands on, in map pixels, without the game's jumps and shakes.</summary>
-    public static (float X, float Y) Place(SceneActor actor) => ((actor.X - actor.Shift - .5f) * 16, (actor.Y + actor.Lift - .5f) * 16);
-
-    public static List<Pose> From(IReadOnlyList<SceneActor> actors, Pose? door, Objects objects)
-    {
-        var poses = new List<Pose>();
-        if (door is not null)
-        {
-            poses.Add(door);
-        }
-
-        var rider = actors.FirstOrDefault(a => a.Role == ActorRole.Player && a.Visible);
-        var mount = rider is null ? null : actors.FirstOrDefault(a => a.Visible && a.Picture is not null && a.Id.ToString() == Mount);
-        bool surfing = mount is not null;
-        if (mount is not null && rider is not null)
-        {
-            // It floats under its rider's cell, and only bobs by itself
-            var (x, y) = Place(rider);
-            poses.Add(Make(mount, PoseKind.Mount) with { X = x, Y = y });
-        }
-
-        foreach (var actor in actors.Where(a => a.Visible && a.Picture is not null))
-        {
-            if (actor.Role != ActorRole.Effect)
-            {
-                bool player = actor.Role == ActorRole.Player;
-                var pose = Make(actor, PoseKind.Character) with { Player = player, Mounted = player && surfing };
-                poses.Add(player ? pose : AsObject(pose, objects));
-            }
-            else if (actor.Id.ToString() == Emote)
-            {
-                // The game centres it 32 pixels above the feet of whoever it belongs to
-                var emote = Make(actor, PoseKind.Emote);
-                poses.Add(emote with { Y = emote.Y + 32 });
-            }
-            else if (KindOf(actor) is { } kind)
-            {
-                // A puff goes with whoever makes it, its foot at theirs; the rest belong to the cell their middle is in
-                var effect = Make(actor, kind);
-                float middle = effect.X + 8, across = effect.Y + 16 - actor.Picture!.Height / 2f;
-                if (kind == PoseKind.Gate)
-                {
-                    poses.Add(effect with { X = middle, Y = across, OffsetX = 0, OffsetY = 0 });
-                    continue;
-                }
-
-                poses.Add(kind == PoseKind.Puff
-                    ? effect with { X = actor.X * 16 - 8, Y = actor.Y * 16 - 16, OffsetX = 0, OffsetY = 0 }
-                    : effect with { X = MathF.Floor(middle / 16) * 16, Y = MathF.Floor(across / 16) * 16, OffsetX = 0, OffsetY = 0 });
-            }
-        }
-
-        return poses;
-    }
-
-    // Grass and shadows aren't here: Papermon bends its own grass, and its sun casts the shadows
-    private static PoseKind? KindOf(SceneActor actor) => actor.Id.ToString()[Effect.Length..] switch
-    {
-        "updatefootprintstiretracksfieldeffect" => PoseKind.Track,
-        "waitfieldeffectspriteanim" => PoseKind.Ripple,
-        "spritecallback_rotatinggate" => PoseKind.Gate,
-        "updatehotspringswaterfieldeffect" => PoseKind.Ring,
-        "updatesplashfieldeffect" or "updatefeetinflowingwaterfieldeffect" or "updatejumpimpacteffect" or "updatesandpilefieldeffect" or "updatesparklefieldeffect"
-            or "updatebubblesfieldeffect" or "updateashfieldeffect" => PoseKind.Puff,
-        _ => null,
-    };
-
-    private static Pose AsObject(Pose pose, Objects objects)
-    {
-        string key = FieldObject.KeyOf(pose.Pixels);
-        return objects.Solid.TryGetValue(key, out var thing)
-            ? pose with { Solid = thing, Width = thing.Width, Height = thing.Height, Pixels = thing.Picture }
-            : pose with { Lifeless = objects.Flat.Contains(key) };
-    }
-
-    private static Pose Make(SceneActor actor, PoseKind kind)
-    {
-        var picture = actor.Picture!;
-        var (x, y) = Place(actor);
-        return new Pose(picture.Width, picture.Height, picture.Rgba, x, y) { Kind = kind, OffsetX = actor.Shift * 16, OffsetY = -actor.Lift * 16 };
-    }
 }

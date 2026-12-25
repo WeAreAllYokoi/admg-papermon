@@ -85,7 +85,7 @@ internal static class MapChanges
         return found;
     }
 
-    /// <summary>The key of a square of a floor that the game puts together from squares.</summary>
+    /// <summary>Names a square of a floor that the game puts together from squares, by the blocks it has.</summary>
     public static string SquareKey(ReadOnlySpan<ushort> cells) => Hash("square:" + Looks(cells));
 
     private static string Looks(ReadOnlySpan<ushort> cells)

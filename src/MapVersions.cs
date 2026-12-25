@@ -42,7 +42,7 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
     private const ushort Solid = 0xC00;
     private readonly ScriptBlocks _scripts = new(game);
 
-    /// <summary>The maps with more changes than were taken.</summary>
+    /// <summary>Maps that can change in more than <see cref="MostVersions"/> ways: the rest is built when it's seen.</summary>
     public HashSet<string> Limited { get; } = [];
 
     private sealed record Swap(string Tileset, int From, int To);
