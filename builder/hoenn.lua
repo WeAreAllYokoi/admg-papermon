@@ -226,6 +226,11 @@ local function voxels(folder)
     assert(a == 1, 'the voxel mod has changed: the decks')
     return text
   end,
+    -- A house on the next map stands as high as the ground there is drawn, where the two maps count their heights from different places
+    ['lib/BuildingModels.lua'] = function(t)
+      t = swap(t, '   local off = 0\n', '   local join = bld.claimed[1].joinHeight or 0\n   local off = join\n')
+      return swap(t, 'best, off = sc.floor.height, 0 end', 'best, off = sc.floor.height, join end')
+    end,
     -- A box can wear another block's picture, and a block can name the colours of its own floor (Trainer Hill, below)
     ['lib/Gen3ObliqueWall.lua'] = function(t)
       t = swap(t, 'local s=ts.midToSlot[c.mid];if not s or not ts.imageData', 'local s=ts.midToSlot[c.shape.as or c.mid];if not s or not ts.imageData')
@@ -262,6 +267,7 @@ local function voxels(folder)
     -- A straw mat floor's edge is drawn as a low step. The voxel mod lifts the whole room by it, which leaves the doormat in a hole and
     -- everything half a block from where the game has it.
     ['lib/Gen3Elevation.lua'] = function(t)
+      t = swap(t, 'c.floor=floor;c.base=', 'c.floor=floor;c.joinHeight=r.floorOffset;c.base=')
       -- Its height maps are of Emerald's own maps. A hack's map of another size gets its heights from its blocks, as maps without one do.
       t = swap(t, "if drawn and drawn.cells then\n  assert(l.width>=drawn.w and l.width<=drawn.w+1 and l.height>=drawn.h and l.height<=drawn.h+1,'Height-map dimensions disagree with '..def.id)\n",
         'if drawn and drawn.cells and l.width>=drawn.w and l.width<=drawn.w+1 and l.height>=drawn.h and l.height<=drawn.h+1 then\n')
