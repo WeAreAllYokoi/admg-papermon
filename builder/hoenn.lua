@@ -658,7 +658,7 @@ local function voxels(folder)
     -- Lilycove Museum's partitions, whose tops are painted over the wall and the floor behind them: what they hide goes there, and `P.build`
     -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
     local hidden = {}
-    m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets, m.vines, m.bridges, m.subs = {}, {}, {}, {}, {}, {}, {}, {}, {}
+    m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets, m.vines, m.bridges, m.subs, m.flags = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
     for i = 1, w * raw.height do
       local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
       if raw.pair == 'general__lavaridge' and mid == 0x2D8 then m.pines[#m.pines + 1] = {x, y} end
@@ -676,6 +676,13 @@ local function voxels(folder)
       -- The game's level 15: whoever comes keeps the level they had, on the bridge or below it
       if bit.rshift(blocks[i], 12) == 15 then m.bridges[#m.bridges + 1] = {x, y} end
       if SECRET[mid] and raw.pair:sub(1, 9) == 'general__' then m.secrets[#m.secrets + 1] = {x, y} end
+      if raw.pair == 'general__battle_frontier_outside_west' then
+        if mid == Made.FLAG then
+          m.flags[#m.flags + 1] = {x = x, z = y, pair = raw.pair}
+          for j = 0, 1 do for a = 0, 1 do hidden[(y + j) * w + x + a] = Made.SEA end end
+        -- The voxel mod's dome is whole, and would get a house's roof as well from the tip of its picture
+        elseif mid >= 0x279 and mid <= 0x27E then hidden[i - 1] = mid == 0x279 and 0x272 or 0x001 end
+      end
       if Made.isVine(raw.pair, mid) then m.vines[#m.vines + 1] = {x = x, z = y, pair = raw.pair, mid = mid} end
       local under = Made.gymSign(raw.pair, mid, bit.band(blocks[i + w] or 0, 0x3FF))
       if under then
@@ -888,6 +895,19 @@ function P.levels()
       for _, c in ipairs(cells) do tokens[c[2] * map[1] + c[1] + 1] = c[3] end
       map[3] = table.concat(tokens, ' ')
     end
+  end
+  -- The Battle Frontier's flags hang over the sea
+  local frontier = maps.EM_BATTLE_FRONTIER_OUTSIDE_WEST
+  if frontier then
+    local w, tokens = frontier[1], {}
+    for token in frontier[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+    local blocks = H.raw().EM_BATTLE_FRONTIER_OUTSIDE_WEST.blocks
+    for i = 1, #tokens do
+      if bit.band(blocks[i], 0x3FF) == Made.FLAG then
+        for _, at in ipairs({i, i + 1, i + w, i + w + 1}) do tokens[at] = '0' end
+      end
+    end
+    frontier[3] = table.concat(tokens, ' ')
   end
   -- Where a ridge on the sea floor ends or steps sideways, the height map can have a slope with level ground of one height on all sides. The
   -- game draws only the ridge's dark edge there, so it's level. The height map has nothing south of its last row.
@@ -1109,7 +1129,7 @@ function P.build(id, module, padX, padZ, folder)
     end end
     if l.pair == 'building__mauville_gym' then coils = Made.planCoils(cells, l.pair, slot, H.Tiles.get(l.pair), Art, list) else boxes = Made.planBoxes(cells, l.pair, slot) end
   end
-  local stones, loose, stood, mounds, signs, secrets, vines, subs = {}, {}, {}, {}, {}, {}, {}, {}
+  local stones, loose, stood, mounds, signs, secrets, vines, subs, flags = {}, {}, {}, {}, {}, {}, {}, {}, {}
   for name, at in pairs(outdoor and placed or EMPTY) do
     for _, s in ipairs(voxel.mapOf(name).stones) do
       local x, z = s.x + at.x, s.z + at.y
@@ -1119,6 +1139,10 @@ function P.build(id, module, padX, padZ, folder)
     for _, s in ipairs(voxel.mapOf(name).subs) do
       local x, z = s.x + at.x, s.z + at.y
       if x >= x0 and x <= x1 and z >= z0 and z < z1 then subs[#subs + 1] = {x = x, z = z} end
+    end
+    for _, s in ipairs(voxel.mapOf(name).flags) do
+      local x, z = s.x + at.x, s.z + at.y
+      if x >= x0 and x <= x1 and z >= z0 and z < z1 then flags[#flags + 1] = {x = x, z = z, pair = s.pair} end
     end
     for _, s in ipairs(voxel.mapOf(name).vines) do
       local x, z = s.x + at.x, s.z + at.y
@@ -1134,11 +1158,12 @@ function P.build(id, module, padX, padZ, folder)
     end
     for _, s in ipairs(LOOSE[name] or EMPTY) do loose[#loose + 1] = {mid = s[1], x = s[2] + at.x, z = s[3] + at.y} end
   end
-  for _, things in ipairs({stones, mounds, signs, vines}) do table.sort(things, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end) end
+  for _, things in ipairs({stones, mounds, signs, vines, flags}) do table.sort(things, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end) end
   stones = Made.planStones(g, Art, ground, stones, H.Tiles.get, list)
   mounds = Made.planMounds(Art, ground, mounds, H.Tiles.get, list)
   signs = Made.planSigns(Art, ground, signs, H.Tiles.get, list)
   vines = Made.planVines(Art, ground, vines, H.Tiles.get, list)
+  flags = Made.planFlags(Art, ground, flags, H.Tiles.get, list)
   subs = Made.planSub(Art, ground, subs, H.Tiles.get, list)
   -- The stairs down from the Cycling Road, which the voxel mod makes of one slab a block
   local flights, flown = Made.planFlights(cellAt, ground, slot, x0, x1, z0, z1)
@@ -1336,6 +1361,11 @@ function P.build(id, module, padX, padZ, folder)
         if (x < 0 or z < 0 or x >= 40 or z >= 20) and TOPS[(cellAt(x, z) or EMPTY).mid] then
           for _, q in ipairs({a, b, c, d}) do q[2] = 0 end
         end
+      end
+      -- The sea floor's level blocks look as in the game. The voxel mod gives a ledge's thin lip a ridge's dark picture
+      if sunken and mode == 0 and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
+        local on = cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))
+        if on and on.pair == part.pair and on.shape and on.shape.kind == 'caveWall' and not (on.prop or on.object or on.objectTop) then mid = on.mid end
       end
       -- Among the Battle Frontier's trees the ground is grass, not the paving of its squares
       if mid == 0x05E and part.pair:find('battle_frontier', 1, true) then
@@ -2625,6 +2655,7 @@ function P.build(id, module, padX, padZ, folder)
   Made.makeMounds(g, m, mounds)
   Made.makeSigns(g, m, signs)
   Made.makeVines(m, vines)
+  Made.makeFlags(m, flags)
   Made.makeSubs(g, m, subs)
   Made.makeFlights(m, flights)
   if boxes then Made.makeBoxes(g, m, boxes) end

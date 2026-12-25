@@ -3,7 +3,7 @@
 -- Things in Hoenn that get a shape of their own: Papermon's low grassy banks for the ledges, the six-sided boxes of
 -- Trainer Hill's mazes, the coils of Mauville's gym, the stones for hopping on a bike, the rock over Jagged Pass's cave,
 -- the signs beside the gyms, the vines on a tree with a secret base in it, the submarine in the Seafloor Cavern, the
--- Cycling Road's stairs and the sides of the ground. Each but the last has a `plan`, which asks for the pictures it needs, and a `make`, once the sheet is laid out.
+-- Battle Frontier's flags over the sea, the Cycling Road's stairs and the sides of the ground. Each but the last has a `plan`, which asks for the pictures it needs, and a `make`, once the sheet is laid out.
 local abs, floor, min, max, sqrt, pi = math.abs, math.floor, math.min, math.max, math.sqrt, math.pi
 local M = {}
 
@@ -651,6 +651,59 @@ function M.makeSigns(g, m, signs)
     box(5, 1, 6.5, 12, LIFT, 8.5, {5, BOARD, 12, BOARD + 3}, {5, BOARD + 1})
     box(2, 0, 5, 15, 2, 10, {3, BOARD + 2, 14, BOARD + 3}, {4, BOARD + 2})
     g:contact(s.x + .53, s.z + 1.5, 1.1, .6, .5, s.y > .024 and s.y or nil)
+  end
+end
+
+-- The Battle Frontier's flags over the sea ----------------------------------------------------------------------------------------------
+
+-- The upper left of a flag's four blocks, and the water they're drawn on
+M.FLAG, M.SEA = 0x3C6, 0x170
+
+-- `list` has {x, z, pair}, with the place of that block. A flag's foot is on the wall south of its blocks.
+function M.planFlags(Art, height, list, tiles, pictures)
+  local made = {}
+  for _, s in ipairs(list) do
+    if not made[s.pair] then
+      local ts, data, inks = tiles(s.pair), love.image.newImageData(32, 32), {}
+      local sea = Art.tile(ts, M.SEA)
+      for j = 0, 31 do for i = 0, 31 do
+        local ink = Art.pixel(ts, Art.tile(ts, M.FLAG + floor(j / 16) * 8 + floor(i / 16)), i % 16, j % 16)
+        if ink ~= Art.pixel(ts, sea, i % 16, j % 16) then
+          inks[j * 32 + i] = true
+          data:setPixel(i, j, floor(ink / 65536) % 256 / 255, floor(ink / 256) % 256 / 255, ink % 256 / 255, 1)
+        end
+      end end
+      made[s.pair] = {data = data, w = 32, h = 32, inks = inks}
+      pictures[#pictures + 1] = made[s.pair]
+    end
+    s.picture, s.y = made[s.pair], height(s.x * 16 + 8, s.z * 16 + 40)
+  end
+  return list
+end
+
+function M.makeFlags(m, flags)
+  for _, s in ipairs(flags) do
+    local u, v, inks = s.picture.x / 16, s.picture.y / 16, s.picture.inks
+    local front, back = s.z + 2, s.z + 2 - 2 / 16
+    local box = {u, v, u + 2, v + 2}
+    for _, face in ipairs({{front, 1}, {back, -1}}) do
+      local z = face[1]
+      sheet(m, {{s.x, s.y + 2, z, u, v}, {s.x + 2, s.y + 2, z, u + 2, v}, {s.x + 2, s.y, z, u + 2, v + 2}, {s.x, s.y, z, u, v + 2}}, {0, 0, face[2]}, 0, box)
+    end
+    -- Its edges, each in its own pixel's colour
+    for at = 0, 32 * 32 - 1 do if inks[at] then
+      local i, j = at % 32, floor(at / 32)
+      local a, b = u + (i + .5) / 16, v + (j + .5) / 16
+      local x1, x2, y1, y2 = s.x + i / 16, s.x + (i + 1) / 16, s.y + 2 - j / 16, s.y + 2 - (j + 1) / 16
+      local ink = {u + i / 16, v + j / 16, u + (i + 1) / 16, v + (j + 1) / 16}
+      local function edge(xa, ya, xb, yb, way)
+        sheet(m, {{xa, ya, back, a, b}, {xb, yb, back, a, b}, {xb, yb, front, a, b}, {xa, ya, front, a, b}}, way, 0, ink)
+      end
+      if i == 0 or not inks[at - 1] then edge(x1, y1, x1, y2, {-1, 0, 0}) end
+      if i == 31 or not inks[at + 1] then edge(x2, y1, x2, y2, {1, 0, 0}) end
+      if not inks[at - 32] then edge(x1, y1, x2, y1, {0, 1, 0}) end
+      if not inks[at + 32] then edge(x1, y2, x2, y2, {0, -1, 0}) end
+    end end
   end
 end
 
