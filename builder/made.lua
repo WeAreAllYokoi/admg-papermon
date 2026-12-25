@@ -2,8 +2,8 @@
 
 -- Things in Hoenn that get a shape of their own: Papermon's low grassy banks for the ledges, the six-sided boxes of
 -- Trainer Hill's mazes, the coils of Mauville's gym, the stones for hopping on a bike, the rock over Jagged Pass's cave,
--- the signs beside the gyms, the Cycling Road's stairs and the sides of the ground. Each but the last has a `plan`, which
--- asks for the pictures it needs, and a `make`, once the sheet is laid out.
+-- the signs beside the gyms, the vines on a tree with a secret base in it, the Cycling Road's stairs and the sides of the
+-- ground. Each but the last has a `plan`, which asks for the pictures it needs, and a `make`, once the sheet is laid out.
 local abs, floor, min, max, sqrt, pi = math.abs, math.floor, math.min, math.max, math.sqrt, math.pi
 local M = {}
 
@@ -651,6 +651,43 @@ function M.makeSigns(g, m, signs)
     box(5, 1, 6.5, 12, LIFT, 8.5, {5, BOARD, 12, BOARD + 3}, {5, BOARD + 1})
     box(2, 0, 5, 15, 2, 10, {3, BOARD + 2, 14, BOARD + 3}, {4, BOARD + 2})
     g:contact(s.x + .53, s.z + 1.5, 1.1, .6, .5, s.y > .024 and s.y or nil)
+  end
+end
+
+-- The vines on a tree that a player has made a secret base in ---------------------------------------------------------------------------
+
+-- The tree's two lower blocks. Each half can have a base of its own: here's the block with its vine, and the one without.
+local VINES = {[0x036] = 0x026, [0x037] = 0x027}
+
+function M.isVine(pair, mid) return VINES[mid] and pair:sub(1, 9) == 'general__' end
+
+-- `list` has {x, z, pair, mid}, with the block's place. The picture is what the vine changes on it.
+function M.planVines(Art, height, list, tiles, pictures)
+  local made = {}
+  for _, s in ipairs(list) do
+    local at = s.pair .. s.mid
+    if not made[at] then
+      local ts, data = tiles(s.pair), love.image.newImageData(16, 16)
+      local bare, grown = Art.tile(ts, VINES[s.mid]), Art.tile(ts, s.mid)
+      for j = 0, 15 do for i = 0, 15 do
+        local ink = Art.pixel(ts, grown, i, j)
+        if ink ~= Art.pixel(ts, bare, i, j) then data:setPixel(i, j, floor(ink / 65536) % 256 / 255, floor(ink / 256) % 256 / 255, ink % 256 / 255, 1) end
+      end end
+      made[at] = {data = data, w = 16, h = 16}
+      pictures[#pictures + 1] = made[at]
+    end
+    s.picture, s.y = made[at], height(s.x * 16 + 8, s.z * 16 + 8)
+  end
+  return list
+end
+
+function M.makeVines(m, vines)
+  for _, s in ipairs(vines) do
+    local u, v = s.picture.x / 16, s.picture.y / 16
+    -- Down the front of the tree, which leans back
+    local high, low, front, back = s.y + 1.6, s.y + .42, s.z + 1.74, s.z + 1.64
+    sheet(m, {{s.x, high, back, u, v}, {s.x + 1, high, back, u + 1, v}, {s.x + 1, low, front, u + 1, v + 1}, {s.x, low, front, u, v + 1}}, {0, .2, 1}, 0,
+      {u, v, u + 1, v + 1})
   end
 end
 

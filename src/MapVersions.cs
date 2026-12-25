@@ -57,8 +57,8 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
             new("battle_frontier", 0x329, 0x32A), new("battle_frontier", 0x331, 0x332), new("battle_frontier", 0x339, 0x33A), new("SilphCo", 0x2E8, 0x2E9),
             new("SilphCo", 0x2F0, 0x2F1), new("SilphCo", 0x2F8, 0x2F9), new("SeaCottage", 0x28A, 0x2B5), new("SeaCottage", 0x296, 0x2B7),
             new("SeaCottage", 0x285, 0x2B9), new("SeaCottage", 0x2B4, 0x2BA),
-            // Secret base entrances
-            new("general", 0x026, 0x036), new("general", 0x027, 0x037), new("general", 0x1A0, 0x1A1), new("general", 0x1A8, 0x1A9),
+            // Secret base entrances. The one in a tree isn't here: its vines hang outside their own cells
+            new("general", 0x1A0, 0x1A1), new("general", 0x1A8, 0x1A9),
             new("general", 0x1B0, 0x1B1), new("fallarbor", 0x208, 0x210), new("fortree", 0x271, 0x278),
             // Cut grass, and ash that was walked through
             new("general", 0x00D, 0x001), new("General", 0x00D, 0x001), new("general", 0x015, 0x001), new("general", 0x025, 0x00E), new("general", 0x1C6, 0x1CE),
@@ -101,7 +101,7 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
             .Select(l => l.Where(s => own.Cells.Any(c => (c & MapChanges.Block) == s.Key)).ToDictionary()).Where(l => l.Count > 0).ToList();
         var pieces = new MapPieces([], layers);
         var clusters = new Dictionary<string, (Cluster Cluster, ushort[] Cells, string? Pair)>();
-        foreach (var (cells, pair) in States(map, own))
+        foreach (var (cells, pair) in States(map, own).Concat(OpenedTree(own, firstTileset)))
         {
             foreach (var cluster in MapChanges.Compare(own, cells, pair, i => pieces.LayerOf(own.Cells[i], cells[i]) >= 0))
             {
@@ -178,6 +178,25 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
         foreach (ushort[] cells in Built(map, own))
         {
             yield return (cells, null);
+        }
+    }
+
+    // A tree with room for two secret bases, one in each half: with the left one open, the right one and both
+    // (sSecretBaseEntranceMetatiles, src/secret_base.c)
+    private static IEnumerable<(ushort[] Cells, string? Pair)> OpenedTree(MapGrid own, string tileset)
+    {
+        const int Left = 0x026, Right = 0x027, Vines = 0x010;
+        if (tileset != "general")
+        {
+            yield break;
+        }
+
+        foreach (int[] open in new int[][] { [Left], [Right], [Left, Right] })
+        {
+            if (own.Cells.Any(c => open.Contains(c & MapChanges.Block)))
+            {
+                yield return ([.. own.Cells.Select(c => (ushort)(open.Contains(c & MapChanges.Block) ? c | Vines | Solid : c))], null);
+            }
         }
     }
 

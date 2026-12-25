@@ -176,6 +176,9 @@ local function voxels(folder)
     text, b = text:gsub('local u,t=%(uv%[1%]%[1%]%+uv%[2%]%[1%]%)%*%.5,uv%[1%]%[2%]%+%(uv%[3%]%[2%]%-uv%[1%]%[2%]%)%*%.8\n', '\n')
     text, c = text:gsub('swatch%(c%.ts,u,t%)%)\n  end\n end end', 'foot)\n  end\n end end')
     assert(a == 1 and b == 1 and c == 1, "the voxel mod has changed: the labs' walls")
+    -- A tree beside a slope, a ledge or another map stands no higher than its own ground
+    text, a = text:gsub('else a%.canopyBottom=near%[a%] or low end', 'else a.canopyBottom=math.min(near[a] or low or 0,a.base or 0) end')
+    assert(a == 1, 'the voxel mod has changed: the ground under trees')
     -- Higher ground seen from behind keeps the line the game draws along its edge, which says why it covers what stands behind it
     text, a = text:gsub('sh%.groundMid=0x001;c%.shape=sh', 'sh.groundMid=0x002;c.shape=sh')
     assert(a == 1, 'the voxel mod has changed: the edges of higher ground')
@@ -649,7 +652,7 @@ local function voxels(folder)
     -- Lilycove Museum's partitions, whose tops are painted over the wall and the floor behind them: what they hide goes there, and `P.build`
     -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
     local hidden = {}
-    m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets = {}, {}, {}, {}, {}, {}
+    m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets, m.vines = {}, {}, {}, {}, {}, {}, {}
     for i = 1, w * raw.height do
       local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
       if raw.pair == 'general__lavaridge' and mid == 0x2D8 then m.pines[#m.pines + 1] = {x, y} end
@@ -661,6 +664,7 @@ local function voxels(folder)
         for j = 0, 1 do for a = 0, 2 do if j == 0 or a ~= 1 or not open then hidden[(y + j) * w + x + a] = 0x271 end end end
       end
       if SECRET[mid] and raw.pair:sub(1, 9) == 'general__' then m.secrets[#m.secrets + 1] = {x, y} end
+      if Made.isVine(raw.pair, mid) then m.vines[#m.vines + 1] = {x = x, z = y, pair = raw.pair, mid = mid} end
       local under = Made.gymSign(raw.pair, mid, bit.band(blocks[i + w] or 0, 0x3FF))
       if under then
         m.signs[#m.signs + 1] = {x = x, z = y, pair = raw.pair, mid = mid, below = bit.band(blocks[i + w], 0x3FF)}
@@ -1075,13 +1079,17 @@ function P.build(id, module, padX, padZ, folder)
     end end
     if l.pair == 'building__mauville_gym' then coils = Made.planCoils(cells, l.pair, slot, H.Tiles.get(l.pair), Art, list) else boxes = Made.planBoxes(cells, l.pair, slot) end
   end
-  local stones, loose, stood, mounds, signs, secrets = {}, {}, {}, {}, {}, {}
+  local stones, loose, stood, mounds, signs, secrets, vines = {}, {}, {}, {}, {}, {}, {}
   for name, at in pairs(outdoor and placed or EMPTY) do
     for _, s in ipairs(voxel.mapOf(name).stones) do
       local x, z = s.x + at.x, s.z + at.y
       if x >= x0 and x <= x1 and z >= z0 and z < z1 then stones[#stones + 1], stood[key(x, z)] = {x = x, z = z, pair = s.pair, mid = s.mid}, true end
     end
     for _, s in ipairs(voxel.mapOf(name).secrets) do secrets[key(s[1] + at.x, s[2] + at.y)] = true end
+    for _, s in ipairs(voxel.mapOf(name).vines) do
+      local x, z = s.x + at.x, s.z + at.y
+      if x >= x0 and x <= x1 and z >= z0 and z < z1 then vines[#vines + 1] = {x = x, z = z, pair = s.pair, mid = s.mid} end
+    end
     for _, s in ipairs(voxel.mapOf(name).signs) do
       local x, z = s.x + at.x, s.z + at.y
       if x >= x0 and x <= x1 and z >= z0 and z < z1 then signs[#signs + 1] = {x = x, z = z, pair = s.pair, mid = s.mid, below = s.below} end
@@ -1092,10 +1100,11 @@ function P.build(id, module, padX, padZ, folder)
     end
     for _, s in ipairs(LOOSE[name] or EMPTY) do loose[#loose + 1] = {mid = s[1], x = s[2] + at.x, z = s[3] + at.y} end
   end
-  for _, things in ipairs({stones, mounds, signs}) do table.sort(things, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end) end
+  for _, things in ipairs({stones, mounds, signs, vines}) do table.sort(things, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end) end
   stones = Made.planStones(g, Art, ground, stones, H.Tiles.get, list)
   mounds = Made.planMounds(Art, ground, mounds, H.Tiles.get, list)
   signs = Made.planSigns(Art, ground, signs, H.Tiles.get, list)
+  vines = Made.planVines(Art, ground, vines, H.Tiles.get, list)
   -- The stairs down from the Cycling Road, which the voxel mod makes of one slab a block
   local flights, flown = Made.planFlights(cellAt, ground, slot, x0, x1, z0, z1)
   local banked = {}
@@ -2539,6 +2548,7 @@ function P.build(id, module, padX, padZ, folder)
   Made.makeStones(g, m, stones)
   Made.makeMounds(g, m, mounds)
   Made.makeSigns(g, m, signs)
+  Made.makeVines(m, vines)
   Made.makeFlights(m, flights)
   if boxes then Made.makeBoxes(g, m, boxes) end
   if coils then Made.makeCoils(g, m, coils, Art) end
