@@ -173,6 +173,20 @@ local function voxels(folder)
     assert(a, 'the voxel mod has changed: ' .. from)
     return t:sub(1, a - 1) .. to .. t:sub(b + 1)
   end
+  -- A building's faces are ten numbers each, the eighth and ninth being the place in its picture that each has its colour from. Those from
+  -- the places `from` in the picture's top row get theirs from x, y.
+  local function repaint(t, from, x, y)
+    local head, body, tail = t:match('^(.-quads={)(.-)(}.*)$')
+    local v, n = {}, 0
+    for number in body:gmatch('[^,%s]+') do v[#v + 1] = number end
+    for i = 1, #v, 10 do
+      for _, at in ipairs(from) do
+        if tonumber(v[i + 7]) == at and tonumber(v[i + 8]) == 0 then v[i + 7], v[i + 8], n = tostring(x), tostring(y), n + 1 break end
+      end
+    end
+    assert(#v % 10 == 0 and n > 0, "the voxel mod has changed: a building's corners")
+    return head .. table.concat(v, ',') .. tail
+  end
   -- What's changed in the text of its files as they're loaded
   local EXPOSE = {
   ['lib/Gen3Scene.lua'] = function(text)
@@ -193,6 +207,9 @@ local function voxels(folder)
     text = swap(text, "V.require('Gen3Cave').rock(c,function(v,t,shade,anchor)", "local edge=cells[c.cx..':'..(c.cy+1)]\n"
       .. "   local up=edge and edge.mid==0x002 and edge.primary=='general' and (edge.base or 0)-(c.base or 0)-3 or 0\n"
       .. "   V.require('Gen3Cave').rock(c,function(v,t,shade,anchor)if up>5 then for _,p in ipairs(v)do if p[2]>0 then p[2]=p[2]+up end end end ")
+    -- The Battle Frontier's flowers are a layer of their own, which it leaves on the lowest ground
+    text = swap(text, 'local starts={#b.v,#b.rv,#b.pv,#b.wv,#leaf}', 'local starts={#b.v,#b.rv,#b.pv,#b.wv,#leaf,#b.cv}')
+    text = swap(text, '  if walkCanopy then local cs=#b.cv;', '  Elevation.lift(b.cv,starts[6],base,setBack)\n  if walkCanopy then local cs=#b.cv;')
     -- The heights it sets for a ship's decks, a roof and the Battle Pyramid are written over again by the ones from before
     -- The Trick House's fourth puzzle and Trainer Hill's mazes have one level floor, whose low walls it takes for the edges of higher ground
     text, a = text:gsub("\n V%.require%('Gen3Blocks'%)%.restoreHeights%(cells%)\n", "\n if def and (def.id=='EM_ROUTE110_TRICK_HOUSE_PUZZLE4' or def.id:find('^EM_TRAINER_HILL_[1-4]F$')) then\n"
@@ -327,6 +344,8 @@ local function voxels(folder)
       return swap(swap(swap(t, '0x319,0x323,0x32D,0x34D,', '0x319,'), '0x30D,0x312,0x313,0x318', '0x30D,0x318'),
         '0x31A,0x31B,0x31C,0x31E,0x32A', '0x31A,0x31B,0x31C,0x31E,0x323,0x32D,0x34D,0x32A')
     end,
+    -- The Battle Factory's picture has the sea at its cut-off corners, and so had its model. They get the colour of the rest of the roof.
+    ['data/buildings/x_frontier_factory.lua'] = function(t) return repaint(t, {72, 87}, 96, 3) end,
     ['data/gen3_pixel_furniture_b.lua'] = function(t)
       t = t:gsub('{3,14,20,0,true,8,nil,"ball"', '{3,15,20,0,true,8,nil,"ball"'):gsub('{82,93,20,0,true,8,nil,"ball"', '{81,93,20,0,true,8,nil,"ball"')
       local n
@@ -649,6 +668,8 @@ local function voxels(folder)
       local function at(x, y) return x >= 0 and y >= 0 and x < w and y < raw.height and bit.band(blocks[y * w + x + 1], 0x3FF) end
       for y = 0, raw.height - 2 do for x = 0, w - 2 do
         local k = ROCKS[at(x, y)]
+        -- Elsewhere those numbers are the Battle Factory's wall and the roof of Lilycove's harbor
+        if k == ROCKS[0x348] and raw.pair ~= 'general__fallarbor' then k = nil end
         if k and at(x + 1, y) == k[2] and at(x, y + 1) == k[3] and at(x + 1, y + 1) == k[4] then
           m.rocks[#m.rocks + 1] = {x, y, k}
           for j = 0, 1 do for i = 0, 1 do sea[(y + j) * w + x + i] = 0x170 end end
@@ -676,6 +697,8 @@ local function voxels(folder)
       -- The game's level 15: whoever comes keeps the level they had, on the bridge or below it
       if bit.rshift(blocks[i], 12) == 15 then m.bridges[#m.bridges + 1] = {x, y} end
       if SECRET[mid] and raw.pair:sub(1, 9) == 'general__' then m.secrets[#m.secrets + 1] = {x, y} end
+      -- The fence beside Verdanturf's Mart, for which the voxel mod puts up a tower, is the common one that runs north
+      if raw.pair == 'general__mauville' and (mid == 0x3B0 or mid == 0x34E or mid == 0x323) then hidden[i - 1] = 0x140 end
       if raw.pair == 'general__battle_frontier_outside_west' then
         if mid == Made.FLAG then
           m.flags[#m.flags + 1] = {x = x, z = y, pair = raw.pair}
@@ -863,6 +886,8 @@ local voxel, own, cover, seats
 local LEVELS = {
   -- The trees to the right of two of Fortree's houses stand on the ground, not on the deck
   EM_FORTREE_CITY = {{34, 2, 'o0'}, {34, 3, 'o0'}, {34, 4, 'o0'}, {39, 12, 'o0'}, {39, 13, 'o0'}, {39, 14, 'o0'}},
+  -- The cliff's far corner rises as evenly as the rest of it
+  EM_MT_PYRE_SUMMIT = {{47, 7, 'E20:21'}, {47, 8, 'E20:21'}, {48, 8, 'E21:22'}, {49, 9, 'E22:23'}},
   -- The rock beside the hot spring's steps is as high as the pool's edge
   EM_LAVARIDGE_TOWN = {{7, 2, '0'}},
   -- The railings of the Cycling Road's stairs start from the ground, and so do two corners and the trees beside the road
@@ -873,6 +898,8 @@ local LEVELS = {
   EM_ROUTE105 = {{32, 46, 'W0:1'}, {33, 46, 'N0:1'}, {32, 47, 'W0:1'}, {32, 48, 'W0:1'}, {31, 49, 'NEo0:1'}, {32, 49, 'NWo0:1'}},
   -- The rock between two higher ones is one height
   EM_ROUTE127 = {{11, 70, 'W0:1'}, {12, 70, 'E0:1'}, {11, 71, 'W0:1'}, {12, 71, 'E0:1'}, {11, 72, 'W0:1'}, {12, 72, 'E0:1'}},
+  -- The left corner of the room is as high as the rest of its rim
+  EM_UNDERWATER_SEAFLOOR_CAVERN = {{0, 7, '0'}, {1, 7, '0'}, {2, 7, '0'}, {0, 8, '0'}, {1, 8, '0'}, {2, 8, '0'}, {3, 8, '0'}},
   -- The south half of the bridge is as high as the north half
   EM_METEOR_FALLS_1F_1R = {{19, 19, '7'}, {20, 19, '7'}, {21, 19, '7'}},
   EM_JAGGED_PASS = {
@@ -915,6 +942,14 @@ function P.levels()
     if id:find('^EM_UNDERWATER_') then
       local w, tokens, level = map[1], {}, {}
       for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+      -- The floor of the rooms at the end of a dive is level, and so is the rim in front of it
+      local blocks = (H.raw()[id] or EMPTY).blocks or EMPTY
+      local room = false
+      for i = 1, #tokens do room = room or bit.band(blocks[i] or 0, 0x3FF) == 0x228 end
+      for i, token in ipairs(room and tokens or EMPTY) do
+        local mid = bit.band(blocks[i] or 0, 0x3FF)
+        if (mid == 0x228 or mid == 0x20B) and token:find(':', 1, true) then tokens[i] = '0' end
+      end
       for i, token in ipairs(tokens) do
         local side = tonumber(tokens[i - 1])
         if token:find(':', 1, true) and i % w > 1 and side and side == tonumber(tokens[i + 1]) and side == tonumber(tokens[i - w]) and side == tonumber(tokens[i + w] or side) then
@@ -1345,7 +1380,7 @@ function P.build(id, module, padX, padZ, folder)
     local ts = H.Tiles.get(part.pair)
     each(mesh, function(a, b, c, d)
       local mid, cu, cv = blockOf(ts, a, b, c)
-      local layer = mode
+      local layer, wet = mode, false
       a, b, c, d = raised(a, b, c, d)
       local ground = dry(part.pair, mid, a, b, c, d, mode == 'water')
       if ground then
@@ -1370,7 +1405,12 @@ function P.build(id, module, padX, padZ, folder)
       -- Among the Battle Frontier's trees the ground is grass, not the paving of its squares
       if mid == 0x05E and part.pair:find('battle_frontier', 1, true) then
         local on = cellAt(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))
-        if on and (TOPS[on.mid] or on.shape and on.shape.kind == 'tree') then
+        if on and (on.mid == 0x170 or on.mid >= 0x180 and on.mid <= 0x19A) and max(a[2], b[2], c[2], (d or c)[2]) < 1 then
+          -- Behind the Battle Factory it's the sea
+          if mode == 2 then return end
+          for _, q in ipairs({a, b, c, d}) do q[2] = .05 end
+          mid, wet = 0x170, true
+        elseif on and (TOPS[on.mid] or on.shape and on.shape.kind == 'tree') then
           if mode == 2 then return end
           mid, layer = 1, 0
         end
@@ -1411,7 +1451,7 @@ function P.build(id, module, padX, padZ, folder)
         if mode == 2 then return end
         mid, layer = 1, 0
       end
-      face(mode == 'water' and 2 or nil, a, b, c, d, {tile = {part.pair, mid, layer}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
+      face((mode == 'water' or wet) and 2 or nil, a, b, c, d, {tile = {part.pair, mid, layer}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows})
     end)
   end
   local function image(mesh, data, front)
