@@ -459,7 +459,7 @@ internal sealed class Poses
 
         // Upright pictures always face the camera, so their normal carries the ground's height instead
         void Corner(float px, float py, float s, float t) =>
-            _body.AddRange([px, py, z, s * Su, t * Sv, MathF.Max(0, support), 0, 1, kind, 1, 1, 1, -Su, Sv, y, gap * Sy]);
+            _body.AddRange([px, py, z, s * Su, t * Sv, _field.MirrorsAnywhere ? support : MathF.Max(0, support), 0, 1, kind, 1, 1, 1, -Su, Sv, y, gap * Sy]);
     }
 
     // Indoors a character's own outline lies on the floor behind it, over the edge of a ledge if there is one

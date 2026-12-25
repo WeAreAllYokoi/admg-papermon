@@ -26,11 +26,13 @@ internal sealed class FieldRenderer : IDisposable
     private Target? _crop, _cropDepth;
     private Screens? _screens;
     private readonly People _people;
+    private WeakReference? _mirrored;
+    private float _level, _strength = 1, _settled;
 
     public FieldRenderer(RD device, Func<string, string> source)
     {
         Gpu = new Gpu(device);
-        string light = Open(source("light.glsl"));
+        string light = Level(Open(source("light.glsl")));
         var scene = Make("light", light, true);
         (_scene, _cutout) = (new Pass(Gpu, scene), new Pass(Gpu, scene));
         _light = new Pass(Gpu, Make("sun", light, true, "SUN_PASS"));
@@ -69,6 +71,32 @@ internal sealed class FieldRenderer : IDisposable
             return light.Split(Front).Length == 3 && light.Split(Kept).Length == 2
                 ? light.Replace(Front, Beside, StringComparison.Ordinal).Replace(Kept, "k!=2. && " + Kept, StringComparison.Ordinal)
                 : throw new InvalidDataException("Papermon's light.glsl has changed: what it leaves out in front of the player isn't where it was.");
+        }
+
+        // Papermon's water mirrors as if it all lay at the ground's height. This mirrors at `mirrorLevel`, leaves out the scenery
+        // under that, and fades with the distance from it, as Papermon's own does above the ground. At 0 it's Papermon's own.
+        static string Level(string light)
+        {
+            (string Old, string New)[] changes =
+            [
+                ("extern vec4 modelPosition;", "extern vec4 modelPosition;\nextern float mirrorLevel;"),
+                ("extern Image reflections;", "extern Image reflections;\nextern float mirrorLevel;\nextern float mirrorStrength;"),
+                ("float mirrorOffset=livePose ? Surface.x : 0.;", "float mirrorOffset=livePose ? Surface.x+mirrorLevel : 2.*mirrorLevel;"),
+                ("(d.y*camera.y-eyeLevel*camera.x)", "(d.y*camera.y-(eyeLevel-mirrorLevel)*camera.x)"),
+                ("d.y*camera.x+eyeLevel*camera.y)", "d.y*camera.x+(eyeLevel-mirrorLevel)*camera.y)"),
+                ("(1.-smoothstep(.4,.9,p.y));", "mirrorStrength*(1.-smoothstep(.4,.9,mirrorLevel==0. ? p.y : abs(p.y-mirrorLevel)));"),
+                ("eye.y=-eye.y;", "eye.y=2.*mirrorLevel*camera.w-eye.y;"),
+                ("    if (k==26.) discard;\n", "    if (k==26. || mirrorLevel!=0. && k!=4. && worldPos.y<mirrorLevel-.02) discard;\n"),
+            ];
+            string text = light.Replace("\r\n", "\n", StringComparison.Ordinal);
+            foreach (var (old, now) in changes)
+            {
+                text = text.Split(old).Length == 2
+                    ? text.Replace(old, now, StringComparison.Ordinal)
+                    : throw new InvalidDataException($"Papermon's light.glsl has changed: `{old.Trim()}` isn't where it was.");
+            }
+
+            return text;
         }
 
         // The player shows whole in that circle. Under a bridge both are fainter, as Papermon has it, or the player would seem to be on top.
@@ -286,13 +314,55 @@ internal sealed class FieldRenderer : IDisposable
             return null;
         }
 
+        Settle(map, view);
         view.Project(_mirror, on.Reflected, view.Camera.Scale * on.Reflected.Height / on.Height);
+        _mirror.Set("mirrorLevel", _level);
         _mirror.Begin(on.Reflected, on.ReflectedDepth, new Color(0, 0, 0, 0));
         Scenery(_mirror, map, 15);
         _people.DrawMirrored(_mirror, new Ink(Blend.Replace, DepthUse.Write));
 
         _mirror.End();
         return on.Reflected;
+    }
+
+    // One height mirrors at a time, that of the water nearest the player. When that changes on a map, the reflections fade out and in again
+    private void Settle(FieldMap map, SceneView view)
+    {
+        const float Rate = 5, Nearer = .75f;
+        float passed = Math.Clamp(view.Moment - _settled, 0, .1f);
+        bool isNew = !ReferenceEquals(_mirrored?.Target, map);
+        _settled = view.Moment;
+        float nearest = float.MaxValue, same = float.MaxValue, level = 0;
+        foreach (var (x, z, y) in map.Waters)
+        {
+            float away = MathF.Sqrt((x - view.Focus.X) * (x - view.Focus.X) + (z - view.Focus.Z) * (z - view.Focus.Z));
+            if (away < nearest)
+            {
+                (nearest, level) = (away, y);
+            }
+
+            if (MathF.Abs(y - _level) < .3f)
+            {
+                same = MathF.Min(same, away);
+            }
+        }
+
+        if (isNew)
+        {
+            (_mirrored, _level, _strength) = (new WeakReference(map), level, 1);
+        }
+        else if (MathF.Abs(level - _level) >= .3f && nearest + Nearer < same)
+        {
+            _strength -= passed * Rate;
+            if (_strength <= 0)
+            {
+                (_level, _strength) = (level, 0);
+            }
+        }
+        else
+        {
+            _strength = MathF.Min(1, _strength + passed * Rate);
+        }
     }
 
     private void Light(Pass pass, FieldMap map, SceneView view, FieldFrame frame, Target? reflected)
@@ -309,6 +379,8 @@ internal sealed class FieldRenderer : IDisposable
         pass.Set("indoors", meta.Outdoor ? 0 : 1);
         pass.Set("cave", meta.Cave ? 1 : 0);
         pass.Set("reflections", reflected ?? map.Contact);
+        pass.Set("mirrorLevel", _level);
+        pass.Set("mirrorStrength", _strength);
         pass.Set("shoreline", map.Shore ?? map.Contact);
         pass.Set("displayLight", 0, 0, 0, 0);
         pass.Set("trayLight", 0, 0, 0, 0);
