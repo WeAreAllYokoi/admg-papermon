@@ -204,6 +204,33 @@ local function voxels(folder)
     text, b = text:gsub('local u,t=%(uv%[1%]%[1%]%+uv%[2%]%[1%]%)%*%.5,uv%[1%]%[2%]%+%(uv%[3%]%[2%]%-uv%[1%]%[2%]%)%*%.8\n', '\n')
     text, c = text:gsub('swatch%(c%.ts,u,t%)%)\n  end\n end end', 'foot)\n  end\n end end')
     assert(a == 1 and b == 1 and c == 1, "the voxel mod has changed: the labs' walls")
+    -- The Safari Zone's long house has a wing on the next map, which its model leaves out: a roof five blocks wide that runs south to the
+    -- map's edge. Here the wing is plain ground, and `hoenn` builds it below.
+    text = swap(text, ' local bldModels=BuildingModels.prepare(cells,def,regions)', [[
+ do
+  local function at(x,y)local c=cells[x..':'..y];return c and (c.pair or c.ts and c.ts.pair)=='general__lilycove' and c.mid end
+  local function row(x,y)return at(x,y)==0x330 and at(x+1,y)==0x331 and at(x+2,y)==0x331 and at(x+3,y)==0x331 and at(x+4,y)==0x332 end
+  local found={}
+  for _,c in pairs(cells)do
+   local x,y=c.cx,c.cy
+   if row(x,y) and not row(x,y-1) and at(x-1,y-1)==0x339 and at(x+4,y-1)==0x332 then
+    local last=y
+    while row(x,last+1)do last=last+1 end
+    local west=x-1
+    while at(west-1,y-2)==0x331 do west=west-1 end
+    if at(west-1,y-2)==0x330 then found[#found+1]={west=west-1,x=x,first=y,last=last} end
+   end
+  end
+  table.sort(found,function(a,b)return a.x<b.x or a.x==b.x and a.first<b.first end)
+  for _,w in ipairs(found)do
+   for y=w.first-3,w.last do for x=y<w.first+2 and w.x-1 or w.x,w.x+4 do
+    local c=cells[x..':'..y]
+    if c then c.mid=0x001;c.shape={kind='flat',reviewedSurface=true,groundMid=0x001} end
+   end end
+  end
+  cache.wings=found
+ end
+ local bldModels=BuildingModels.prepare(cells,def,regions)]])
     -- A tree beside a slope, a ledge or another map stands no higher than its own ground
     text, a = text:gsub('else a%.canopyBottom=near%[a%] or low end', 'else a.canopyBottom=math.min(near[a] or low or 0,a.base or 0) end')
     assert(a == 1, 'the voxel mod has changed: the ground under trees')
@@ -2329,11 +2356,40 @@ function P.build(id, module, padX, padZ, folder)
     end
     return lx, hx, ly, hy, lz, hz
   end
-  local function piece(mid, a, b, c, d)
+  local function piece(mid, a, b, c, d, kind)
     local ts = H.Tiles.get(l.pair)
     local cu, cv = mid % ts.cols, floor(mid / ts.cols)
     for _, q in ipairs({a, b, c, d}) do q[4], q[5], q[6] = (cu + q[4] / 16) / ts.cols, (cv + q[5] / 16) / ts.rows, P.ROUND end
-    face(0, a, b, c, d, {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows, set = true})
+    face(kind or 0, a, b, c, d, {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows, set = true})
+  end
+  -- The wing of the Safari Zone's long house, as high as the house, with walls down its sides and across its end. The house's own roof is
+  -- plain in its model, and gets the game's picture too.
+  for _, w in ipairs(cache.wings or EMPTY) do
+    local top = ground(w.x * 16 + 40, w.last * 16 + 8) * 16 + 48
+    -- Three blocks, one on the other. The lowest leaves out the dark line at its right where the wall goes on. A house's own kind of face
+    -- is what lights its windows at night.
+    local function wall(mids, a, b)
+      for n, mid in ipairs(mids) do
+        local high, low, v = top - n * 16 + 16, top - n * 16, mid == 0x343 and not mids.last and 13 or 16
+        piece(mid, {a[1], high, a[2], 0, 0}, {b[1], high, b[2], v, 0}, {b[1], low, b[2], v, 16}, {a[1], low, a[2], 0, 16}, 10)
+      end
+    end
+    for z = max(z0, w.first - 1), min(z1, w.last) do for x = max(x0, w.west), min(x1, w.x + 4) do
+      local L, R, N, S = x * 16, x * 16 + 16, z * 16, z * 16 + 16
+      local house, y = z < w.first + 2, top + (x < w.x - 1 and .2 or 0)
+      if x >= w.x or house then
+        local edge = x == w.x + 4 and 1 or x == (house and w.west or w.x) and -1 or 0
+        local mid = (z == w.first - 1 and 0x329 or 0x331) + edge
+        piece(mid, {L, y, N, 0, 0}, {R, y, N, 16, 0}, {R, y, S, 16, 16}, {L, y, S, 0, 16})
+      end
+      if x == w.x + 4 then wall({0x339, 0x337 - z % 2, 0x343}, {R, S}, {R, N}) end
+      if x == w.x and not house then wall({0x339, 0x336 + z % 2, 0x343}, {L, N}, {L, S}) end
+      if x == w.x - 1 and z == w.first + 1 then wall({0x339, 0x337, 0x31C}, {L, S}, {R, S}) end
+      if x >= w.x and z == w.last then
+        local n = x - w.x + 1
+        wall({({0x338, 0x339, 0x339, 0x339, 0x33A})[n], ({0x333, 0x337, 0x334, 0x336, 0x335})[n], n == 1 and 0x342 or 0x343, last = n == 5}, {L, S}, {R, S})
+      end
+    end end
   end
   -- The voxel mod takes a wall behind a wall for one of four blocks, and squeezes both pictures into it. It also lays the front wall's
   -- doorway and the posts beside the stairs flat on the floor: the whole front wall stands here, all but the stairs.
