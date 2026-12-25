@@ -189,6 +189,10 @@ local function voxels(folder)
   end
   -- What's changed in the text of its files as they're loaded
   local EXPOSE = {
+  -- The railing beside the white house at the top of Sootopolis: rock with a railing on it like the others, no house
+  ['lib/Gen3Parapet.lua'] = function(text)
+    return swap(text, ' -- the gate frame round the cave door', ' [0x255]={posts={{1,7,2,16,1,7}}},[0x25F]={posts={{1,7,0,16,1,7}}},[0x25C]={bars={{0,7}},posts={{1,7,0,2,1,7}},capR=true},\n -- the gate frame round the cave door')
+  end,
   ['lib/Gen3Scene.lua'] = function(text)
     -- The labs' walls wear one of FireRed's blocks there. Emerald's have their own, some with notes pinned up.
     local a, b, c
@@ -341,11 +345,21 @@ local function voxels(folder)
     ['lib/Gen3Outdoor.lua'] = function(t) return swap(t, 'M.HEDGE_JOIN=6', 'M.HEDGE_JOIN=0') end,
     -- Blocks of Magma Hideout's ground and cliffs with a glint on them are no rocks
     ['data/gen3_emerald_auto.lua'] = function(t)
+      local from = t:find("['sootopolis']={", 1, true)
+      local head, town = t:sub(1, from - 1), t:sub(from)
+      for _, mid in ipairs({'0x255,', '0x25F,'}) do town = swap(town, mid, '') end
+      t = head .. swap(town, 'rock={', 'rock={0x255,0x25F,')
       return swap(swap(swap(t, '0x319,0x323,0x32D,0x34D,', '0x319,'), '0x30D,0x312,0x313,0x318', '0x30D,0x318'),
         '0x31A,0x31B,0x31C,0x31E,0x32A', '0x31A,0x31B,0x31C,0x31E,0x323,0x32D,0x34D,0x32A')
     end,
-    -- The Battle Factory's picture has the sea at its cut-off corners, and so had its model. They get the colour of the rest of the roof.
+    -- The ridge of Mossdeep's red houses repeated the top row of their picture, with bits of the sea in it. The roof's stripes go on over it.
+    ['lib/BuildingRoof.lua'] = function(t)
+      return swap(t, 'local py=math.max(0,math.min(p.rows-1,p.rows-1-(h-p.wall)-math.floor(math.min(-z-1,z-back))))',
+        'local up=p.rows-1-(h-p.wall)-math.floor(math.min(-z-1,z-back))\n  local py=math.min(p.rows-1,m.tiles[2][3]==0x295 and math.max(1,math.abs(up)) or math.max(0,up))')
+    end,
+    -- These buildings' pictures have the sea at their cut-off corners, and so had their models. They get the colour beside it.
     ['data/buildings/x_frontier_factory.lua'] = function(t) return repaint(t, {72, 87}, 96, 3) end,
+    ['data/buildings/b145_battlefrontier_scottshouse.lua'] = function(t) return repaint(t, {0, 7}, 8, 2) end,
     ['data/gen3_pixel_furniture_b.lua'] = function(t)
       t = t:gsub('{3,14,20,0,true,8,nil,"ball"', '{3,15,20,0,true,8,nil,"ball"'):gsub('{82,93,20,0,true,8,nil,"ball"', '{81,93,20,0,true,8,nil,"ball"')
       local n
