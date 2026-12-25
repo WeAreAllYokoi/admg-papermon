@@ -118,6 +118,10 @@ local function SEAFLOOR(mid)
 end
 -- The sides of a rock in the sea, which it takes for flat ground where two rocks meet
 local COAST = {[0x17A] = true, [0x17B] = true, [0x17C] = true, [0x182] = true, [0x184] = true}
+-- The game's own mark for a puddle
+local PUDDLE = 0x16
+-- The sea, and the sea under a bridge, by the game's own marks
+local SEA = {[0x15] = true, [0x70] = true}
 -- The blocks with a rock in the water
 local WET = {[0x150] = true, [0x151] = true, [0x158] = true, [0x159] = true, [0x15A] = true, [0x15B] = true, [0x164] = true, [0x165] = true, [0x16C] = true, [0x16D] = true}
 -- The round bush, whose crown is a ball
@@ -359,6 +363,7 @@ local function voxels(folder)
     end,
     -- These buildings' pictures have the sea at their cut-off corners, and so had their models. They get the colour beside it.
     ['data/buildings/x_frontier_factory.lua'] = function(t) return repaint(t, {72, 87}, 96, 3) end,
+    ['data/buildings/b118_route110_trickhouseentrance.lua'] = function(t) return repaint(t, {0, 7}, 17, 1) end,
     ['data/buildings/b145_battlefrontier_scottshouse.lua'] = function(t) return repaint(t, {0, 7}, 8, 2) end,
     ['data/gen3_pixel_furniture_b.lua'] = function(t)
       t = t:gsub('{3,14,20,0,true,8,nil,"ball"', '{3,15,20,0,true,8,nil,"ball"'):gsub('{82,93,20,0,true,8,nil,"ball"', '{81,93,20,0,true,8,nil,"ball"')
@@ -1153,11 +1158,13 @@ function P.build(id, module, padX, padZ, folder)
       local coll = c.collision
       if coll == nil then coll = 1 end
       local kind = c.shape and c.shape.kind
+      -- A puddle ripples and reflects like any water, though one walks through it
+      local wet = (kind == 'water' or outdoor and c.behavior == PUDDLE) and not sunken
       local solid = not OPEN[coll]
       g.sources[c.pair] = H.Tiles.get(c.pair)
       g.cells[g.key(x, z)] = {mid = c.mid, pair = c.pair, void = not inside and not outdoor, coll = solid and 7 or 0, beh = c.behavior or 0, elev = 0,
-        kind = kind, base = (c.base or 0) / 16, water = kind == 'water' and not sunken, plate = 0}
-      if kind == 'water' and not sunken then
+        kind = kind, base = (c.base or 0) / 16, water = wet, plate = 0}
+      if wet then
         local w = g.water
         if not w then w = {x = x, z = z, X = x, Z = z} g.water = w end
         w.x, w.z, w.X, w.Z = min(w.x, x), min(w.z, z), max(w.X, x), max(w.Z, z)
@@ -1289,6 +1296,23 @@ function P.build(id, module, padX, padZ, folder)
     end
     return liquids[at]
   end
+  -- Whether a block's picture shows the sea, in the open or in a shadow. The game's own mark for it isn't enough: edges of the Cycling Road
+  -- have it over a lawn as well.
+  local seas = {}
+  local function shows(pair, mid)
+    local at, ts = pair .. mid, H.Tiles.get(pair)
+    if seas[at] == nil then
+      local colours, count = {}, 0
+      for _, sea in ipairs({0x170, 0x171}) do
+        local t = Art.tile(ts, sea)
+        for n = 0, t and 255 or -1 do colours[Art.pixel(ts, t, n % 16, floor(n / 16))] = true end
+      end
+      local t = Art.tile(ts, mid)
+      for n = 0, t and 255 or -1 do if colours[Art.pixel(ts, t, n % 16, floor(n / 16))] then count = count + 1 end end
+      seas[at] = count >= 32
+    end
+    return seas[at]
+  end
   -- The voxel mod draws a rock in the water, and the water round it, at the sea's height, also where the water beside it is higher up
   local function raised(a, b, c, d)
     local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
@@ -1411,20 +1435,30 @@ function P.build(id, module, padX, padZ, folder)
           for _, q in ipairs({a, b, c, d}) do q[2] = 0 end
         end
       end
+      if outdoor and mode ~= 2 and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
+        local on = cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))
+        wet = on and on.behavior == PUDDLE and on.mid == mid
+      end
       -- The sea floor's level blocks look as in the game. The voxel mod gives a ledge's thin lip a ridge's dark picture
       if sunken and mode == 0 and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
         local on = cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))
         if on and on.pair == part.pair and on.shape and on.shape.kind == 'caveWall' and not (on.prop or on.object or on.objectTop) then mid = on.mid end
       end
-      -- Among the Battle Frontier's trees the ground is grass, not the paving of its squares
-      if mid == 0x05E and part.pair:find('battle_frontier', 1, true) then
-        local on = cellAt(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))
-        if on and (on.mid == 0x170 or on.mid >= 0x180 and on.mid <= 0x19A) and max(a[2], b[2], c[2], (d or c)[2]) < 1 then
-          -- Behind the Battle Factory it's the sea
+      -- Ground that a building by the sea brings along, behind it or beside it, is the sea
+      if outdoor and (mid == 0x001 or mid == 0x05E) and max(abs(a[2]), abs(b[2]), abs(c[2]), abs((d or c)[2])) < 1 then
+        local x, z = floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48)
+        local on, south = cellAt(x, z), cellAt(x, z + 1)
+        -- A block with nothing but the road's side on it goes by the one south of it
+        if on and SEA[on.behavior or 0] and (shows(on.pair, on.mid) or south and SEA[south.behavior or 0] and shows(south.pair, south.mid)) then
           if mode == 2 then return end
           for _, q in ipairs({a, b, c, d}) do q[2] = .05 end
           mid, wet = 0x170, true
-        elseif on and (TOPS[on.mid] or on.shape and on.shape.kind == 'tree') then
+        end
+      end
+      -- Among the Battle Frontier's trees the ground is grass, not the paving of its squares
+      if mid == 0x05E and part.pair:find('battle_frontier', 1, true) then
+        local on = cellAt(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))
+        if on and (TOPS[on.mid] or on.shape and on.shape.kind == 'tree') then
           if mode == 2 then return end
           mid, layer = 1, 0
         end
