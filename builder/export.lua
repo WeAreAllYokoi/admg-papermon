@@ -228,6 +228,8 @@ local function export(out, id, module, view, version)
   list[#list + 1] = {'DOOR', pack('float', g.doors or doors)}
   list[#list + 1] = {'LEDG', pack('float', ledges)}
   list[#list + 1] = {'PROP', pack('float', props)}
+  -- The ground under bridges that one can walk or surf below: a cell and how high it is
+  list[#list + 1] = {'UNDR', pack('float', g.unders or {})}
   if g.anchors then
     meta.anchors = {}
     for k, a in pairs(g.anchors) do if type(a) == 'table' and type(a[1]) == 'table' and a[4] then meta.anchors[k] = {a[1], a[2], a[3], a[4]} end end

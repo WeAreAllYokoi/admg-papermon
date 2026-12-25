@@ -97,6 +97,12 @@ local ROCKS = {[0x15E] = {0x15E, 0x15F, 0x17A, 0x17C}, [0x348] = {0x348, 0x349, 
   [0x33B] = {0x33B, 0x33D, 0x17D, 0x17E}}
 -- Lava's blocks
 local LAVA = {[0x2BD] = true, [0x332] = true, [0x333] = true, [0x334] = true}
+-- The blocks with the Cycling Road's edge or its shadow that one can walk or surf on. The voxel mod counts them as the road, `ROAD_HIGH`
+-- blocks up, and draws them on the ground.
+local ROADSIDE, ROAD_HIGH = {}, 3
+for _, mid in ipairs({0x2EF, 0x2F8, 0x2FC, 0x306, 0x307, 0x309, 0x30A, 0x32C, 0x32D, 0x334, 0x336, 0x337, 0x35D, 0x35E, 0x35F, 0x36E, 0x3AA, 0x3AB}) do
+  ROADSIDE[mid] = true
+end
 -- The blocks with the railings of the Cycling Road's stairs, and the grass under them
 local STAIR_SIDES = {[0x33C] = 0x001, [0x33F] = 0x001, [0x364] = 0x001, [0x369] = 0x001, [0x36A] = 0x001, [0x37B] = 0x001}
 -- What the ground is made of
@@ -652,7 +658,7 @@ local function voxels(folder)
     -- Lilycove Museum's partitions, whose tops are painted over the wall and the floor behind them: what they hide goes there, and `P.build`
     -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
     local hidden = {}
-    m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets, m.vines = {}, {}, {}, {}, {}, {}, {}
+    m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets, m.vines, m.bridges, m.subs = {}, {}, {}, {}, {}, {}, {}, {}, {}
     for i = 1, w * raw.height do
       local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
       if raw.pair == 'general__lavaridge' and mid == 0x2D8 then m.pines[#m.pines + 1] = {x, y} end
@@ -663,6 +669,12 @@ local function voxels(folder)
         -- The block with the top of the mouth stays: the arch in the cliff below is made from it
         for j = 0, 1 do for a = 0, 2 do if j == 0 or a ~= 1 or not open then hidden[(y + j) * w + x + a] = 0x271 end end end
       end
+      if Made.isSub(raw.pair, mid) then
+        m.subs[#m.subs + 1] = {x = x, z = y}
+        for j = 0, 2 do for a = 0, 3 do hidden[(y + j) * w + x + a] = Made.SUB_FLOOR end end
+      end
+      -- The game's level 15: whoever comes keeps the level they had, on the bridge or below it
+      if bit.rshift(blocks[i], 12) == 15 then m.bridges[#m.bridges + 1] = {x, y} end
       if SECRET[mid] and raw.pair:sub(1, 9) == 'general__' then m.secrets[#m.secrets + 1] = {x, y} end
       if Made.isVine(raw.pair, mid) then m.vines[#m.vines + 1] = {x = x, z = y, pair = raw.pair, mid = mid} end
       local under = Made.gymSign(raw.pair, mid, bit.band(blocks[i + w] or 0, 0x3FF))
@@ -1097,13 +1109,17 @@ function P.build(id, module, padX, padZ, folder)
     end end
     if l.pair == 'building__mauville_gym' then coils = Made.planCoils(cells, l.pair, slot, H.Tiles.get(l.pair), Art, list) else boxes = Made.planBoxes(cells, l.pair, slot) end
   end
-  local stones, loose, stood, mounds, signs, secrets, vines = {}, {}, {}, {}, {}, {}, {}
+  local stones, loose, stood, mounds, signs, secrets, vines, subs = {}, {}, {}, {}, {}, {}, {}, {}
   for name, at in pairs(outdoor and placed or EMPTY) do
     for _, s in ipairs(voxel.mapOf(name).stones) do
       local x, z = s.x + at.x, s.z + at.y
       if x >= x0 and x <= x1 and z >= z0 and z < z1 then stones[#stones + 1], stood[key(x, z)] = {x = x, z = z, pair = s.pair, mid = s.mid}, true end
     end
     for _, s in ipairs(voxel.mapOf(name).secrets) do secrets[key(s[1] + at.x, s[2] + at.y)] = true end
+    for _, s in ipairs(voxel.mapOf(name).subs) do
+      local x, z = s.x + at.x, s.z + at.y
+      if x >= x0 and x <= x1 and z >= z0 and z < z1 then subs[#subs + 1] = {x = x, z = z} end
+    end
     for _, s in ipairs(voxel.mapOf(name).vines) do
       local x, z = s.x + at.x, s.z + at.y
       if x >= x0 and x <= x1 and z >= z0 and z < z1 then vines[#vines + 1] = {x = x, z = z, pair = s.pair, mid = s.mid} end
@@ -1123,6 +1139,7 @@ function P.build(id, module, padX, padZ, folder)
   mounds = Made.planMounds(Art, ground, mounds, H.Tiles.get, list)
   signs = Made.planSigns(Art, ground, signs, H.Tiles.get, list)
   vines = Made.planVines(Art, ground, vines, H.Tiles.get, list)
+  subs = Made.planSub(Art, ground, subs, H.Tiles.get, list)
   -- The stairs down from the Cycling Road, which the voxel mod makes of one slab a block
   local flights, flown = Made.planFlights(cellAt, ground, slot, x0, x1, z0, z1)
   local banked = {}
@@ -1133,7 +1150,38 @@ function P.build(id, module, padX, padZ, folder)
     -- On a stone, whoever is there stands on its top
     if stood[key(floor(x + .5), floor(z + .5))] then return (bank and bank.y or ground(x * 16 + 8, z * 16 + 12)) + Made.STONE_HIGH end
     if bank then return bank.y end
-    return ground(x * 16 + 8, z * 16 + 12) - (c and c.beh == 0x28 and .665 or 0)
+    local at, here = ground(x * 16 + 8, z * 16 + 12), cellAt(floor(x + .5), floor(z + .5))
+    if here and here.pair == 'general__mauville' and ROADSIDE[here.mid] and at > ROAD_HIGH - .1 then return at - ROAD_HIGH end
+    return at - (c and c.beh == 0x28 and .665 or 0)
+  end
+  -- Under a bridge is the ground beside it along the way below, as far as it's found within eight cells and
+  -- before rock that's higher than the bridge
+  local spans = {}
+  for name, at in pairs(placed) do
+    for _, b in ipairs(voxel.mapOf(name).bridges) do
+      local x, z = b[1] + at.x, b[2] + at.y
+      if x >= x0 and x <= x1 and z >= z0 and z <= z1 then spans[#spans + 1] = {x, z} end
+    end
+  end
+  table.sort(spans, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[1] < b[1] end)
+  g.unders = {}
+  for _, s in ipairs(spans) do
+    local deck, low, level = g:surface(s[1], s[2]), nil, nil
+    for _, way in ipairs({{0, 1}, {1, 0}}) do
+      local ends = {}
+      for side = -1, 1, 2 do
+        for n = 1, 8 do
+          local y = g:surface(s[1] + way[1] * n * side, s[2] + way[2] * n * side)
+          if y < deck - .5 then
+            ends[#ends + 1], low = y, min(low or y, y)
+            break
+          elseif y > deck + .4 then break end
+        end
+      end
+      if not level and ends[2] and abs(ends[1] - ends[2]) < .1 then level = ends[1] end
+    end
+    low = level or low
+    if low then for _, v in ipairs({s[1], s[2], low}) do g.unders[#g.unders + 1] = v end end
   end
   -- On raised ground the camera rises with the player, as on Papermon's own climbs
   for z = 0, l.height - 1 do for x = 0, l.width - 1 do
@@ -2577,6 +2625,7 @@ function P.build(id, module, padX, padZ, folder)
   Made.makeMounds(g, m, mounds)
   Made.makeSigns(g, m, signs)
   Made.makeVines(m, vines)
+  Made.makeSubs(g, m, subs)
   Made.makeFlights(m, flights)
   if boxes then Made.makeBoxes(g, m, boxes) end
   if coils then Made.makeCoils(g, m, coils, Art) end

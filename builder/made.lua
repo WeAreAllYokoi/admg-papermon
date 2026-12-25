@@ -2,8 +2,8 @@
 
 -- Things in Hoenn that get a shape of their own: Papermon's low grassy banks for the ledges, the six-sided boxes of
 -- Trainer Hill's mazes, the coils of Mauville's gym, the stones for hopping on a bike, the rock over Jagged Pass's cave,
--- the signs beside the gyms, the vines on a tree with a secret base in it, the Cycling Road's stairs and the sides of the
--- ground. Each but the last has a `plan`, which asks for the pictures it needs, and a `make`, once the sheet is laid out.
+-- the signs beside the gyms, the vines on a tree with a secret base in it, the submarine in the Seafloor Cavern, the
+-- Cycling Road's stairs and the sides of the ground. Each but the last has a `plan`, which asks for the pictures it needs, and a `make`, once the sheet is laid out.
 local abs, floor, min, max, sqrt, pi = math.abs, math.floor, math.min, math.max, math.sqrt, math.pi
 local M = {}
 
@@ -688,6 +688,119 @@ function M.makeVines(m, vines)
     local high, low, front, back = s.y + 1.6, s.y + .42, s.z + 1.74, s.z + 1.64
     sheet(m, {{s.x, high, back, u, v}, {s.x + 1, high, back, u + 1, v}, {s.x + 1, low, front, u + 1, v + 1}, {s.x, low, front, u, v + 1}}, {0, .2, 1}, 0,
       {u, v, u + 1, v + 1})
+  end
+end
+
+-- The submarine in the Seafloor Cavern ------------------------------------------------------------------------------------------------
+
+-- Its picture is on two rows of four blocks. The row below them has its shadow painted on, and here it casts one itself.
+local SUB = {pair = 'general__underwater', {0x2E4, 0x2E5, 0x2E6, 0x2E7}, {0x2E0, 0x2E1, 0x2E2, 0x2E3}, floor = 0x228}
+-- How far its middle is from its front in pixels, and how high its keel is over the floor
+local BEAM, KEEL = 9, .5
+
+-- Whether a block is the first of its picture
+function M.isSub(pair, mid) return pair == SUB.pair and mid == SUB[1][1] end
+
+-- What's under it, on three rows of blocks
+M.SUB_FLOOR = SUB.floor
+
+function M.planSub(Art, height, list, tiles, pictures)
+  for _, s in ipairs(list) do
+    local ts, ink = tiles(SUB.pair), {}
+    for j, row in ipairs(SUB) do for i, mid in ipairs(row) do
+      local t = Art.tile(ts, mid)
+      for y = 0, 15 do for x = 0, 15 do ink[((j - 1) * 16 + y) * 64 + (i - 1) * 16 + x] = Art.pixel(ts, t, x, y) end end
+    end end
+    -- The water round it has the colours of the floor's block and of the cliff behind. What they reach from the edges isn't the
+    -- submarine, and of the rest only the largest piece is.
+    local around = {}
+    for _, mid in ipairs({SUB.floor, 0x21E, 0x21C, 0x21A}) do
+      local t = Art.tile(ts, mid)
+      for y = 0, 15 do for x = 0, 15 do around[Art.pixel(ts, t, x, y)] = true end end
+    end
+    local seen = {}
+    local function fill(from, inside)
+      local stack, found = {from}, {}
+      seen[from] = true
+      while #stack > 0 do
+        local at = table.remove(stack)
+        found[#found + 1] = at
+        local x, y = at % 64, floor(at / 64)
+        for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+          local u, v = x + d[1], y + d[2]
+          local to = v * 64 + u
+          if u >= 0 and u < 64 and v >= 0 and v < 32 and not seen[to] and inside(to) then
+            seen[to] = true
+            stack[#stack + 1] = to
+          end
+        end
+      end
+      return found
+    end
+    local function water(at) return around[ink[at]] end
+    for at = 0, 64 * 32 - 1 do
+      local x, y = at % 64, floor(at / 64)
+      if (x == 0 or x == 63 or y == 0 or y == 31) and not seen[at] and water(at) then fill(at, water) end
+    end
+    local hull = {}
+    for at = 0, 64 * 32 - 1 do
+      if not seen[at] then
+        local piece = fill(at, function() return true end)
+        if #piece > #hull then hull = piece end
+      end
+    end
+    local data = love.image.newImageData(64, 32)
+    s.solid = {}
+    for _, at in ipairs(hull) do
+      local c = ink[at]
+      s.solid[at] = true
+      data:setPixel(at % 64, floor(at / 64), floor(c / 65536) % 256 / 255, floor(c / 256) % 256 / 255, c % 256 / 255, 1)
+    end
+    s.picture, s.y = {data = data, w = 64, h = 32}, height(s.x * 16 + 32, s.z * 16 + 24)
+    pictures[#pictures + 1] = s.picture
+  end
+  return list
+end
+
+function M.makeSubs(g, m, subs)
+  for _, s in ipairs(subs) do
+    -- The further a pixel is from the picture's edge, the thicker it is there: the hull is round and the fins are thin
+    local thick = {}
+    for at in pairs(s.solid) do
+      local x, y, far = at % 64, floor(at / 64), BEAM
+      for v = max(-1, y - BEAM), min(32, y + BEAM) do for u = max(-1, x - BEAM), min(64, x + BEAM) do
+        if u < 0 or u > 63 or v < 0 or v > 31 or not s.solid[v * 64 + u] then far = min(far, sqrt((u - x) ^ 2 + (v - y) ^ 2)) end
+      end end
+      thick[at] = max(1, floor(sqrt(far * (2 * BEAM - far)) + .5))
+    end
+    local function deep(x, y) return x >= 0 and x < 64 and y >= 0 and thick[y * 64 + x] or 0 end
+    local u, v, middle = s.picture.x / 16, s.picture.y / 16, s.z + 1.45
+    for y = 0, 31 do for x = 0, 63 do
+      local d = deep(x, y)
+      if d > 0 then
+        local a, b = u + (x + .5) / 16, v + (y + .5) / 16
+        local box = {u + x / 16, v + y / 16, u + (x + 1) / 16, v + (y + 1) / 16}
+        local x1, x2, y1, y2 = s.x + x / 16, s.x + (x + 1) / 16, s.y + KEEL + (32 - y) / 16, s.y + KEEL + (31 - y) / 16
+        local function quad(way, ...)
+          local corners = {}
+          for n, p in ipairs({...}) do corners[n] = {p[1], p[2], p[3], a, b} end
+          sheet(m, corners, way, 0, box)
+        end
+        for side = -1, 1, 2 do
+          local z = middle + side * d / 16
+          quad({0, 0, side}, {x1, y1, z}, {x2, y1, z}, {x2, y2, z}, {x1, y2, z})
+          -- Its edges, where the pixel beside it is less deep
+          for _, n in ipairs({{-1, 0, x1, x1}, {1, 0, x2, x2}, {0, -1, y1}, {0, 1, y2}}) do
+            local e = deep(x + n[1], y + n[2])
+            if e < d then
+              local near = middle + side * e / 16
+              if n[2] == 0 then quad({n[1], 0, 0}, {n[3], y1, near}, {n[3], y1, z}, {n[3], y2, z}, {n[3], y2, near})
+              else quad({0, -n[2], 0}, {x1, n[3], near}, {x2, n[3], near}, {x2, n[3], z}, {x1, n[3], z}) end
+            end
+          end
+        end
+      end
+    end end
   end
 end
 

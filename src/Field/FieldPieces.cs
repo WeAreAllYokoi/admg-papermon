@@ -78,7 +78,7 @@ internal static class FieldPieces
     }
 
     private static readonly (string, float)[] Stamped = [("CONT", 12), ("RAIS", 12), ("GLOW", 6)];
-    private static readonly (string, int)[] ByCell = [("HIGH", 34), ("PROP", 4), ("DOOR", 4)];
+    private static readonly (string, int)[] ByCell = [("HIGH", 34), ("PROP", 4), ("DOOR", 4), ("UNDR", 3)];
 
     /// <summary>The map with pieces in place of its own cells: their shapes, pictures, heights, doors and shade.</summary>
     public static Field Join(BlockFile map, IReadOnlyList<PlacedPiece> pieces, bool closed = false)

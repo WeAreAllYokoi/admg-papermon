@@ -12,7 +12,15 @@ internal sealed class FieldRenderer : IDisposable
     private const RD.DataFormat Rgba = Screens.Rgba;
     private const int SunSize = 768, MaskSize = 256;
     private static readonly Color Dark = new(.047f, .06f, .098f);
-    private readonly Pass _scene, _cutout, _light, _mirror, _coverage, _air, _lens, _mosaic;
+
+    // Full alpha where the scene has nothing at all
+    private const string Outside = """
+        extern highp Image geometry;
+        vec4 effect(vec4 tint, Image picture, vec2 uv, vec2 screen) {
+            return vec4(0.,0.,0.,step(.99999,Texel(geometry,uv).r));
+        }
+        """;
+    private readonly Pass _scene, _cutout, _light, _mirror, _coverage, _air, _lens, _mosaic, _outside;
     private readonly Pass[] _blur;
     private readonly Target _sun, _sunDepth, _contact, _scratch, _soft;
     private Target? _crop, _cropDepth;
@@ -22,15 +30,16 @@ internal sealed class FieldRenderer : IDisposable
     public FieldRenderer(RD device, Func<string, string> source)
     {
         Gpu = new Gpu(device);
-        string light = source("light.glsl");
+        string light = Open(source("light.glsl"));
         var scene = Make("light", light, true);
         (_scene, _cutout) = (new Pass(Gpu, scene), new Pass(Gpu, scene));
         _light = new Pass(Gpu, Make("sun", light, true, "SUN_PASS"));
         _mirror = new Pass(Gpu, Make("mirror", light, true, "MIRROR_PASS"));
         _coverage = new Pass(Gpu, Make("coverage", source("coverage.glsl"), false));
         _air = new Pass(Gpu, Make("air", source("air.glsl"), false));
-        _lens = new Pass(Gpu, Make("lens", Movable(source("lens.glsl")), false, "RESOLVE_EDGES"));
+        _lens = new Pass(Gpu, Make("lens", Clear(Movable(source("lens.glsl"))), false, "RESOLVE_EDGES"));
         _mosaic = new Pass(Gpu, Make("mosaic", source("mosaic.glsl"), false));
+        _outside = new Pass(Gpu, Make("outside", Outside, false));
         var blur = Make("blur", source("blur.glsl"), false);
         _blur = [.. Enumerable.Range(0, 6).Select(_ => new Pass(Gpu, blur))];
         _sun = Gpu.Picture(SunSize, SunSize, RD.DataFormat.R16Sfloat);
@@ -48,6 +57,36 @@ internal sealed class FieldRenderer : IDisposable
                 ? lens.Replace(Radius, Radius + "\nextern vec2 flashCentre;", StringComparison.Ordinal)
                     .Replace(Range, "length((uv-flashCentre)*gameSize)", StringComparison.Ordinal)
                 : throw new InvalidDataException("Papermon's lens.glsl has changed: the circle of light isn't where it was.");
+        }
+
+        // Papermon opens a soft circle round a player whom something hides, and shows the ground there. What's in front of the player is left
+        // out of it, but leaves and trunks beside them weren't, and lay over the player as lines and dark patches. Here what's beside them is
+        // left out too, up to .62 of a cell north of their feet. Hoenn's water stays, as Papermon's own does: it's a little above the ground,
+        // and there's nothing under it.
+        static string Open(string light)
+        {
+            const string Front = "p.z>focus.y+.08", Beside = "p.z>focus.y-.62", Kept = "k!=3. && k!=5.";
+            return light.Split(Front).Length == 3 && light.Split(Kept).Length == 2
+                ? light.Replace(Front, Beside, StringComparison.Ordinal).Replace(Kept, "k!=2. && " + Kept, StringComparison.Ordinal)
+                : throw new InvalidDataException("Papermon's light.glsl has changed: what it leaves out in front of the player isn't where it was.");
+        }
+
+        // The player shows whole in that circle. Under a bridge both are fainter, as Papermon has it, or the player would seem to be on top.
+        // Where the circle's picture is empty, still `Dark`, it isn't opened: nothing is built under some bridges.
+        static string Clear(string lens)
+        {
+            const string First = "        float surround=mix(", Last = "smoothstep(.025,.73,cover));\n";
+            const string Circle = """
+                        float drawn=smoothstep(.004,.02,distance(layer.rgb,vec3(.047,.06,.098)));
+                        float circle=.9*drawn*(1.-.52*cutout.w)*(1.-smoothstep(.75,1.5,radius));
+                        c=mix(c,layer.rgb,max(circle,layer.a*mix(1.,.66,cutout.w))*smoothstep(.025,.73,cover));
+
+                """;
+            string text = lens.Replace("\r\n", "\n", StringComparison.Ordinal);
+            int from = text.IndexOf(First, StringComparison.Ordinal), to = from < 0 ? -1 : text.IndexOf(Last, from, StringComparison.Ordinal);
+            return to > 0
+                ? text[..from] + Circle + text[(to + Last.Length)..]
+                : throw new InvalidDataException("Papermon's lens.glsl has changed: what shows the player behind things isn't where it was.");
         }
 
         Shader Make(string name, string text, bool isScene, params string[] defines)
@@ -76,10 +115,12 @@ internal sealed class FieldRenderer : IDisposable
         }
 
         Gpu.Pipeline(_scene.Shader.Rid, Blend.Replace, DepthUse.TestEqual, 8, scene, true);
+        Gpu.Pipeline(_scene.Shader.Rid, Blend.Replace, DepthUse.TestEqual, 15, scene, true);
+        Gpu.Pipeline(_scene.Shader.Rid, Blend.Replace, DepthUse.None, 15, scene, true);
         Gpu.Pipeline(_light.Shader.Rid, Blend.Replace, DepthUse.Write, 15, sun, true);
         Gpu.Pipeline(_light.Shader.Rid, Blend.Lighten, DepthUse.None, 15, sun, true);
         Gpu.Pipeline(_mirror.Shader.Rid, Blend.Replace, DepthUse.Write, 15, mirror, true);
-        foreach (var (pass, target) in new[] { (_coverage, _contact), (_blur[0], _contact), (_blur[0], on.View), (_air, on.Volume), (_lens, on.Final), (_mosaic, on.View) })
+        foreach (var (pass, target) in new[] { (_coverage, _contact), (_blur[0], _contact), (_blur[0], on.View), (_air, on.Volume), (_lens, on.Final), (_mosaic, on.View), (_outside, on.People) })
         {
             Gpu.Pipeline(pass.Shader.Rid, Blend.Replace, DepthUse.None, 15, Gpu.Frame(target, null).Format, false);
         }
@@ -108,7 +149,7 @@ internal sealed class FieldRenderer : IDisposable
         var view = SceneView.Of(map, frame, MaskSize);
         Sun(map, view);
         var reflected = Mirror(map, view, on);
-        var (crop, at) = Framing(map.Field, frame.Player is not null, view, on);
+        var (crop, at) = Framing(map.Field, frame, view, on);
         foreach (var pass in new[] { _scene, _cutout })
         {
             view.Project(pass, on.View, view.Camera.Scale);
@@ -146,9 +187,9 @@ internal sealed class FieldRenderer : IDisposable
             _people.Draw(_cutout, 7);
             Glass(_cutout, map, 7);
 
-            // The picture's alpha keeps the player's visible outline
-            _people.DrawOutline(_cutout);
-
+            // Last, with the player's outline in the picture's alpha. Whoever stands in front of the player stays in front, but a bridge's deck
+            // is ground, which the circle doesn't leave out
+            _people.DrawPlayer(_cutout, at.Overhead);
             _cutout.End();
         }
 
@@ -159,7 +200,12 @@ internal sealed class FieldRenderer : IDisposable
         Lens(view, frame, at, crop, on);
         if (frame.FindPeople)
         {
-            _scene.Begin(on.People, on.Depth, new Color(0, 0, 0, 0), false);
+            // Where nothing is drawn, outside a room, there's nothing for the fog to lie on either
+            _outside.Set("geometry", on.Depth, false);
+            _outside.Begin(on.People, null, null);
+            _outside.Fill(on.View);
+            _outside.End();
+            _scene.Begin(on.People, on.Depth, null, false);
             _people.DrawSeen(_scene);
             _scene.End();
         }
@@ -167,7 +213,7 @@ internal sealed class FieldRenderer : IDisposable
         return on.Final;
     }
 
-    /// <summary>Where the last frame's characters are seen, in its alpha, when it was asked for.</summary>
+    /// <summary>Where the last frame's characters are seen, and where it shows nothing, in its alpha. Only when it was asked for.</summary>
     public Target? Seen => _screens?.People;
 
     private static float LensScale(SceneView view) => MathF.Min(1, (view.Indoors ? 9.6f : 9.35f) / view.Height);
@@ -243,7 +289,7 @@ internal sealed class FieldRenderer : IDisposable
         view.Project(_mirror, on.Reflected, view.Camera.Scale * on.Reflected.Height / on.Height);
         _mirror.Begin(on.Reflected, on.ReflectedDepth, new Color(0, 0, 0, 0));
         Scenery(_mirror, map, 15);
-        _people.Draw(_mirror, new Ink(Blend.Replace, DepthUse.Write), true);
+        _people.DrawMirrored(_mirror, new Ink(Blend.Replace, DepthUse.Write));
 
         _mirror.End();
         return on.Reflected;
@@ -298,13 +344,13 @@ internal sealed class FieldRenderer : IDisposable
         int Left, int Top, int Radius, bool Overhead);
 
     // With something in front of the player, a second small picture is drawn without it
-    private (Target? Crop, Subject At) Framing(Field field, bool visible, SceneView view, Screens screens)
+    private (Target? Crop, Subject At) Framing(Field field, FieldFrame frame, SceneView view, Screens screens)
     {
         var (camera, focus) = (view.Camera, view.Focus);
         int w = screens.Width, h = screens.Height;
         // The map's own place for the player, which is what its cells go by
         float on = focus.Z - view.South;
-        float dx = focus.X - view.Centre.X, dz = focus.Z - view.Centre.Z, feet = field.ActorSurface(focus.X - .5f, on - .78f);
+        float dx = focus.X - view.Centre.X, dz = focus.Z - view.Centre.Z, feet = field.ActorSurface(focus.X - .5f, on - .78f, frame.PlayerUnder);
         float body = view.Map.Outdoor ? .72f : .83f;
         int cx = (int)MathF.Floor(focus.X), cz = (int)MathF.Floor(on - .28f);
         if (field.Cell(cx, cz).HasFlag(CellFlags.Spring) && field.Ledge(cx, cz, out float plate, out _))
@@ -315,9 +361,10 @@ internal sealed class FieldRenderer : IDisposable
         var (px, py, depth, unit) = camera.Project(dx, feet + body, dz);
         float sx = w * .5f + px, sy = h * camera.OriginY + py;
         int r = (int)MathF.Ceiling(camera.Scale * 1.98f);
-        bool seen = visible && sx + r > 0 && sx - r < w && sy + r > 0 && sy - r < h;
+        bool seen = frame.Player is not null && sx + r > 0 && sx - r < w && sy + r > 0 && sy - r < h;
         // Where floors stand further south the higher they are, nothing covers a floor
-        var (behind, overhead) = seen && !view.Map.SetBack ? field.Hides(focus.X, on) : (false, false);
+        var (behind, overhead) = !seen || view.Map.SetBack ? (false, false)
+            : frame.PlayerUnder && field.IsBehindBridge(focus.X - .5f, on - .78f) ? (true, true) : field.Hides(focus.X, on);
         if (behind && _crop?.Width != 2 * r)
         {
             Gpu.Free(_crop);
@@ -390,7 +437,7 @@ internal sealed class FieldRenderer : IDisposable
 
     public void Dispose()
     {
-        foreach (var pass in _blur.Concat([_scene, _cutout, _light, _mirror, _coverage, _air, _lens, _mosaic]))
+        foreach (var pass in _blur.Concat([_scene, _cutout, _light, _mirror, _coverage, _air, _lens, _mosaic, _outside]))
         {
             pass.Dispose();
         }

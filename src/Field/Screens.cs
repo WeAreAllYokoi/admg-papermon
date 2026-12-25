@@ -20,7 +20,7 @@ internal sealed class Screens(Gpu gpu, int width, int height)
     /// <summary>What's shown in the end, and the scenery alone while it's pixelated.</summary>
     public Target Final { get; } = gpu.Picture(width, height, Rgba);
 
-    /// <summary>Where the characters and the game's other sprites are seen, in its alpha.</summary>
+    /// <summary>Where the characters and the game's other sprites are seen, and where nothing is, in its alpha.</summary>
     public Target People { get; } = gpu.Picture(width, height, Rgba);
 
     public Target Ping { get; } = gpu.Picture((width + 3) / 4, (height + 3) / 4, Rgba);

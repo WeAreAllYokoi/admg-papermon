@@ -25,9 +25,16 @@ internal sealed class Poses
             Heal(healing);
         }
 
-        foreach (var pose in poses)
+        // Last come those that a bridge covers in the game, where only their reflection can be seen
+        int? covered = null;
+        foreach (var (pose, hidden) in poses.Select(p => (p, Covered(p))).OrderBy(p => p.Item2))
         {
             int first = _bodyIndices.Count;
+            if (hidden)
+            {
+                covered ??= first;
+            }
+
             Add(pose);
             if (pose.Player && _bodyIndices.Count > first)
             {
@@ -36,9 +43,17 @@ internal sealed class Poses
                 Outline = (first, _bodyIndices.Count - first);
             }
         }
+
+        SeenIndices = covered ?? _bodyIndices.Count;
     }
 
+    private bool Covered(Pose pose) =>
+        pose is { Under: true, Player: false, Kind: PoseKind.Character, Solid: null } && _field.Covers(pose.X / 16, pose.Y / 16);
+
     public byte[] Sheet { get; } = new byte[SheetWidth * SheetHeight * 4];
+
+    /// <summary>How many of <see cref="BodyIndices"/> belong to characters that are seen. The rest only show in water.</summary>
+    public int SeenIndices { get; }
 
     /// <summary>The player's part of <see cref="BodyIndices"/>.</summary>
     public (int First, int Count)? Outline { get; }
@@ -184,12 +199,12 @@ internal sealed class Poses
             pose = pose with { Swims = !pose.Lifeless };
         }
 
-        float support = _field.ActorSurface(pose.X / 16, pose.Y / 16);
+        float support = _field.ActorSurface(pose.X / 16, pose.Y / 16, pose.Under);
         float x = pose.X / 16 + .5f, z = pose.Y / 16 + .78f + south;
         if (pose.Kind == PoseKind.Mount)
         {
             float bob = pose.OffsetY;
-            Billboard(x, _field.Surface(pose.X / 16, pose.Y / 16) - .19f - bob * Sy, z - .03f, u, v, pose, 4);
+            Billboard(x, _field.Surface(pose.X / 16, pose.Y / 16, pose.Under) - .19f - bob * Sy, z - .03f, u, v, pose, 4);
             return;
         }
 
@@ -202,7 +217,7 @@ internal sealed class Poses
         float bottom = support + .02f - pose.OffsetY * Sy;
         if (pose.Lifeless)
         {
-            var (height, down) = _field.ObjectSurface(pose.X / 16, pose.Y / 16);
+            var (height, down) = _field.ObjectSurface(pose.X / 16, pose.Y / 16, pose.Under);
             Billboard(x + pose.OffsetX * Sx, height + .02f - pose.OffsetY * Sy, z + down, u, v, pose, 4);
             return;
         }
@@ -276,7 +291,7 @@ internal sealed class Poses
         if (pose.Kind is PoseKind.Track or PoseKind.Ripple)
         {
             bool track = pose.Kind == PoseKind.Track;
-            Stamp(pose.X / 16, (track ? _field.Surface(pose.X / 16, pose.Y / 16) : 0) + .009f, pose.Y / 16 + (track ? south : .375f), u, v, pose);
+            Stamp(pose.X / 16, (track ? _field.Surface(pose.X / 16, pose.Y / 16, pose.Under) : 0) + .009f, pose.Y / 16 + (track ? south : .375f), u, v, pose);
             return true;
         }
 
@@ -289,7 +304,7 @@ internal sealed class Poses
 
         if (pose.Kind == PoseKind.Puff)
         {
-            Billboard(pose.X / 16 + .5f, _field.ActorSurface(pose.X / 16, pose.Y / 16) + .02f, pose.Y / 16 + .83f + south, u, v, pose, 8);
+            Billboard(pose.X / 16 + .5f, _field.ActorSurface(pose.X / 16, pose.Y / 16, pose.Under) + .02f, pose.Y / 16 + .83f + south, u, v, pose, 8);
             return true;
         }
 
@@ -298,7 +313,7 @@ internal sealed class Poses
 
     private void Thing(FieldObject solid, Pose pose, int u, int v)
     {
-        var (support, down) = _field.ObjectSurface(pose.X / 16, pose.Y / 16);
+        var (support, down) = _field.ObjectSurface(pose.X / 16, pose.Y / 16, pose.Under);
         float x = pose.X / 16 + .5f + pose.OffsetX / 16, z = pose.Y / 16 + down + .55f - (solid.Ship ? 1 : 0) + _field.South(pose.X / 16, pose.Y / 16);
         _things.Add((solid, [x, support + .014f - pose.OffsetY / 16, z, 1, 1, 1, FieldCamera.FloorDepth / _field.Meta.ViewDepth, u, v]));
         if (solid.Shadow > 0)

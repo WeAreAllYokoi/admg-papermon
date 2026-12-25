@@ -8,6 +8,9 @@ internal sealed record FieldFrame(float CameraX, float CameraY, int ViewWidth, i
     /// <summary>The player's place, for the focus of the lens and what stands in front of them. Null when they're hidden.</summary>
     public (float X, float Y)? Player { get; init; }
 
+    /// <summary>Whether the player is on the lower of two levels, as below a bridge.</summary>
+    public bool PlayerUnder { get; init; }
+
     /// <summary>The evening's light, from 0 by day to 1 at sunset.</summary>
     public float Dusk { get; init; }
 

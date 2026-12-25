@@ -24,11 +24,14 @@ internal static class ActorPoses
         var rider = actors.FirstOrDefault(a => a.Role == ActorRole.Player && a.Visible);
         var mount = rider is null ? null : actors.FirstOrDefault(a => a.Visible && a.Picture is not null && a.Id.ToString() == Mount);
         bool surfing = mount is not null;
+
+        // The game keeps no level for an effect. Those near a bridge belong to the player
+        bool under = rider is not null && IsUnder(rider);
         if (mount?.Picture is { } board && rider is not null)
         {
             // It floats under its rider's cell, and only bobs by itself
             var (x, y) = Place(rider);
-            poses.Add(Make(mount, board, PoseKind.Mount) with { X = x, Y = y });
+            poses.Add(Make(mount, board, PoseKind.Mount) with { X = x, Y = y, Under = under });
         }
 
         foreach (var actor in actors)
@@ -47,13 +50,13 @@ internal static class ActorPoses
             else if (actor.Id.ToString() == Emote)
             {
                 // The game centres it 32 pixels above the feet of whoever it belongs to
-                var emote = Make(actor, picture, PoseKind.Emote);
+                var emote = Make(actor, picture, PoseKind.Emote) with { Under = under };
                 poses.Add(emote with { Y = emote.Y + 32 });
             }
             else if (KindOf(actor) is { } kind)
             {
                 // A puff goes with whoever makes it, its foot at theirs; the rest belong to the cell their middle is in
-                var effect = Make(actor, picture, kind);
+                var effect = Make(actor, picture, kind) with { Under = under };
                 float middle = effect.X + 8, across = effect.Y + 16 - picture.Height / 2f;
                 if (kind == PoseKind.Gate)
                 {
@@ -69,6 +72,12 @@ internal static class ActorPoses
 
         return poses;
     }
+
+    /// <summary>
+    /// Whether the game draws it behind the map's top layer, and so below any bridge it's at (sElevationToPriority,
+    /// src/event_object_movement.c). The game goes by the level someone came from, which only differs on cells without a level of their own.
+    /// </summary>
+    public static bool IsUnder(SceneActor actor) => (int)actor.Height is not (4 or 6 or 8 or 10 or >= 12);
 
     // Grass and shadows aren't here: Papermon bends its own grass, and its sun casts the shadows
     private static PoseKind? KindOf(SceneActor actor) => actor.Id.ToString()[Effect.Length..] switch
@@ -107,6 +116,6 @@ internal static class ActorPoses
     private static Pose Make(SceneActor actor, PresentationImage picture, PoseKind kind)
     {
         var (x, y) = Place(actor);
-        return new Pose(picture.Width, picture.Height, picture.Rgba, x, y) { Kind = kind, OffsetX = actor.Shift * 16, OffsetY = -actor.Lift * 16 };
+        return new Pose(picture.Width, picture.Height, picture.Rgba, x, y) { Kind = kind, OffsetX = actor.Shift * 16, OffsetY = -actor.Lift * 16, Under = IsUnder(actor) };
     }
 }

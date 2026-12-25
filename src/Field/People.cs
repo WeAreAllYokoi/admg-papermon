@@ -11,16 +11,19 @@ internal sealed class People(Gpu gpu)
     private readonly Dictionary<FieldObject, GpuMesh> _shapes = [];
     private readonly List<(Rid Vertices, Rid Indices, Rid Row)> _things = [];
     private GpuMesh? _body, _marks, _attached;
-    private Rid _outline;
+    private Rid _outline, _seen;
+    private bool _anySeen;
 
     /// <summary>Takes the characters of the next frame.</summary>
     public void Load(Poses poses)
     {
         gpu.Free(_outline);
+        gpu.Free(_seen);
         gpu.Free(_body);
         gpu.Free(_marks);
         gpu.Free(_attached);
-        (_body, _marks, _attached, _outline) = (null, null, null, default);
+        (_body, _marks, _attached, _outline, _seen) = (null, null, null, default, default);
+        _anySeen = poses.SeenIndices > 0;
         foreach (var (vertices, _, row) in _things)
         {
             gpu.Free(vertices, row);
@@ -42,6 +45,11 @@ internal sealed class People(Gpu gpu)
         if (poses.BodyIndices.Length > 0)
         {
             _body = gpu.Mesh(poses.Body, poses.BodyIndices);
+            if (_anySeen)
+            {
+                _seen = gpu.Own(gpu.Device.IndexArrayCreate(_body.Indices, 0, (uint)poses.SeenIndices));
+            }
+
             if (poses.Outline is var (first, count))
             {
                 _outline = gpu.Own(gpu.Device.IndexArrayCreate(_body.Indices, (uint)first, (uint)count));
@@ -63,18 +71,29 @@ internal sealed class People(Gpu gpu)
     public void Draw(Pass pass, int channels)
     {
         var ink = new Ink(Blend.Alpha, DepthUse.Write, channels);
-        foreach (var mesh in new[] { _attached, _marks, _body }.OfType<GpuMesh>())
+        foreach (var mesh in new[] { _attached, _marks }.OfType<GpuMesh>())
         {
             pass.Draw(mesh, new Paint(_sheet, false), ink);
+        }
+
+        Draw(pass, ink, true);
+    }
+
+    /// <summary>Draws what stands: the things with a shape, and with <paramref name="flat"/> the upright pictures too.</summary>
+    public void Draw(Pass pass, Ink ink, bool flat)
+    {
+        if (_body is not null && _anySeen && flat)
+        {
+            pass.Draw(_body, new Paint(_sheet, false), ink, _seen);
         }
 
         Things(pass, ink);
     }
 
-    /// <summary>Draws what stands for the sun or the mirror: the things with a shape, and with <paramref name="flat"/> the upright pictures too.</summary>
-    public void Draw(Pass pass, Ink ink, bool flat)
+    /// <summary>Draws them for the water's mirror, with those that a bridge covers.</summary>
+    public void DrawMirrored(Pass pass, Ink ink)
     {
-        if (_body is not null && flat)
+        if (_body is not null)
         {
             pass.Draw(_body, new Paint(_sheet, false), ink);
         }
@@ -82,12 +101,12 @@ internal sealed class People(Gpu gpu)
         Things(pass, ink);
     }
 
-    /// <summary>Marks the player's visible outline in the picture's alpha.</summary>
-    public void DrawOutline(Pass pass)
+    /// <summary>Draws the player and what they ride, and with <paramref name="over"/> also on top of whatever stands in front of them.</summary>
+    public void DrawPlayer(Pass pass, bool over)
     {
         if (_body is not null && _outline.IsValid)
         {
-            pass.Draw(_body, new Paint(_sheet, false), new Ink(Blend.Replace, DepthUse.TestEqual, 8), _outline);
+            pass.Draw(_body, new Paint(_sheet, false), new Ink(Blend.Replace, over ? DepthUse.None : DepthUse.TestEqual), _outline);
         }
     }
 

@@ -34,7 +34,7 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
         var (x, z, width, height) = FieldCamera.Frame(meta, frame.CameraX, frame.CameraY, frame.ViewWidth, frame.ViewHeight, (float)frame.Width / frame.Height, indoors, frame.View);
         var player = frame.Player ?? (frame.CameraX + frame.ViewWidth / 2f - 8, frame.CameraY + frame.ViewHeight / 2f - 8);
         (float X, float Z) focus = (player.X / 16 + .5f, player.Y / 16 + .78f);
-        float lift = meta.Climb ? map.Field.Surface(focus.X - .5f, focus.Z - .78f) : 0;
+        float lift = meta.Climb ? map.Field.Surface(focus.X - .5f, focus.Z - .78f, frame.PlayerUnder) : 0;
         float south = meta.SetBack ? lift : 0;
         (z, focus.Z) = (z + south, focus.Z + south);
         var camera = FieldCamera.For(meta, frame.Height / height, height, lift, frame.View);

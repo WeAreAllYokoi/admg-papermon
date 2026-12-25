@@ -132,6 +132,7 @@ internal sealed class Field
     private readonly Dictionary<long, (float Prop, float Ledge)> _props = [];
     private readonly Dictionary<long, (float Plate, float[] Surface)> _ledges = [];
     private readonly Dictionary<long, float> _feet;
+    private readonly Dictionary<long, float> _unders = [];
 
     public Field(string path) : this(new BlockFile(path))
     {
@@ -147,6 +148,12 @@ internal sealed class Field
         for (int i = 0; i < high.Length; i += 34)
         {
             _heights[Key((int)high[i], (int)high[i + 1])] = high.Slice(i + 2, 32).ToArray();
+        }
+
+        var unders = File.Values<float>("UNDR");
+        for (int i = 0; i < unders.Length; i += 3)
+        {
+            _unders[Key((int)unders[i], (int)unders[i + 1])] = unders[i + 2];
         }
 
         var props = File.Values<float>("PROP");
@@ -227,20 +234,94 @@ internal sealed class Field
         }
     }
 
+    /// <summary>As <see cref="Surface(float, float)"/>, or the ground under a bridge for whoever is on the lower level.</summary>
+    public float Surface(float x, float z, bool under)
+    {
+        if (!under || !IsBridge(x, z))
+        {
+            return Surface(x, z);
+        }
+
+        int i = (int)MathF.Floor(x), j = (int)MathF.Floor(z);
+        float u = x - i, v = z - j, here = Below(i, j);
+        return v > u ? here + (Below(i, j + 1) - here) * v : here + (Below(i + 1, j) - here) * u;
+
+        float Below(int column, int row) => _unders.TryGetValue(Key(column, row), out float y) ? y : Surface(column, row);
+    }
+
+    /// <summary>Whether a bridge covers whoever stands under it at (x, z), head and all.</summary>
+    public bool Covers(float x, float z)
+    {
+        if (_unders.Count == 0)
+        {
+            return false;
+        }
+
+        // Between two cells they're covered once both are, and the row north of them, where their head is
+        for (int i = (int)MathF.Floor(x); i <= (int)MathF.Ceiling(x); i++)
+        {
+            for (int j = (int)MathF.Floor(z) - 1; j <= (int)MathF.Ceiling(z); j++)
+            {
+                if (!_unders.ContainsKey(Key(i, j)))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether whoever is on the lower level at (x, z) is under a bridge or right behind one, which can then hide them.</summary>
+    public bool IsBehindBridge(float x, float z)
+    {
+        const int Rows = 4;
+        int j = (int)MathF.Floor(z);
+        for (int i = (int)MathF.Floor(x); i <= (int)MathF.Ceiling(x); i++)
+        {
+            for (int row = j; _unders.Count > 0 && row <= j + Rows; row++)
+            {
+                if (_unders.ContainsKey(Key(i, row)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a character at (x, z) is at least partly on a cell of a bridge that one can pass under.</summary>
+    public bool IsBridge(float x, float z)
+    {
+        int i = (int)MathF.Floor(x), j = (int)MathF.Floor(z);
+        return _unders.Count > 0 && (_unders.ContainsKey(Key(i, j)) || (x > i && _unders.ContainsKey(Key(i + 1, j))) || (z > j && _unders.ContainsKey(Key(i, j + 1))));
+    }
+
     /// <summary>How much further south than its map position something at (x, z) stands, in cells.</summary>
     public float South(float x, float z) => Meta.SetBack ? Surface(x, z) : 0;
 
     /// <summary>As <see cref="Surface"/>, but on top of furniture or a counter a character stands inside.</summary>
-    public float ActorSurface(float x, float z)
+    public float ActorSurface(float x, float z, bool under)
     {
+        if (under && IsBridge(x, z))
+        {
+            return Surface(x, z, true);
+        }
+
         int i = (int)MathF.Floor(x + .5f), j = (int)MathF.Floor(z + .5f);
         return _props.TryGetValue(Key(i, j), out var prop) && prop.Prop > -1e5f && Cell(i, j).HasFlag(CellFlags.Blocked)
             ? prop.Prop : Surface(x, z);
     }
 
     /// <summary>Where a thing stands in a cell: how high, and how much further down the cell when it's at the foot of a ledge.</summary>
-    public (float Height, float Down) ObjectSurface(float x, float z)
+    public (float Height, float Down) ObjectSurface(float x, float z, bool under)
     {
+        if (under && IsBridge(x, z))
+        {
+            return (Surface(x, z, true), 0);
+        }
+
         var (prop, ledge) = _props.GetValueOrDefault(Key((int)MathF.Floor(x + .5f), (int)MathF.Floor(z + .5f)), (-1e6f, 0));
         return (prop > -1e5f ? prop : Surface(x, z), ledge);
     }

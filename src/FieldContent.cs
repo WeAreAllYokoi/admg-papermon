@@ -21,7 +21,7 @@ internal sealed class FieldContent : IWorldContent
 {
     private const int MapsKept = 8;
 
-    // Fog over the picture. The game draws its characters in front of it
+    // Fog over the picture. The game draws its characters in front of it, and none of it outside a room
     private const string FogShader = """
         shader_type canvas_item;
         render_mode blend_premul_alpha;
@@ -292,6 +292,7 @@ internal sealed class FieldContent : IWorldContent
         var frame = new FieldFrame(camera.X * 16 - viewWidth / 2f, camera.Y * 16 - viewHeight / 2f, viewWidth, viewHeight, width, height, time, ActorPoses.From(sample.Actors, Door(map), _objects.GetValueOrDefault(_maps[key].Region.Id, Objects.None)))
         {
             Player = player is { Visible: true } ? ActorPoses.Place(player) : null,
+            PlayerUnder = player is not null && ActorPoses.IsUnder(player),
             FlashRadius = _shownSight,
             FlashAtPlayer = !_maps[key].Region.Frlg,
             View = _view,
