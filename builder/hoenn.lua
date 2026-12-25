@@ -536,6 +536,23 @@ local function voxels(folder)
         assert(n <= 1)
         t = t:gsub('({"' .. name .. '"[^\n]-,nil),17,nil,{lift=0}},', '%1,7,nil,{lift=0}},')
       end
+      -- The Battle Pike's statues: a gold head on a column, two blocks tall. The voxel mod took them for armchairs, and lone blocks for cushions
+      local count, statues = 0, {}
+      t = t:gsub('{"em_pike_%l-_[%x_]+","battle_pike",[^\n]+\n', function(line)
+        if not (line:find('_chair_', 1, true) or line:find('_seat_', 1, true) or line:find('_armchair_', 1, true)) then return end
+        count = count + 1
+        return ''
+      end)
+      assert(count == 19, 'the voxel mod has changed: the statues of the Battle Pike')
+      for _, pair in ipairs({
+        {0x204, 0x20C}, {0x205, 0x20D}, {0x206, 0x20C}, {0x214, 0x21C}, {0x216, 0x21E}, {0x224, 0x22C}, {0x225, 0x22C}, {0x2DB, 0x22C}, {0x2DB, 0x2DC},
+        {0x31B, 0x22D}, {0x31B, 0x31C}, {0x234, 0x23C}, {0x234, 0x23E}, {0x235, 0x23D}, {0x237, 0x23E}, {0x314, 0x23E}, {0x2DD, 0x2F9}, {0x30D, 0x2F9},
+      }) do
+        statues[#statues + 1] = ('{"em_pike_statue_%X_%X","battle_pike",{{%d},{%d}},{{2,14,28,4,true,18,nil,nil,true},{3,13,16,12,true,6,nil,nil,true,nil,4},'
+          .. '{1,15,13,3,true,1,nil,nil,true,nil,16}},{%s},nil,19,nil,{lift=0}},\n'):format(pair[1], pair[2], pair[1], pair[2],
+          pair[1] < 0x210 and '706,724' or '705,729,730,734,736,739,742,832,856,706,724')
+      end
+      t = t:gsub('}%s*$', function(last) return table.concat(statues) .. last end)
       computers('em_lab_table', 39, true, 36)
       computers('em_lab_table_264', 39, true, 36)
       computers('em_wi_desk', 39, false, 36)
@@ -2012,10 +2029,23 @@ function P.build(id, module, padX, padZ, folder)
       end
       faces = rest
     end
+    -- The voxel mod's thin cap along the front of a wall's top, in one colour of the wall. Where the wall is lower than its picture is
+    -- tall, the rows above it are drawn there already.
+    local function capped(f)
+      local lx, hx, ly, hy, lz, hz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+      for n = 2, 5 do
+        local q = f[n]
+        if not q then return false end
+        lx, hx, ly, hy, lz, hz = min(lx, q[1]), max(hx, q[1]), min(ly, q[2]), max(hy, q[2]), min(lz, q[3]), max(hz, q[3])
+      end
+      local cx = floor((lx + hx) / 32)
+      local front, n = fronts[cx], tall[cx]
+      return front and front > n and hy - ly < .1 and abs(hy - n * 16 - y0) < .1 and abs(hz - front * 16 - south) < .1 and hz - lz < 4.1 and hx - lx > 15.9
+    end
     local kept = {}
     for _, f in ipairs(faces) do
-      local w, drop = f[6], false
-      if w.tile and f[5] then
+      local w, drop = f[6], capped(f)
+      if not drop and w.tile and f[5] then
         local lx, hx, ly, hy, lz, hz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
         for n = 2, 5 do
           local q = f[n]
