@@ -717,6 +717,7 @@ local function voxels(folder)
       local mid = bit.band(blocks[y * w + x + 1], 0x3FF)
       -- A small tree cut off by the map's south edge gets its root there, so that it's whole
       if y == raw.height - 1 and (mid == 0x0C6 or mid == 0x0C7) and trees == TREES then return 0x016 end
+      if y == raw.height - 1 and mid == 0x239 and raw.pair == 'general__dewford' then return 0x124 end
       -- The shop's tables stand in its corners
       if id == 'MAP_FORTREE_CITY_DECORATION_SHOP' and (mid == 0x3ED or mid == 0x3EF) then return mid end
       -- One of Trainer Hill's challenges is a room in the dark, where the voxel mod would put up walls as around a map
@@ -873,6 +874,22 @@ function P.levels()
     if map then
       for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
       for _, c in ipairs(cells) do tokens[c[2] * map[1] + c[1] + 1] = c[3] end
+      map[3] = table.concat(tokens, ' ')
+    end
+  end
+  -- Where a ridge on the sea floor ends or steps sideways, the height map can have a slope with level ground of one height on all sides. The
+  -- game draws only the ridge's dark edge there, so it's level. The height map has nothing south of its last row.
+  for id, map in pairs(maps) do
+    if id:find('^EM_UNDERWATER_') then
+      local w, tokens, level = map[1], {}, {}
+      for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+      for i, token in ipairs(tokens) do
+        local side = tonumber(tokens[i - 1])
+        if token:find(':', 1, true) and i % w > 1 and side and side == tonumber(tokens[i + 1]) and side == tonumber(tokens[i - w]) and side == tonumber(tokens[i + w] or side) then
+          level[i] = tokens[i - 1]
+        end
+      end
+      for i, token in pairs(level) do tokens[i] = token end
       map[3] = table.concat(tokens, ' ')
     end
   end
@@ -1047,6 +1064,7 @@ function P.build(id, module, padX, padZ, folder)
     return 0
   end
 
+  local sunken = id:find('UNDERWATER', 1, true)
   for z = z0, z1 do for x = x0, x1 do
     local c = cellAt(x, z)
     if c then
@@ -1057,8 +1075,8 @@ function P.build(id, module, padX, padZ, folder)
       local solid = not OPEN[coll]
       g.sources[c.pair] = H.Tiles.get(c.pair)
       g.cells[g.key(x, z)] = {mid = c.mid, pair = c.pair, void = not inside and not outdoor, coll = solid and 7 or 0, beh = c.behavior or 0, elev = 0,
-        kind = kind, base = (c.base or 0) / 16, water = kind == 'water', plate = 0}
-      if kind == 'water' then
+        kind = kind, base = (c.base or 0) / 16, water = kind == 'water' and not sunken, plate = 0}
+      if kind == 'water' and not sunken then
         local w = g.water
         if not w then w = {x = x, z = z, X = x, Z = z} g.water = w end
         w.x, w.z, w.X, w.Z = min(w.x, x), min(w.z, z), max(w.X, x), max(w.Z, z)
@@ -1249,6 +1267,8 @@ function P.build(id, module, padX, padZ, folder)
   local DECK = {}
   for _, row in ipairs({0x22C, 0x234}) do for i = 0, 3 do DECK[row + i] = true end end
   local function tiles(part, mesh, mode)
+    -- Under water there's no surface to see: the dark sea floor, the seaweed and a sunken ship's floors are ground
+    if mode == 'water' and sunken then mode = 0 end
     local ts = H.Tiles.get(part.pair)
     each(mesh, function(a, b, c, d)
       local mid, cu, cv = blockOf(ts, a, b, c)
@@ -1267,6 +1287,14 @@ function P.build(id, module, padX, padZ, folder)
         local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
         if (x < 0 or z < 0 or x >= 40 or z >= 20) and TOPS[(cellAt(x, z) or EMPTY).mid] then
           for _, q in ipairs({a, b, c, d}) do q[2] = 0 end
+        end
+      end
+      -- Among the Battle Frontier's trees the ground is grass, not the paving of its squares
+      if mid == 0x05E and part.pair:find('battle_frontier', 1, true) then
+        local on = cellAt(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))
+        if on and (TOPS[on.mid] or on.shape and on.shape.kind == 'tree') then
+          if mode == 2 then return end
+          mid, layer = 1, 0
         end
       end
       if TOPS[mid] and woods[key(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))] then
