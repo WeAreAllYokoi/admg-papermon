@@ -1,8 +1,8 @@
 -- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 
 -- Things in Hoenn that get a shape of their own: Papermon's low grassy banks for the ledges, the six-sided boxes of Trainer Hill's mazes,
--- the coils of Mauville's gym, the stones for hopping on a bike and the rock over Jagged Pass's cave. Each has a `plan`, which asks
--- for the pictures it needs, and a `make`, once the sheet is laid out.
+-- the coils of Mauville's gym, the stones for hopping on a bike, the rock over Jagged Pass's cave and the sides of
+-- the ground. Each but the last has a `plan`, which asks for the pictures it needs, and a `make`, once the sheet is laid out.
 local abs, floor, min, max, sqrt, pi = math.abs, math.floor, math.min, math.max, math.sqrt, math.pi
 local M = {}
 
@@ -590,6 +590,76 @@ function M.makeMounds(g, m, mounds)
       way[2] = way[2] + .2
       sheet(m, ring == RINGS - 1 and {a, b, c} or {a, b, c, d}, way, 0, box)
     end end
+  end
+end
+
+-- The sides of the ground --------------------------------------------------------------------------------------------------------------
+
+-- Where the ground drops from a block to the next, the voxel mod often leaves out the side, and one sees through to nothing.
+-- `add(x, z, way, top, low, ...)` gets each such side in pixels, a quarter of a block wide: `way` is 'south', 'east' or 'west'. After them
+-- come the higher block's place and the lower one's.
+local QUARTER, STEEP = 4, 6
+function M.sides(faces, skip, add)
+  -- The lowest face that points up is the ground: over it can be a lamp, a flag or a bridge
+  local floors, walls = {}, {}
+  -- The maps around this one are in it too, west and north of 0
+  local function key(x, z) return (x + 1024) * 8192 + z + 1024 end
+  for _, f in ipairs(faces) do
+    local a, b, c, d = f[2], f[3], f[4], f[5] or f[4]
+    local lx, hx, ly, hy, lz, hz = 1e9, -1e9, 1e9, -1e9, 1e9, -1e9
+    for _, q in ipairs({a, b, c, d}) do lx, hx, ly, hy, lz, hz = min(lx, q[1]), max(hx, q[1]), min(ly, q[2]), max(hy, q[2]), min(lz, q[3]), max(hz, q[3]) end
+    local ex, ey, ez, gx, gy, gz = b[1] - a[1], b[2] - a[2], b[3] - a[3], c[1] - a[1], c[2] - a[2], c[3] - a[3]
+    local nx, ny, nz = ey * gz - ez * gy, ez * gx - ex * gz, ex * gy - ey * gx
+    local len = sqrt(nx * nx + ny * ny + nz * nz)
+    if len > 1e-6 then
+      if abs(ny) > .3 * len then
+        for i = floor(lx / QUARTER), math.ceil(hx / QUARTER) - 1 do for k = floor(lz / QUARTER), math.ceil(hz / QUARTER) - 1 do
+          local px, pz = (i + .5) * QUARTER, (k + .5) * QUARTER
+          if px >= lx and px <= hx and pz >= lz and pz <= hz then
+            local y = max(ly, min(hy, a[2] - (nx * (px - a[1]) + nz * (pz - a[3])) / ny))
+            local at = key(i, k)
+            floors[at] = min(floors[at] or y, y)
+          end
+        end end
+      end
+      if abs(ny) < .8 * len then walls[#walls + 1] = {lx, hx, ly, hy, lz, hz, abs(nx) > .5 * len, abs(nz) > .5 * len} end
+    end
+  end
+  -- Which walls stand near each quarter
+  local near = {}
+  for n, w in ipairs(walls) do
+    for i = floor((w[1] - 3) / QUARTER), floor((w[2] + 3) / QUARTER) do for k = floor((w[5] - 3) / QUARTER), floor((w[6] + 3) / QUARTER) do
+      local at = key(i, k)
+      near[at] = near[at] or {}
+      near[at][#near[at] + 1] = n
+    end end
+  end
+  for at, y in pairs(floors) do
+    local i, k = floor(at / 8192) - 1024, at % 8192 - 1024
+    for _, way in ipairs({{'south', 0, 1}, {'east', 1, 0}, {'west', -1, 0}}) do
+      local u, v = i + way[2], k + way[3]
+      -- Only where two blocks meet
+      local edge = floor(i / 4) ~= floor(u / 4) or floor(k / 4) ~= floor(v / 4)
+      local low = edge and floors[key(u, v)]
+      if low and y - low > STEEP and not skip(floor(i / 4), floor(k / 4), floor(u / 4), floor(v / 4)) then
+        local covered, foot = 0, y
+        -- One that runs along this edge, past the middle of the quarter
+        local south = way[1] == 'south'
+        local middle = ((south and i or k) + .5) * QUARTER
+        for _, list in ipairs({near[at] or {}, near[key(u, v)] or {}}) do for _, n in ipairs(list) do
+          local w = walls[n]
+          if w[south and 8 or 7] and w[south and 1 or 5] <= middle and w[south and 2 or 6] >= middle then
+            covered, foot = max(covered, min(y, w[4]) - max(low, w[3])), min(foot, w[3])
+          end
+        end end
+        -- Or one that ends above the lower ground
+        if covered >= (y - low) * .3 then y = foot end
+        if y - low > STEEP then
+          if way[1] == 'south' then add(i * QUARTER, (k + 1) * QUARTER, 'south', y, low, floor(i / 4), floor(k / 4), floor(u / 4), floor(v / 4))
+          else add((way[1] == 'east' and i + 1 or i) * QUARTER, k * QUARTER, way[1], y, low, floor(i / 4), floor(k / 4), floor(u / 4), floor(v / 4)) end
+        end
+      end
+    end
   end
 end
 

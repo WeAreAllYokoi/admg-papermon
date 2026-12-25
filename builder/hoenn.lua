@@ -89,7 +89,25 @@ for _, mid in ipairs({0x2B9, 0x2BA, 0x2C0, 0x2C1, 0x2C2, 0x2C3}) do INK[mid] = 0
 local ROUND = {general__slateport = {0x243}, general__battle_frontier_outside_east = {0x202, 0x203}, general__battle_frontier_outside_west = {0x202, 0x203},
   general__ever_grande = {0x220, 0x23B, 0x23F}}
 -- Rocks in the sea two blocks wide and two high, by their top left block
-local ROCKS = {[0x15E] = {0x15E, 0x15F, 0x17A, 0x17C}, [0x348] = {0x348, 0x349, 0x350, 0x351}, [0x338] = {0x338, 0x33A, 0x348, 0x34A}}
+local ROCKS = {[0x15E] = {0x15E, 0x15F, 0x17A, 0x17C}, [0x348] = {0x348, 0x349, 0x350, 0x351}, [0x338] = {0x338, 0x33A, 0x348, 0x34A},
+  [0x33B] = {0x33B, 0x33D, 0x17D, 0x17E}}
+-- Lava's blocks
+local LAVA = {[0x2BD] = true, [0x332] = true, [0x333] = true, [0x334] = true}
+-- What the ground is made of
+local GROUND = {flat = true, cliff = true, flowers = true, water = true, caveWall = true}
+-- The block with nothing but the side of a cliff, where it isn't the common brown one
+local CLIFF = {general__cave = 0x219, general__fallarbor = 0x264, general__lavaridge = 0x274, general__meteor_falls = 0x231, general__mirage_tower = 0x219,
+  general__mossdeep = 0x2B9, general__rusturf_tunnel = 0x219, general__sootopolis = 0x2E1, general__underwater = 0x21E}
+-- What a rock can be to the voxel mod, which takes one in the sea for water
+local ROCKY = {cliff = true, caveWall = true, rock = true, water = true}
+-- The blocks of Seafloor Cavern's cliffs and of the ground on top of them
+local function SEAFLOOR(mid)
+  return mid >= 0x2E5 and mid <= 0x2FF or mid >= 0x302 and mid <= 0x307 or mid == 0x30A or mid == 0x30B or mid == 0x30E or mid >= 0x312 and mid <= 0x316
+end
+-- The sides of a rock in the sea, which it takes for flat ground where two rocks meet
+local COAST = {[0x17A] = true, [0x17B] = true, [0x17C] = true, [0x182] = true, [0x184] = true}
+-- The blocks with a rock in the water
+local WET = {[0x150] = true, [0x151] = true, [0x158] = true, [0x159] = true, [0x15A] = true, [0x15B] = true, [0x164] = true, [0x165] = true, [0x16C] = true, [0x16D] = true}
 -- The round bush, whose crown is a ball
 local BUSHES = {generic = true, soot = true, rust = true, trick = true, mev = true}
 local floor, abs, min, max = math.floor, math.abs, math.min, math.max
@@ -277,6 +295,11 @@ local function voxels(folder)
     -- The way down in Sootopolis's gym is a hole in the floor, not a ladder that stands on it
     ['lib/Gen3TileShape.lua'] = function(t)
       return swap(t, 'if behavior==0x61 then', "if behavior==0x61 and not (mid==0x21C and tostring(secondary):find('sootopolis_gym')) then")
+    end,
+    -- Blocks of Magma Hideout's ground and cliffs with a glint on them are no rocks
+    ['data/gen3_emerald_auto.lua'] = function(t)
+      return swap(swap(swap(t, '0x319,0x323,0x32D,0x34D,', '0x319,'), '0x30D,0x312,0x313,0x318', '0x30D,0x318'),
+        '0x31A,0x31B,0x31C,0x31E,0x32A', '0x31A,0x31B,0x31C,0x31E,0x323,0x32D,0x34D,0x32A')
     end,
     ['data/gen3_pixel_furniture_b.lua'] = function(t)
       t = t:gsub('{3,14,20,0,true,8,nil,"ball"', '{3,15,20,0,true,8,nil,"ball"'):gsub('{82,93,20,0,true,8,nil,"ball"', '{81,93,20,0,true,8,nil,"ball"')
@@ -674,7 +697,9 @@ local function voxels(folder)
     local seenFromAbove = raw.pair:sub(1, 11) == 'secret_base'
     function m.coll(x, y)
       if sea[y * w + x] or hidden[y * w + x] and y > 1 then return 0 end
-      if pines[bit.band(blocks[y * w + x + 1], 0x3FF)] then return 0 end
+      local own = bit.band(blocks[y * w + x + 1], 0x3FF)
+      -- Ground with a glint on it is ground where nobody gets to as well, and no rock
+      if pines[own] or pines == PINES and (own == 0x312 or own == 0x313) then return 0 end
       local code = layout:collAt(x, y)
       -- A cabin's door is part of its wall, though it can be walked into
       if raw.pair:sub(-11) == 'inside_ship' and bit.band(blocks[y * w + x + 1], 0x3FF) == 0x297 then return 7 end
@@ -785,6 +810,15 @@ local voxel, own, cover, seats
 -- Places where the voxel mod's height map isn't what the game draws: a cell and how high it is, in the map's own words (a level, or the way a
 -- slope rises, from and to)
 local LEVELS = {
+  -- The trees beside the Cycling Road stand on the ground, not on the road
+  EM_ROUTE110 = {{30, 12, 'o0'}, {24, 13, 'o0'}, {25, 13, 'o0'}, {25, 14, 'o0'}, {25, 15, 'o0'}, {25, 16, 'o0'}, {25, 17, 'o0'}, {25, 18, 'o0'}, {25, 19, 'o0'}, {29, 13, 'o0'}, {29, 14, 'o0'},
+    {29, 15, 'o0'}, {29, 16, 'o0'}, {29, 17, 'o0'}, {29, 18, 'o0'}, {29, 19, 'o0'}, {30, 14, 'o0'}, {30, 15, 'o0'}, {30, 16, 'o0'}, {30, 19, 'o0'}, {31, 13, 'o0'}},
+  -- The thin end of the rock is as high as the rest
+  EM_ROUTE105 = {{32, 46, 'W0:1'}, {33, 46, 'N0:1'}, {32, 47, 'W0:1'}, {32, 48, 'W0:1'}, {31, 49, 'NEo0:1'}, {32, 49, 'NWo0:1'}},
+  -- The rock between two higher ones is one height
+  EM_ROUTE127 = {{11, 70, 'W0:1'}, {12, 70, 'E0:1'}, {11, 71, 'W0:1'}, {12, 71, 'E0:1'}, {11, 72, 'W0:1'}, {12, 72, 'E0:1'}},
+  -- The south half of the bridge is as high as the north half
+  EM_METEOR_FALLS_1F_1R = {{19, 19, '7'}, {20, 19, '7'}, {21, 19, '7'}},
   EM_JAGGED_PASS = {
     -- The ground under the rock over the cave, which has a shape of its own (made.lua)
     {15, 16, 'N4:5'}, {16, 16, 'N4:5'}, {17, 16, 'N4:5'}, {15, 17, '4'}, {16, 17, '4'}, {17, 17, '4'},
@@ -958,6 +992,8 @@ function P.build(id, module, padX, padZ, folder)
   end
   local pictures, list = {}, {}
   local faces = {}
+  -- Where a rock made here stands
+  local domes = {}
 
   local function key(x, z) return x .. ':' .. z end
   local function cellAt(x, z) return cache.cells[key(x, z)] end
@@ -1046,6 +1082,38 @@ function P.build(id, module, padX, padZ, folder)
   local function face(kind, a, b, c, d, where)
     faces[#faces + 1] = {kind, a, b, c, d, where}
   end
+  local liquids = {}
+  local function liquid(pair, mid)
+    if pair == 'general__lavaridge' and LAVA[mid] then return true end
+    local at = pair .. mid
+    if liquids[at] == nil then
+      -- Water is blue all over
+      local ts = H.Tiles.get(pair)
+      local t = Art.tile(ts, mid)
+      liquids[at] = t and true or false
+      for n = 0, t and 255 or -1 do
+        local v = Art.pixel(ts, t, n % 16, floor(n / 16))
+        local red, green, blue = floor(v / 65536) % 256, floor(v / 256) % 256, v % 256
+        if blue < red + 40 or blue < green + 20 then liquids[at] = false break end
+      end
+    end
+    return liquids[at]
+  end
+  -- The voxel mod draws a rock in the water, and the water round it, at the sea's height, also where the water beside it is higher up
+  local function raised(a, b, c, d)
+    local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
+    local on, up = cellAt(x, z), nil
+    if on and WET[on.mid] and on.pair:sub(1, 9) == 'general__' then
+      for j = -2, 2 do for i = -2, 2 do
+        local n = cellAt(x + i, z + j)
+        if n and not WET[n.mid] and liquid(n.pair, n.mid) then up = min(up or 1e9, n.base or 0) end
+      end end
+    end
+    up = up or 0
+    if up < 4 or max(a[2], b[2], c[2], (d or c)[2]) > up - 1 then return a, b, c, d end
+    local function lift(q) return q and {q[1], q[2] + up, q[3], q[4], q[5], q[6]} end
+    return lift(a), lift(b), lift(c), lift(d)
+  end
   local function each(mesh, call)
     local v, i = mesh.v, mesh.i
     local n = i and #i or #v
@@ -1090,11 +1158,42 @@ function P.build(id, module, padX, padZ, folder)
       end
     end end
   end
+  -- The voxel mod covers the top of a rock that has water or lava in its picture with that. The block that belongs there instead, or nothing
+  -- where the water or lava itself is as high.
+  local function dry(pair, mid, a, b, c, d, wet)
+    d = d or c
+    if pair:sub(1, 9) ~= 'general__' or not outdoor and pair ~= 'general__lavaridge' or not wet and not liquid(pair, mid) then return end
+    local low, high = min(a[2], b[2], c[2], d[2]), max(a[2], b[2], c[2], d[2])
+    if low < 3 or high - low > 2 then return end
+    local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
+    local on = cellAt(x, z)
+    if not on or on.bldModel or on.civic or WET[on.mid] or liquid(on.pair, on.mid) or not (COAST[on.mid] or on.shape and ROCKY[on.shape.kind])
+      -- What one can walk or surf on is no rock
+      or on.collision ~= 7 then return end
+    local near
+    for j = -1, 1 do for i = -1, 1 do
+      local n = cellAt(x + i, z + j)
+      if n and n.shape then
+        if liquid(n.pair, n.mid) and abs((n.base or 0) - low) < 3 then return end
+        if n.shape.kind == 'flat' and n.collision == 0 and n.pair == pair and abs((n.base or 0) - low) < 3 and not near then near = n.mid end
+      end
+    end end
+    return near or pair == 'general__lavaridge' and not outdoor and 0x271 or 0x071
+  end
   local function tiles(part, mesh, mode)
     local ts = H.Tiles.get(part.pair)
     each(mesh, function(a, b, c, d)
       local mid, cu, cv = blockOf(ts, a, b, c)
       local layer = mode
+      a, b, c, d = raised(a, b, c, d)
+      local ground = dry(part.pair, mid, a, b, c, d, mode == 'water')
+      if ground then
+        local gu, gv = ground % ts.cols, floor(ground / ts.cols)
+        local function on(q) return q and {q[1], q[2], q[3], q[4] + (gu - cu) / ts.cols, q[5] + (gv - cv) / ts.rows, q[6]} end
+        a, b, c, d = on(a), on(b), on(c), on(d)
+        face(nil, a, b, c, d, {tile = {part.pair, ground, 0}, cu = gu, cv = gv, cols = ts.cols, rows = ts.rows})
+        return
+      end
       if TOPS[mid] and woods[key(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))] then
         if mode == 2 then return end
         mid, layer = 1, 0
@@ -1388,6 +1487,7 @@ function P.build(id, module, padX, padZ, folder)
       for _, rock in ipairs(def and def.rocks or EMPTY) do
         local x, z, k = rock[1] + off.x, rock[2] + off.y, rock[3]
         if x >= x0 and z >= z0 and x < x1 and z < z1 then
+          for j = 0, 1 do for i = 0, 1 do domes[key(x + i, z + j)] = true end end
           local ts = H.Tiles.get(def.pair)
           local blue = {}
           for j = 0, 15 do for i = 0, 15 do blue[Art.pixel(ts, Art.tile(ts, 0x170), i, j)] = true end end
@@ -2169,6 +2269,47 @@ function P.build(id, module, padX, padZ, folder)
         pots[#pots + 1] = {x, z + #mids - 1, kind[3], picture}
       end
     end end
+  end
+  -- Sides that the voxel mod leaves out
+  if outdoor and l.pair:sub(1, 9) == 'general__' or CLIFF[l.pair] then
+    local sides, where = {}, {}
+    Made.sides(faces, function(x, z, u, v)
+      if ledges and (ledges.kinds[g.key(x, z)] or ledges.kinds[g.key(u, v)]) then return true end
+      local high, low = cellAt(x, z), cellAt(u, v)
+      -- A waterfall has its own
+      if not high or not low or high.bldModel or high.civic or high.behavior == 0x13 then return true end
+      -- And a cave's way out is dark
+      if low.mid == 0x2FE and low.pair == 'general__cave' then return true end
+      if domes[key(x, z)] or domes[key(u, v)] or domes[key(2 * x - u, 2 * z - v)] then return true end
+      -- A fence's foot is ground too, on top of a cliff, and so is the sea's own cliff
+      local kind = high.shape and high.shape.kind
+      return not (GROUND[kind] or kind == 'extrude' and low.shape and low.shape.kind == 'cliff' or kind == 'rock' and (high.mid == 0x17A or high.mid == 0x17C))
+    end, function(...) sides[#sides + 1] = {...} end)
+    table.sort(sides, function(a, b) for n = 1, 4 do if a[n] ~= b[n] then return a[n] < b[n] end end return a[5] < b[5] end)
+    for _, s in ipairs(sides) do
+      local x, z, way, top, low = unpack(s, 1, 5)
+      local high, below = cellAt(s[6], s[7]), cellAt(s[8], s[9])
+      -- Mossdeep has a few brown blocks of its own
+      local function own(c) return c.mid >= 0x200 and not (c.pair == 'general__mossdeep' and c.mid >= 0x33B and c.mid <= 0x33E) and c.shape and c.shape.kind ~= 'water' end
+      local pair = high.pair
+      local rock = CLIFF[pair] and (not outdoor or own(high) or own(below)) and CLIFF[pair] or 0x079
+      -- Seafloor Cavern has blue-grey rock in the caves' tileset
+      if pair == 'general__cave' and (SEAFLOOR(high.mid) or SEAFLOOR(below.mid)) then rock = 0x2F9 end
+      local ts = H.Tiles.get(pair)
+      local cu, cv = rock % ts.cols, floor(rock / ts.cols)
+      where[pair .. rock] = where[pair .. rock] or {tile = {pair, rock, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows}
+      local from = (way == 'south' and x or z) % 16
+      while top - low > .01 do
+        local step = min(16, top - low)
+        local function corner(along, y, v)
+          return {way == 'south' and x + along or x, y, way == 'south' and z or z + along, (cu + (from + along) / 16) / ts.cols, (cv + v / 16) / ts.rows, P.ROUND}
+        end
+        local a, b, c, d = corner(0, top, 0), corner(4, top, 0), corner(4, top - step, step), corner(0, top - step, step)
+        if way == 'east' then a, b, c, d = b, a, d, c end
+        face(0, a, d, c, b, where[pair .. rock])
+        top = top - step
+      end
+    end
   end
   P.debug = {trees = trees, plants = #plants, faces = #faces, pictures = #list}
 
