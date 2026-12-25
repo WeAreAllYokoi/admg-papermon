@@ -23,6 +23,9 @@ internal sealed record FieldFrame(float CameraX, float CameraY, int ViewWidth, i
     /// <summary>Which of Papermon's views it's seen in.</summary>
     public FieldView View { get; init; }
 
+    /// <summary>Whether to note where the characters are seen, for a fog that goes behind them.</summary>
+    public bool FindPeople { get; init; }
+
     /// <summary>The healing machine, while it works.</summary>
     public Healing? Healing { get; init; }
 

@@ -31,7 +31,11 @@ for ground, boxes in pairs(HILL.boxes) do
 end
 -- Emerald draws a tree that stands against water or a bank with blocks of its own, which the voxel mod doesn't know as trees: a top
 -- with a pond's edge behind it, two roots that touch, a tip over a pond or the sea, and a small one before a fence. Each here with the plain block for it.
-local TREES = {[0x040] = 0x00F, [0x1FC] = 0x1D4, [0x1FD] = 0x1D5, [0x1F3] = 0x1E6, [0x1F2] = 0x1E7, [0x1FE] = 0x0A1, [0x1FF] = 0x0A1, [0x1F6] = 0x170, [0x1F7] = 0x170}
+-- The tree a secret base can be in, two blocks wide and two high, stands where a round one would. `SECRET` has its lower left
+-- block, before and after a player makes a base there.
+local SECRET = {[0x026] = true, [0x036] = true}
+local TREES = {[0x01E] = 0x1D6, [0x01F] = 0x1D7, [0x026] = 0x1E6, [0x027] = 0x1E7, [0x036] = 0x1E6, [0x037] = 0x1E7,
+  [0x040] = 0x00F, [0x1FC] = 0x1D4, [0x1FD] = 0x1D5, [0x1F3] = 0x1E6, [0x1F2] = 0x1E7, [0x1FE] = 0x0A1, [0x1FF] = 0x0A1, [0x1F6] = 0x170, [0x1F7] = 0x170}
 -- The rooms of Pokémon Centers, Marts and some houses have their corners cut off, with the slanted wall painted on their corner blocks.
 -- Those blocks get the plain wall and floor here, and `CORNERS` puts a wall across the corner. A potted plant's tips aren't painted on the
 -- wall behind it either: the plant stands there itself.
@@ -93,6 +97,8 @@ local ROCKS = {[0x15E] = {0x15E, 0x15F, 0x17A, 0x17C}, [0x348] = {0x348, 0x349, 
   [0x33B] = {0x33B, 0x33D, 0x17D, 0x17E}}
 -- Lava's blocks
 local LAVA = {[0x2BD] = true, [0x332] = true, [0x333] = true, [0x334] = true}
+-- The blocks with the railings of the Cycling Road's stairs, and the grass under them
+local STAIR_SIDES = {[0x33C] = 0x001, [0x33F] = 0x001, [0x364] = 0x001, [0x369] = 0x001, [0x36A] = 0x001, [0x37B] = 0x001}
 -- What the ground is made of
 local GROUND = {flat = true, cliff = true, flowers = true, water = true, caveWall = true}
 -- The block with nothing but the side of a cliff, where it isn't the common brown one
@@ -296,6 +302,17 @@ local function voxels(folder)
     ['lib/Gen3TileShape.lua'] = function(t)
       return swap(t, 'if behavior==0x61 then', "if behavior==0x61 and not (mid==0x21C and tostring(secondary):find('sootopolis_gym')) then")
     end,
+    -- The game draws the crown of a palm in Fortree three blocks wide, on a trunk not much higher than the trees around
+    ['lib/Gen3Fortree.lua'] = function(t)
+      return swap(swap(swap(t, 'M.UNDER=66', 'M.UNDER=46'), 'M.RISE=20', 'M.RISE=16'), 'M.CROWN_RX,M.CROWN_RZ=42,28', 'M.CROWN_RX,M.CROWN_RZ=26,20')
+    end,
+    -- The Cycling Road has no railing across the top of its stairs
+    ['lib/Gen3CyclingRoad.lua'] = function(t)
+      return swap(t, 'if open(0,1) then railing(', "if open(0,1) and (cells[c.cx..':'..(c.cy+1)] or c).mid~=0x2D4 then railing(")
+    end,
+    -- Two hedges side by side are two, with ground between them, as beside Petalburg's gym
+    ['lib/Gen3Canopy.lua'] = function(t) return swap(t, 'M.HEDGE_JOIN=6', 'M.HEDGE_JOIN=0') end,
+    ['lib/Gen3Outdoor.lua'] = function(t) return swap(t, 'M.HEDGE_JOIN=6', 'M.HEDGE_JOIN=0') end,
     -- Blocks of Magma Hideout's ground and cliffs with a glint on them are no rocks
     ['data/gen3_emerald_auto.lua'] = function(t)
       return swap(swap(swap(t, '0x319,0x323,0x32D,0x34D,', '0x319,'), '0x30D,0x312,0x313,0x318', '0x30D,0x318'),
@@ -632,7 +649,7 @@ local function voxels(folder)
     -- Lilycove Museum's partitions, whose tops are painted over the wall and the floor behind them: what they hide goes there, and `P.build`
     -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
     local hidden = {}
-    m.partitions, m.pines, m.stones, m.mounds = {}, {}, {}, {}
+    m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets = {}, {}, {}, {}, {}, {}
     for i = 1, w * raw.height do
       local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
       if raw.pair == 'general__lavaridge' and mid == 0x2D8 then m.pines[#m.pines + 1] = {x, y} end
@@ -642,6 +659,16 @@ local function voxels(folder)
         m.mounds[#m.mounds + 1] = {x = x, z = y, pair = raw.pair, middle = middle}
         -- The block with the top of the mouth stays: the arch in the cliff below is made from it
         for j = 0, 1 do for a = 0, 2 do if j == 0 or a ~= 1 or not open then hidden[(y + j) * w + x + a] = 0x271 end end end
+      end
+      if SECRET[mid] and raw.pair:sub(1, 9) == 'general__' then m.secrets[#m.secrets + 1] = {x, y} end
+      local under = Made.gymSign(raw.pair, mid, bit.band(blocks[i + w] or 0, 0x3FF))
+      if under then
+        m.signs[#m.signs + 1] = {x = x, z = y, pair = raw.pair, mid = mid, below = bit.band(blocks[i + w], 0x3FF)}
+        hidden[i - 1], hidden[i - 1 + w] = under, under
+      end
+      -- Those railings stand there themselves. The same blocks are the road's corners where no stairs are beside them
+      if raw.pair == 'general__mauville' and STAIR_SIDES[mid] and (bit.band(blocks[i - 1] or 0, 0x3FF) == 0x2D4 or bit.band(blocks[i + 1] or 0, 0x3FF) == 0x2D4) then
+        hidden[i - 1] = STAIR_SIDES[mid]
       end
       if Made.isStone(raw.pair, mid) then m.stones[#m.stones + 1] = {x = x, z = y, pair = raw.pair, mid = mid} end
       if raw.pair == 'building__lilycove_museum' and mid == 0x204 and bit.band(blocks[i + w] or 0, 0x3FF) == 0x20C then
@@ -810,8 +837,13 @@ local voxel, own, cover, seats
 -- Places where the voxel mod's height map isn't what the game draws: a cell and how high it is, in the map's own words (a level, or the way a
 -- slope rises, from and to)
 local LEVELS = {
-  -- The trees beside the Cycling Road stand on the ground, not on the road
-  EM_ROUTE110 = {{30, 12, 'o0'}, {24, 13, 'o0'}, {25, 13, 'o0'}, {25, 14, 'o0'}, {25, 15, 'o0'}, {25, 16, 'o0'}, {25, 17, 'o0'}, {25, 18, 'o0'}, {25, 19, 'o0'}, {29, 13, 'o0'}, {29, 14, 'o0'},
+  -- The trees to the right of two of Fortree's houses stand on the ground, not on the deck
+  EM_FORTREE_CITY = {{34, 2, 'o0'}, {34, 3, 'o0'}, {34, 4, 'o0'}, {39, 12, 'o0'}, {39, 13, 'o0'}, {39, 14, 'o0'}},
+  -- The rock beside the hot spring's steps is as high as the pool's edge
+  EM_LAVARIDGE_TOWN = {{7, 2, '0'}},
+  -- The railings of the Cycling Road's stairs start from the ground, and so do two corners and the trees beside the road
+  EM_ROUTE110 = {{20, 11, '0'}, {23, 11, '0'}, {20, 12, '0'}, {23, 12, '0'}, {20, 13, '0'}, {23, 13, '0'}, {27, 89, '0'}, {30, 89, '0'}, {27, 90, '0'}, {30, 90, '0'}, {27, 91, '0'}, {30, 91, '0'},
+    {25, 12, '0'}, {29, 12, '0'}, {30, 12, 'o0'}, {24, 13, 'o0'}, {25, 13, 'o0'}, {25, 14, 'o0'}, {25, 15, 'o0'}, {25, 16, 'o0'}, {25, 17, 'o0'}, {25, 18, 'o0'}, {25, 19, 'o0'}, {29, 13, 'o0'}, {29, 14, 'o0'},
     {29, 15, 'o0'}, {29, 16, 'o0'}, {29, 17, 'o0'}, {29, 18, 'o0'}, {29, 19, 'o0'}, {30, 14, 'o0'}, {30, 15, 'o0'}, {30, 16, 'o0'}, {30, 19, 'o0'}, {31, 13, 'o0'}},
   -- The thin end of the rock is as high as the rest
   EM_ROUTE105 = {{32, 46, 'W0:1'}, {33, 46, 'N0:1'}, {32, 47, 'W0:1'}, {32, 48, 'W0:1'}, {31, 49, 'NEo0:1'}, {32, 49, 'NWo0:1'}},
@@ -1043,11 +1075,16 @@ function P.build(id, module, padX, padZ, folder)
     end end
     if l.pair == 'building__mauville_gym' then coils = Made.planCoils(cells, l.pair, slot, H.Tiles.get(l.pair), Art, list) else boxes = Made.planBoxes(cells, l.pair, slot) end
   end
-  local stones, loose, stood, mounds = {}, {}, {}, {}
+  local stones, loose, stood, mounds, signs, secrets = {}, {}, {}, {}, {}, {}
   for name, at in pairs(outdoor and placed or EMPTY) do
     for _, s in ipairs(voxel.mapOf(name).stones) do
       local x, z = s.x + at.x, s.z + at.y
       if x >= x0 and x <= x1 and z >= z0 and z < z1 then stones[#stones + 1], stood[key(x, z)] = {x = x, z = z, pair = s.pair, mid = s.mid}, true end
+    end
+    for _, s in ipairs(voxel.mapOf(name).secrets) do secrets[key(s[1] + at.x, s[2] + at.y)] = true end
+    for _, s in ipairs(voxel.mapOf(name).signs) do
+      local x, z = s.x + at.x, s.z + at.y
+      if x >= x0 and x <= x1 and z >= z0 and z < z1 then signs[#signs + 1] = {x = x, z = z, pair = s.pair, mid = s.mid, below = s.below} end
     end
     for _, s in ipairs(voxel.mapOf(name).mounds) do
       local x, z = s.x + at.x, s.z + at.y
@@ -1055,9 +1092,12 @@ function P.build(id, module, padX, padZ, folder)
     end
     for _, s in ipairs(LOOSE[name] or EMPTY) do loose[#loose + 1] = {mid = s[1], x = s[2] + at.x, z = s[3] + at.y} end
   end
-  table.sort(stones, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end)
+  for _, things in ipairs({stones, mounds, signs}) do table.sort(things, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end) end
   stones = Made.planStones(g, Art, ground, stones, H.Tiles.get, list)
   mounds = Made.planMounds(Art, ground, mounds, H.Tiles.get, list)
+  signs = Made.planSigns(Art, ground, signs, H.Tiles.get, list)
+  -- The stairs down from the Cycling Road, which the voxel mod makes of one slab a block
+  local flights, flown = Made.planFlights(cellAt, ground, slot, x0, x1, z0, z1)
   local banked = {}
   for _, ledge in ipairs(ledges and ledges.list or EMPTY) do banked[key(ledge.x, ledge.z)] = ledge end
   function g:surface(x, z)
@@ -1080,6 +1120,7 @@ function P.build(id, module, padX, padZ, folder)
   end
 
   local function face(kind, a, b, c, d, where)
+    if flown[key(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))] then return end
     faces[#faces + 1] = {kind, a, b, c, d, where}
   end
   local liquids = {}
@@ -1180,6 +1221,24 @@ function P.build(id, module, padX, padZ, folder)
     end end
     return near or pair == 'general__lavaridge' and not outdoor and 0x271 or 0x071
   end
+  -- Which of a cell's places are in Fortree, also when it's seen from the routes beside it
+  local town = outdoor and placed.MAP_FORTREE_CITY
+  local function inTown(a, c)
+    local x, z = floor((a[1] + c[1]) / 32) - (town and town.x or 0), floor((a[3] + c[3]) / 32) - (town and town.y or 0)
+    return town and x >= 0 and z >= 0 and x < 40 and z < 20
+  end
+  -- How high the town's ground is here. The routes beside it have it at heights of their own.
+  local street = math.huge
+  if town then
+    for z = 0, 19 do for x = 0, 39 do
+      local c = cellAt(x + town.x, z + town.y)
+      if c and TOPS[c.mid] then street = min(street, c.base or 0) end
+    end end
+  end
+  -- The blocks of Fortree's houses that the voxel mod gives to the ground beside them, and the cells a house stands on
+  local PLANKS = {[0x233] = true, [0x23C] = true, [0x23E] = true, [0x256] = true}
+  local DECK = {}
+  for _, row in ipairs({0x22C, 0x234}) do for i = 0, 3 do DECK[row + i] = true end end
   local function tiles(part, mesh, mode)
     local ts = H.Tiles.get(part.pair)
     each(mesh, function(a, b, c, d)
@@ -1194,9 +1253,23 @@ function P.build(id, module, padX, padZ, folder)
         face(nil, a, b, c, d, {tile = {part.pair, ground, 0}, cu = gu, cv = gv, cols = ts.cols, rows = ts.rows})
         return
       end
+      -- The woods round Fortree are level, not as high as the town's edge beside them
+      if id == 'EM_FORTREE_CITY' and max(a[2], b[2], c[2], (d or c)[2]) < 32.1 and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
+        local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
+        if (x < 0 or z < 0 or x >= 40 or z >= 20) and TOPS[(cellAt(x, z) or EMPTY).mid] then
+          for _, q in ipairs({a, b, c, d}) do q[2] = 0 end
+        end
+      end
       if TOPS[mid] and woods[key(floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48))] then
         if mode == 2 then return end
         mid, layer = 1, 0
+      elseif PLANKS[mid] and part.pair == 'general__fortree' and inTown(a, c) and max(a[2], b[2], c[2], (d or c)[2]) - street < .5 then
+        -- The ground beside a tree house is grass, not the planks of its deck or bridge
+        if mode == 2 then return end
+        mid, layer = 1, 0
+      elseif mid ~= 0x23C and part.pair == 'general__fortree' and inTown(a, c) and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 and a[2] - street > 30 and DECK[(cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)) or EMPTY).mid] then
+        -- And the deck goes on beside the house
+        mid = 0x23C
       elseif l.pair == 'building__generic_building' and a[2] < .5 and b[2] < .5 and c[2] < .5 and (d or c)[2] < .5 then
         local on = cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))
         mid = on and RUG[on.mid] or mid
@@ -1261,6 +1334,14 @@ function P.build(id, module, padX, padZ, folder)
       end
       for _, w in ipairs(p.waters or EMPTY) do tiles(p, w.mesh, 'water') end
     end
+  end
+  -- The voxel mod has no ground under the first three rows of trees north of Fortree
+  if id == 'EM_FORTREE_CITY' then
+    local ts = H.Tiles.get(l.pair)
+    for z = -3, -1 do for x = 0, 36 do
+      local function at(i, j) return {(x + i) * 16, 0, (z + j) * 16, (1 + i) / ts.cols, j / ts.rows, 1} end
+      face(nil, at(0, 0), at(1, 0), at(1, 1), at(0, 1), {tile = {l.pair, 1, 0}, cu = 1, cv = 0, cols = ts.cols, rows = ts.rows})
+    end end
   end
   -- Papermon lights the glass in a building's front in the evening
   for _, b in ipairs(cache.buildingModels or EMPTY) do image(b.mesh, data(b.image), true) end
@@ -1342,7 +1423,8 @@ function P.build(id, module, padX, padZ, folder)
     local c, d = cellAt(x, z), cellAt(x, z + 1)
     if c and d and c.shape and d.shape and c.shape.kind == 'flat' and d.shape.kind == 'flat' and not g.setBack and not walls[key(x, z + 1)] then
       local high, low = c.base or 0, d.base or 0
-      if high - low > 4 then
+      -- One can see and walk under the part of Fortree's south rope bridge that crosses the path
+      if high - low > 4 and not (c.mid == 0x24E and c.pair == 'general__fortree') then
         local ts = H.Tiles.get(c.pair)
         local cu, cv = c.mid % ts.cols, floor(c.mid / ts.cols)
         local function at(i, y, v) return {(x + i) * 16, y, (z + 1) * 16, (cu + i) / ts.cols, (cv + v) / ts.rows, 1} end
@@ -2280,7 +2362,7 @@ function P.build(id, module, padX, padZ, folder)
       if not high or not low or high.bldModel or high.civic or high.behavior == 0x13 then return true end
       -- And a cave's way out is dark
       if low.mid == 0x2FE and low.pair == 'general__cave' then return true end
-      if domes[key(x, z)] or domes[key(u, v)] or domes[key(2 * x - u, 2 * z - v)] then return true end
+      if flown[key(x, z)] or flown[key(u, v)] or domes[key(x, z)] or domes[key(u, v)] or domes[key(2 * x - u, 2 * z - v)] then return true end
       -- A fence's foot is ground too, on top of a cliff, and so is the sea's own cliff
       local kind = high.shape and high.shape.kind
       return not (GROUND[kind] or kind == 'extrude' and low.shape and low.shape.kind == 'cliff' or kind == 'rock' and (high.mid == 0x17A or high.mid == 0x17C))
@@ -2456,6 +2538,8 @@ function P.build(id, module, padX, padZ, folder)
   if ledges then Made.makeLedges(g, m, ledges) end
   Made.makeStones(g, m, stones)
   Made.makeMounds(g, m, mounds)
+  Made.makeSigns(g, m, signs)
+  Made.makeFlights(m, flights)
   if boxes then Made.makeBoxes(g, m, boxes) end
   if coils then Made.makeCoils(g, m, coils, Art) end
 
@@ -2465,7 +2549,10 @@ function P.build(id, module, padX, padZ, folder)
     local sx, sz = px + g.originX, pz + g.originZ
     local n = own.hash(sx, sz)
     if what == 'tree' and treeV then
-      I.place(g, own.pines[1 + floor(n * 3)], px + (n - .5) * .084, py, pz, .92 * (.957 + .074 * n), .88 * (.936 + .135 * own.hash(sz, sx)), .92, x0, z0 + treeV + treeDown, .953 + .077 * own.hash(sx + 31, sz - 9))
+      local wide, tall, light = .92 * (.957 + .074 * n), .88 * (.936 + .135 * own.hash(sz, sx)), .953 + .077 * own.hash(sx + 31, sz - 9)
+      -- The one a secret base can be in is low, wide and dark, as the game draws it, so that players can tell it apart
+      if secrets[key(floor(px + .01) - 1, floor(pz))] then wide, tall, light = 1.02, .58, .74 end
+      I.place(g, own.pines[1 + floor(n * 3)], px + (n - .5) * .084, py, pz, wide, tall, .92, x0, z0 + treeV + treeDown, light)
       g:contact(px, pz, 1.3, 1.23, .84, py > .024 and py or nil)
     elseif what == 'grass' then
       I.place(g, cover.grass, px + .5, py, pz + .55 + .035 * math.sin(n * 19), 1, .92 + .16 * n, 1, x0 + s.u, z0 + s.v, 1)

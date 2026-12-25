@@ -20,6 +20,17 @@ namespace PapermonField;
 internal sealed class FieldContent : IWorldContent
 {
     private const int MapsKept = 8;
+
+    // Fog over the picture. The game draws its characters in front of it
+    private const string FogShader = """
+        shader_type canvas_item;
+        render_mode blend_premul_alpha;
+        uniform sampler2D people : filter_nearest;
+        void fragment() {
+            COLOR = texture(TEXTURE, UV) * (1.0 - texture(people, SCREEN_UV).a);
+        }
+        """;
+
     private readonly Mod _mod;
     private readonly ConcurrentDictionary<string, (Region Region, FieldEntry Entry)> _maps = [];
     private readonly ConcurrentDictionary<string, string> _keys = [];
@@ -40,9 +51,9 @@ internal sealed class FieldContent : IWorldContent
     private volatile MovingDoor? _door;
     private volatile string? _entering;
     private Task _animating = Task.CompletedTask;
-    private Texture2Drd? _picture;
-    private TextureRect? _screen, _overlay;
-    private ImageTexture? _falling;
+    private Texture2Drd? _picture, _people;
+    private TextureRect? _screen;
+    private Curtain? _fog, _front;
     private volatile Sky _sky = Sky.Clear;
     private Sky? _shownSky;
     private volatile float _sight = -1;
@@ -133,14 +144,11 @@ internal sealed class FieldContent : IWorldContent
         var layer = new CanvasLayer { Name = "Field" };
         layer.AddChild(_screen);
 
-        // The weather repeats over a window wider than the game's screen
-        _falling = ImageTexture.CreateFromImage(Image.CreateEmpty(SkyWeather.Width, SkyWeather.Height, false, Image.Format.Rgba8));
-        _overlay = new TextureRect
-        {
-            Texture = _falling, StretchMode = TextureRect.StretchModeEnum.Tile, TextureFilter = CanvasItem.TextureFilterEnum.Nearest, Visible = false,
-            MouseFilter = Control.MouseFilterEnum.Ignore, Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha },
-        };
-        layer.AddChild(_overlay);
+        _people = new Texture2Drd();
+        var air = new ShaderMaterial { Shader = new Godot.Shader { Code = FogShader } };
+        air.SetShaderParameter("people", _people);
+        _fog = new Curtain(layer, air);
+        _front = new Curtain(layer, new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha });
         var root = new Node3D { Name = "Papermon" };
         root.AddChild(layer);
 
@@ -279,7 +287,8 @@ internal sealed class FieldContent : IWorldContent
             _shownSight = _sight;
         }
 
-        var (dusk, shade) = _day.At(_hour, time);
+        var sky = _sky;
+        var (dusk, shade) = _day.At(sky.Drought ? -1 : _hour, time);
         var frame = new FieldFrame(camera.X * 16 - viewWidth / 2f, camera.Y * 16 - viewHeight / 2f, viewWidth, viewHeight, width, height, time, ActorPoses.From(sample.Actors, Door(map), _objects.GetValueOrDefault(_maps[key].Region.Id, Objects.None)))
         {
             Player = player is { Visible: true } ? ActorPoses.Place(player) : null,
@@ -290,6 +299,7 @@ internal sealed class FieldContent : IWorldContent
             Mosaic = leaving ? 0 : _pulse,
             Dusk = dusk,
             Shade = shade,
+            FindPeople = sky.Fog is not null,
         };
         if (_floor is { } floor)
         {
@@ -297,38 +307,23 @@ internal sealed class FieldContent : IWorldContent
         }
 
         Animate(map, _maps[key].Region);
-        Fall(scale, viewWidth, viewHeight);
+        Fall(sky, scale, viewWidth, viewHeight);
         RenderingServer.CallOnRenderThread(Callable.From(() => Draw(map, coming, frame)));
     }
 
-    private void Fall(float scale, int width, int height)
+    private void Fall(Sky sky, float scale, int width, int height)
     {
-        var sky = _sky;
-        if (_overlay is null || _falling is null || _screen is null)
-        {
-            return;
-        }
-
         if (!ReferenceEquals(sky, _shownSky))
         {
             _shownSky = sky;
-            _screen.SelfModulate = new Color(sky.Light, sky.Light, sky.Light);
-            _overlay.Visible = sky.Pixels is not null;
-            if (sky.Pixels is not null)
-            {
-                using var pixels = Image.CreateFromData(SkyWeather.Width, SkyWeather.Height, false, Image.Format.Rgba8, sky.Pixels);
-                _falling.Update(pixels);
-            }
+            _screen?.SelfModulate = new Color(sky.Light.R, sky.Light.G, sky.Light.B);
+            _fog?.Show(sky.Fog);
+            _front?.Show(sky.Front);
         }
 
-        // The game's own screen is in the middle of the view
-        int left = Repeat(width - SkyWeather.Width, SkyWeather.Width), top = Repeat(height - SkyWeather.Height, SkyWeather.Height);
-        _overlay.Position = new Vector2(left, top) * scale;
-        _overlay.Size = new Vector2(width - left, height - top);
-        _overlay.Scale = new Vector2(scale, scale);
+        _fog?.Fit(scale, width, height);
+        _front?.Fit(scale, width, height);
     }
-
-    private static int Repeat(int spare, int size) => spare <= 0 ? spare / 2 : spare / 2 % size - size;
 
     private Pose? Door(FieldMap map)
     {
@@ -503,12 +498,14 @@ internal sealed class FieldContent : IWorldContent
             if (_shown.IsValid && !_renderer.Fits(frame.Width, frame.Height))
             {
                 _picture.TextureRdRid = _shown = default;
+                _people?.TextureRdRid = default;
             }
 
             var picture = _renderer.Draw(map, frame);
             if (picture.Texture != _shown)
             {
                 _picture.TextureRdRid = _shown = picture.Texture;
+                _people?.TextureRdRid = _renderer.Seen?.Texture ?? default;
             }
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -533,6 +530,7 @@ internal sealed class FieldContent : IWorldContent
             _picture.TextureRdRid = default;
         }
 
+        _people?.TextureRdRid = default;
         foreach (var map in _uploaded)
         {
             map.Dispose();

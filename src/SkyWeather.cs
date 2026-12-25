@@ -7,27 +7,37 @@ using EmeraldExpansion.Sdk.Data;
 
 namespace PapermonField;
 
-/// <summary>What the game's weather puts over the field: a screenful of its sprites, ready to blend, and how much it dims the rest.</summary>
-/// <param name="Pixels">240 by 160 pixels, with their colours already multiplied by how much of them shows. Null when nothing falls.</param>
-internal sealed record Sky(byte[]? Pixels, float Light)
+/// <summary>What the game's weather puts over the field: its sprites, ready to blend, and how it lights the rest.</summary>
+/// <remarks>Each picture is 240 by 160 pixels, with their colours already multiplied by how much of them shows, or null.</remarks>
+/// <param name="Front">What falls in front of the characters.</param>
+/// <param name="Fog">What goes behind them.</param>
+/// <param name="Light">What each colour of the picture is multiplied by: below 1 in rain, above 1 in a drought.</param>
+internal sealed record Sky(byte[]? Front, byte[]? Fog, (float R, float G, float B) Light)
 {
-    public static readonly Sky Clear = new(null, 1);
+    public static readonly Sky Clear = new(null, null, (1, 1, 1));
+
+    /// <summary>Whether it's a drought, which the game shows as bright by night as by day.</summary>
+    public bool Drought { get; init; }
 }
 
 /// <summary>
-/// Reads the weather's own sprites (rain, fog, ash, snow, sand, clouds, bubbles) as the game places them on its screen. Papermon
-/// draws its engine's weather flat over the finished picture too.
+/// Reads the weather's own sprites (rain, fog, ash, snow, sand, bubbles) as the game places them on its screen. Papermon
+/// draws its engine's weather flat over the finished picture. Here the fog leaves the characters out.
 /// </summary>
 internal sealed class SkyWeather
 {
     public const int Width = 240, Height = 160;
-    private const int Sprites = 64, ObjTiles = 0x10000, MiddleShade = 16;
+    private const int Sprites = 64, ObjTiles = 0x10000, MiddleShade = 16, CharacterPriority = 2;
 
-    // The functions that move weather sprites (src/field_weather_effect.c), and whether the sprites are see-through
+    // The drought's tables have 16 shades of each colour, 4096 in all. This is where the middle grey is
+    private const uint DroughtTable = 0x2000, DroughtMiddle = 0x888 * 2;
+
+    // The functions that move weather sprites (src/field_weather_effect.c), and whether the sprites are see-through. The
+    // clouds of sunny weather aren't here: the game draws those behind nearly everything, and they show in little but water.
     private static readonly Dictionary<string, bool> Movers = new()
     {
         ["UpdateRainSprite"] = false, ["UpdateSnowflakeSprite"] = false, ["UpdateBubbleSprite"] = false, ["UpdateAshSprite"] = true,
-        ["UpdateCloudSprite"] = true, ["FogHorizontalSpriteCallback"] = true, ["UpdateFogDiagonalSprite"] = true, ["UpdateSandstormSprite"] = true,
+        ["FogHorizontalSpriteCallback"] = true, ["UpdateFogDiagonalSprite"] = true, ["UpdateSandstormSprite"] = true,
         ["UpdateSandstormSwirlSprite"] = true, ["WaitSandSwirlSpriteEntrance"] = true,
     };
 
@@ -35,7 +45,7 @@ internal sealed class SkyWeather
         [(8, 8), (16, 16), (32, 32), (64, 64), (16, 8), (32, 8), (32, 16), (64, 32), (8, 16), (8, 32), (16, 32), (32, 64)];
 
     private readonly Dictionary<uint, bool> _movers = [];
-    private readonly uint _sprites, _weather, _shades, _palettes;
+    private readonly uint _sprites, _weather, _shades, _drought, _palettes;
 
     public SkyWeather(ExpansionGame game)
     {
@@ -50,6 +60,7 @@ internal sealed class SkyWeather
         game.Symbols.TryGetAddress("gSprites", out _sprites);
         game.Symbols.TryGetAddress("gWeather", out _weather);
         game.Symbols.TryGetAddress("sDarkenedContrastColorMaps", out _shades);
+        game.Symbols.TryGetAddress("sDroughtWeatherColors", out _drought);
         // These have the time of day in them
         game.Symbols.TryGetAddress("gPlttBufferFaded", out _palettes);
     }
@@ -64,9 +75,9 @@ internal sealed class SkyWeather
 
         var weather = new WeatherView(_weather);
         int shade = weather.ColorMapIndex;
-        float light = shade > 0 && _shades != 0 ? Guest.Memory.Read8(_shades + (uint)((shade - 1) * 32 + MiddleShade)) / (float)MiddleShade : 1;
+        var light = Light(shade);
         float show = Math.Min(1, weather.CurrBlendEVA / 16f), under = Math.Min(1, weather.CurrBlendEVB / 16f);
-        uint[]? screen = null;
+        uint[]? front = null, fog = null;
 
         // Sprites earlier in the table are in front of later ones
         for (int i = Sprites - 1; i >= 0; i--)
@@ -74,12 +85,34 @@ internal sealed class SkyWeather
             var sprite = SpriteView.ElementAt(_sprites, i);
             if (sprite.InUse != 0 && sprite.Invisible == 0 && _movers.TryGetValue(sprite.Callback & ~1u, out bool clear))
             {
+                // Underwater, bubbles go in front of the characters and the haze behind them
+                ref var screen = ref (Guest.Memory.Read16(sprite.Oam.Address + 4) >> 10 & 3) >= CharacterPriority ? ref fog : ref front;
                 screen ??= new uint[Width * Height];
                 Draw(screen, sprite.Oam.Address, clear ? show : 1, clear ? 1 - under : 1);
             }
         }
 
-        return screen is null && light == 1 ? Sky.Clear : new Sky(screen is null ? null : MemoryMarshal.AsBytes(screen.AsSpan()).ToArray(), light);
+        return front is null && fog is null && shade == 0 ? Sky.Clear : new Sky(Bytes(front), Bytes(fog), light) { Drought = shade < 0 };
+
+        static byte[]? Bytes(uint[]? screen) => screen is null ? null : MemoryMarshal.AsBytes(screen.AsSpan()).ToArray();
+    }
+
+    // What the game's own table for this weather makes of the middle grey
+    private (float R, float G, float B) Light(int shade)
+    {
+        if (shade > 0 && _shades != 0)
+        {
+            float dark = Guest.Memory.Read8(_shades + (uint)((shade - 1) * 32 + MiddleShade)) / (float)MiddleShade;
+            return (dark, dark, dark);
+        }
+
+        if (shade < 0 && _drought != 0)
+        {
+            int bright = Guest.Memory.Read16(_drought + (uint)(-shade - 1) * DroughtTable + DroughtMiddle);
+            return ((bright & 31) / (float)MiddleShade, (bright >> 5 & 31) / (float)MiddleShade, (bright >> 10 & 31) / (float)MiddleShade);
+        }
+
+        return (1, 1, 1);
     }
 
     private void Draw(uint[] screen, uint oam, float show, float hide) =>

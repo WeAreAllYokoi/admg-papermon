@@ -157,8 +157,18 @@ internal sealed class FieldRenderer : IDisposable
         Blur(_blur[4], on.View, on.Ping, step * frame.Height / frame.Width, 0);
         Blur(_blur[5], on.Ping, on.Pong, 0, step);
         Lens(view, frame, at, crop, on);
+        if (frame.FindPeople)
+        {
+            _scene.Begin(on.People, on.Depth, new Color(0, 0, 0, 0), false);
+            _people.DrawSeen(_scene);
+            _scene.End();
+        }
+
         return on.Final;
     }
+
+    /// <summary>Where the last frame's characters are seen, in its alpha, when it was asked for.</summary>
+    public Target? Seen => _screens?.People;
 
     private static float LensScale(SceneView view) => MathF.Min(1, (view.Indoors ? 9.6f : 9.35f) / view.Height);
 

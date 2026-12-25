@@ -1,8 +1,9 @@
 -- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 
--- Things in Hoenn that get a shape of their own: Papermon's low grassy banks for the ledges, the six-sided boxes of Trainer Hill's mazes,
--- the coils of Mauville's gym, the stones for hopping on a bike, the rock over Jagged Pass's cave and the sides of
--- the ground. Each but the last has a `plan`, which asks for the pictures it needs, and a `make`, once the sheet is laid out.
+-- Things in Hoenn that get a shape of their own: Papermon's low grassy banks for the ledges, the six-sided boxes of
+-- Trainer Hill's mazes, the coils of Mauville's gym, the stones for hopping on a bike, the rock over Jagged Pass's cave,
+-- the signs beside the gyms, the Cycling Road's stairs and the sides of the ground. Each but the last has a `plan`, which
+-- asks for the pictures it needs, and a `make`, once the sheet is laid out.
 local abs, floor, min, max, sqrt, pi = math.abs, math.floor, math.min, math.max, math.sqrt, math.pi
 local M = {}
 
@@ -590,6 +591,144 @@ function M.makeMounds(g, m, mounds)
       way[2] = way[2] + .2
       sheet(m, ring == RINGS - 1 and {a, b, c} or {a, b, c, d}, way, 0, box)
     end end
+  end
+end
+
+-- The signs beside the gyms ------------------------------------------------------------------------------------------------------------
+
+-- One is painted on two blocks, one above the other: the upper, the lower and the ground they stand on. The signs of Rustboro,
+-- Lavaridge and Fortree have blocks of their own, which the voxel mod shows whole.
+local SIGNS = {{0x130, 0x131, 0x001}, {0x208, 0x210, 0x124, 'general__dewford'}}
+-- The row of the upper block where it starts, and what it measures in pixels: the board, and the foot below it
+local HEAD, BOARD, LIFT = 9, 18, 4
+
+-- The ground under a sign whose upper block is `mid`, or nothing when it isn't one
+function M.gymSign(pair, mid, below)
+  for _, s in ipairs(SIGNS) do
+    if mid == s[1] and below == s[2] and (s[4] or pair) == pair and pair:sub(1, 9) == 'general__' then return s[3] end
+  end
+end
+
+-- `list` has {x, z, pair, mid, below}, with the place of the upper block
+function M.planSigns(Art, height, list, tiles, pictures)
+  local made = {}
+  for _, s in ipairs(list) do
+    local at = s.pair .. s.mid
+    if not made[at] then
+      local ts, data = tiles(s.pair), love.image.newImageData(16, 23)
+      local top, low = Art.tile(ts, s.mid), Art.tile(ts, s.below)
+      local edge = Art.pixel(ts, top, 1, 13)
+      for j = 0, 22 do for i = 0, 15 do
+        local ink = j < 16 - HEAD and Art.pixel(ts, top, i, j + HEAD) or Art.pixel(ts, low, i, j - 16 + HEAD)
+        -- The board's round corners get its edge's colour
+        if j == 0 and (i < 3 or i > 13) or (j == 1 or j == BOARD - 1) and (i < 2 or i > 14) then ink = edge end
+        data:setPixel(i, j, floor(ink / 65536) % 256 / 255, floor(ink / 256) % 256 / 255, ink % 256 / 255, 1)
+      end end
+      made[at] = {data = data, w = 16, h = 23}
+      pictures[#pictures + 1] = made[at]
+    end
+    s.picture, s.y = made[at], height(s.x * 16 + 8, s.z * 16 + 24)
+  end
+  return list
+end
+
+function M.makeSigns(g, m, signs)
+  for _, s in ipairs(signs) do
+    local u, v = s.picture.x / 16, s.picture.y / 16
+    -- A box in pixels from the lower block's north-west, with the part of the picture its front has, and one pixel for
+    -- the rest
+    local function box(x1, y1, z1, x2, y2, z2, front, rest)
+      local function corner(x, y, z, a, b) return {s.x + x / 16, s.y + y / 16, s.z + 1 + z / 16, u + a / 16, v + b / 16} end
+      local r, part = {u + rest[1] / 16, v + rest[2] / 16, u + (rest[1] + 1) / 16, v + (rest[2] + 1) / 16}, {u + front[1] / 16, v + front[2] / 16, u + front[3] / 16, v + front[4] / 16}
+      local a, b = rest[1] + .5, rest[2] + .5
+      sheet(m, {corner(x1, y2, z2, front[1], front[2]), corner(x2, y2, z2, front[3], front[2]), corner(x2, y1, z2, front[3], front[4]), corner(x1, y1, z2, front[1], front[4])}, {0, 0, 1}, 0, part)
+      sheet(m, {corner(x1, y2, z1, a, b), corner(x2, y2, z1, a, b), corner(x2, y2, z2, a, b), corner(x1, y2, z2, a, b)}, {0, 1, 0}, 0, r)
+      sheet(m, {corner(x1, y2, z1, a, b), corner(x1, y2, z2, a, b), corner(x1, y1, z2, a, b), corner(x1, y1, z1, a, b)}, {-1, 0, 0}, 0, r)
+      sheet(m, {corner(x2, y2, z1, a, b), corner(x2, y2, z2, a, b), corner(x2, y1, z2, a, b), corner(x2, y1, z1, a, b)}, {1, 0, 0}, 0, r)
+      sheet(m, {corner(x1, y2, z1, a, b), corner(x2, y2, z1, a, b), corner(x2, y1, z1, a, b), corner(x1, y1, z1, a, b)}, {0, 0, -1}, 0, r)
+    end
+    box(1, LIFT, 6, 16, LIFT + BOARD, 9, {1, 0, 16, BOARD}, {1, 4})
+    box(5, 1, 6.5, 12, LIFT, 8.5, {5, BOARD, 12, BOARD + 3}, {5, BOARD + 1})
+    box(2, 0, 5, 15, 2, 10, {3, BOARD + 2, 14, BOARD + 3}, {4, BOARD + 2})
+    g:contact(s.x + .53, s.z + 1.5, 1.1, .6, .5, s.y > .024 and s.y or nil)
+  end
+end
+
+-- The stairs from the Cycling Road down to the ground ----------------------------------------------------------------------------------
+
+-- The block that is all steps, the one with the railing, and how many steps a block has. Then three pixels of the railing:
+-- its blue, its pale side and the grey under it
+local FLIGHT, RAILING, TREADS = {'general__mauville', 0x2D4}, 0x36A, 8
+local BLUE, PALE, GREY = {5, 6}, {2, 6}, {0, 6}
+
+-- `cellAt` gives a map's cell, `height` the ground's height at a pixel. Also gives the cells the stairs are on.
+function M.planFlights(cellAt, height, slot, x0, x1, z0, z1)
+  local list, on = {}, {}
+  local function is(x, z) local c = cellAt(x, z) return c and c.pair == FLIGHT[1] and c.mid == FLIGHT[2] end
+  for z = z0, z1 do for x = x0, x1 do
+    if is(x, z) and not is(x - 1, z) and not is(x, z - 1) then
+      local wide, deep = 1, 1
+      while is(x + wide, z) do wide = wide + 1 end
+      while is(x, z + deep) do deep = deep + 1 end
+      local high, low = height(x * 16 + 8, z * 16 - 8), height(x * 16 + 8, (z + deep) * 16 + 8)
+      if high - low > .5 then
+        list[#list + 1] = {x = x, z = z, wide = wide, deep = deep, high = high, low = low, steps = slot(FLIGHT[1], FLIGHT[2], 0), railing = slot(FLIGHT[1], RAILING, 0)}
+        for j = 0, deep - 1 do for i = 0, wide - 1 do on[(x + i) .. ':' .. (z + j)] = true end end
+      end
+    end
+  end end
+  return list, on
+end
+
+function M.makeFlights(m, flights)
+  for _, f in ipairs(flights) do
+    local n = f.deep * TREADS
+    local rise, run = (f.high - f.low) / n, 1 / TREADS
+    local function plain(pixel) return f.railing.u + (pixel[1] + .5) / 16, f.railing.v + (pixel[2] + .5) / 16 end
+    local function quad(way, pixel, ...)
+      local u, v = plain(pixel)
+      local corners = {}
+      for k, p in ipairs({...}) do corners[k] = {p[1], p[2], p[3], u, v} end
+      sheet(m, corners, way, 0, {u - .5 / 16, v - .5 / 16, u + .5 / 16, v + .5 / 16})
+    end
+    for k = 0, n - 1 do
+      local y, z, row = f.high - (k + 1) * rise, f.z + k * run, k % TREADS * 2
+      for i = 0, f.wide - 1 do
+        local x, u, v = f.x + i, f.steps.u, f.steps.v
+        -- The riser gets the dark row of the picture and the tread the light one
+        local function strip(way, a, b, c, d, r)
+          sheet(m, {{a[1], a[2], a[3], u, v + r / 16}, {b[1], b[2], b[3], u + 1, v + r / 16}, {c[1], c[2], c[3], u + 1, v + (r + 1) / 16}, {d[1], d[2], d[3], u, v + (r + 1) / 16}}, way, 0,
+            {u, v + r / 16, u + 1, v + (r + 1) / 16})
+        end
+        strip({0, 0, 1}, {x, y + rise, z}, {x + 1, y + rise, z}, {x + 1, y, z}, {x, y, z}, row + 1)
+        strip({0, 1, 0}, {x, y, z}, {x + 1, y, z}, {x + 1, y, z + run}, {x, y, z + run}, row)
+      end
+      for _, side in ipairs({{f.x, -1}, {f.x + f.wide, 1}}) do
+        quad({side[2], 0, 0}, GREY, {side[1], y, z}, {side[1], y, z + run}, {side[1], f.low, z + run}, {side[1], f.low, z})
+      end
+    end
+    -- A railing on each side: two rails that go down with the steps, and a post every half block
+    local slope = (f.high - f.low) / f.deep
+    for _, side in ipairs({{f.x - 1 / 16, f.x + 1 / 16}, {f.x + f.wide - 1 / 16, f.x + f.wide + 1 / 16}}) do
+      local a, b = side[1], side[2]
+      local function rail(up, thick, pixel)
+        local y1, y2, zz = f.high + up / 16, f.low + up / 16, f.z + f.deep
+        local t = thick / 16
+        quad({0, 1, .3}, pixel, {a, y1, f.z}, {b, y1, f.z}, {b, y2, zz}, {a, y2, zz})
+        quad({-1, 0, 0}, pixel, {a, y1, f.z}, {a, y2, zz}, {a, y2 - t, zz}, {a, y1 - t, f.z})
+        quad({1, 0, 0}, pixel, {b, y1, f.z}, {b, y2, zz}, {b, y2 - t, zz}, {b, y1 - t, f.z})
+        quad({0, 0, 1}, pixel, {a, y2, zz}, {b, y2, zz}, {b, y2 - t, zz}, {a, y2 - t, zz})
+      end
+      rail(11, 2, BLUE)
+      rail(6, 1, PALE)
+      for k = 0, f.deep * 2 do
+        local z = min(f.z + k / 2, f.z + f.deep - 1 / 16)
+        local y = f.high - (z - f.z) * slope
+        quad({0, 0, 1}, PALE, {a, y + 9 / 16, z + 1 / 16}, {b, y + 9 / 16, z + 1 / 16}, {b, max(f.low, y - 2 / 16), z + 1 / 16}, {a, max(f.low, y - 2 / 16), z + 1 / 16})
+        quad({-1, 0, 0}, PALE, {a, y + 9 / 16, z}, {a, y + 9 / 16, z + 1 / 16}, {a, max(f.low, y - 2 / 16), z + 1 / 16}, {a, max(f.low, y - 2 / 16), z})
+        quad({1, 0, 0}, PALE, {b, y + 9 / 16, z}, {b, y + 9 / 16, z + 1 / 16}, {b, max(f.low, y - 2 / 16), z + 1 / 16}, {b, max(f.low, y - 2 / 16), z})
+      end
+    end
   end
 end
 

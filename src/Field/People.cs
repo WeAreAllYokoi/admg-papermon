@@ -91,6 +91,9 @@ internal sealed class People(Gpu gpu)
         }
     }
 
+    /// <summary>Marks the visible part of every character and thing in the picture's alpha.</summary>
+    public void DrawSeen(Pass pass) => Draw(pass, new Ink(Blend.Replace, DepthUse.TestEqual, 8), true);
+
     private void Things(Pass pass, Ink ink)
     {
         foreach (var (vertices, indices, _) in _things)
