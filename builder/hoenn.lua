@@ -152,6 +152,14 @@ local function voxels(folder)
     text, b = text:gsub('local u,t=%(uv%[1%]%[1%]%+uv%[2%]%[1%]%)%*%.5,uv%[1%]%[2%]%+%(uv%[3%]%[2%]%-uv%[1%]%[2%]%)%*%.8\n', '\n')
     text, c = text:gsub('swatch%(c%.ts,u,t%)%)\n  end\n end end', 'foot)\n  end\n end end')
     assert(a == 1 and b == 1 and c == 1, "the voxel mod has changed: the labs' walls")
+    -- Higher ground seen from behind keeps the line the game draws along its edge, which says why it covers what stands behind it
+    text, a = text:gsub('sh%.groundMid=0x001;c%.shape=sh', 'sh.groundMid=0x002;c.shape=sh')
+    assert(a == 1, 'the voxel mod has changed: the edges of higher ground')
+    -- A boulder right behind such an edge stands nearly as high as it, so that all of it shows, as the game draws it. Its foot,
+    -- out of sight, stays on the ground.
+    text = swap(text, "V.require('Gen3Cave').rock(c,function(v,t,shade,anchor)", "local edge=cells[c.cx..':'..(c.cy+1)]\n"
+      .. "   local up=edge and edge.mid==0x002 and edge.primary=='general' and (edge.base or 0)-(c.base or 0)-3 or 0\n"
+      .. "   V.require('Gen3Cave').rock(c,function(v,t,shade,anchor)if up>5 then for _,p in ipairs(v)do if p[2]>0 then p[2]=p[2]+up end end end ")
     -- The heights it sets for a ship's decks, a roof and the Battle Pyramid are written over again by the ones from before
     -- The Trick House's fourth puzzle and Trainer Hill's mazes have one level floor, whose low walls it takes for the edges of higher ground
     text, a = text:gsub("\n V%.require%('Gen3Blocks'%)%.restoreHeights%(cells%)\n", "\n if def and (def.id=='EM_ROUTE110_TRICK_HOUSE_PUZZLE4' or def.id:find('^EM_TRAINER_HILL_[1-4]F$')) then\n"
@@ -601,10 +609,17 @@ local function voxels(folder)
     -- Lilycove Museum's partitions, whose tops are painted over the wall and the floor behind them: what they hide goes there, and `P.build`
     -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
     local hidden = {}
-    m.partitions, m.pines, m.stones = {}, {}, {}
+    m.partitions, m.pines, m.stones, m.mounds = {}, {}, {}, {}
     for i = 1, w * raw.height do
       local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
       if raw.pair == 'general__lavaridge' and mid == 0x2D8 then m.pines[#m.pines + 1] = {x, y} end
+      local middle, open
+      if raw.pair == 'general__lavaridge' then middle, open = Made.mound(function(a, b) return bit.band(blocks[(y + b) * w + x + a + 1] or 0, 0x3FF) end) end
+      if middle then
+        m.mounds[#m.mounds + 1] = {x = x, z = y, pair = raw.pair, middle = middle}
+        -- The block with the top of the mouth stays: the arch in the cliff below is made from it
+        for j = 0, 1 do for a = 0, 2 do if j == 0 or a ~= 1 or not open then hidden[(y + j) * w + x + a] = 0x271 end end end
+      end
       if Made.isStone(raw.pair, mid) then m.stones[#m.stones + 1] = {x = x, z = y, pair = raw.pair, mid = mid} end
       if raw.pair == 'building__lilycove_museum' and mid == 0x204 and bit.band(blocks[i + w] or 0, 0x3FF) == 0x20C then
         local from = y
@@ -767,10 +782,36 @@ for _, room in ipairs({'ROOM_NORMAL', 'ROOM_WILD_MONS', 'THREE_PATH_ROOM', 'LOBB
 -- How high the stairs in the Elite Four's halls are at a row of the picture: 24 pixels at the platform, none at the way in
 local function SLOPE(z, deep) return 24 * (1 - max(0, min(1, (z - 80) / (deep - 80)))) end
 local voxel, own, cover, seats
-function P.levels() return voxel.V.data('gen3_heightmaps') end
+-- Places where the voxel mod's height map isn't what the game draws: a cell and how high it is, in the map's own words (a level, or the way a
+-- slope rises, from and to)
+local LEVELS = {
+  EM_JAGGED_PASS = {
+    -- The ground under the rock over the cave, which has a shape of its own (made.lua)
+    {15, 16, 'N4:5'}, {16, 16, 'N4:5'}, {17, 16, 'N4:5'}, {15, 17, '4'}, {16, 17, '4'}, {17, 17, '4'},
+    -- The way beside the fence is as high as the ground to its left
+    {13, 13, 'sN5.5:6'}, {13, 14, 'N5:5.5'}, {13, 15, '5'}, {13, 16, 'N4:5'},
+    -- The ground south of the ledge with the bike stones is lower than what's north of it, and the cliff beside them goes up to the ground east of it
+    {18, 28, 'N1.5:2'}, {19, 28, 'W1.5:2'}, {20, 27, '2'}, {21, 27, '2'}, {22, 27, '2'}, {23, 27, '2'},
+    {20, 28, '1.5'}, {21, 28, '1.5'}, {18, 29, '1.5'}, {19, 29, '1.5'}, {20, 29, '1.5'}, {21, 29, '1.5'}, {19, 30, '1.5'}, {20, 30, '1.5'}, {21, 30, '1.5'},
+    {22, 28, 'E1.5:2'}, {22, 29, 'E1.5:2'}, {22, 30, 'E1.5:2'},
+  },
+}
+function P.levels()
+  local maps = voxel.V.data('gen3_heightmaps')
+  for id, cells in pairs(LEVELS) do
+    local map, tokens = maps[id], {}
+    if map then
+      for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+      for _, c in ipairs(cells) do tokens[c[2] * map[1] + c[1] + 1] = c[3] end
+      map[3] = table.concat(tokens, ' ')
+    end
+  end
+  return maps
+end
 function P.build(id, module, padX, padZ, folder)
   do
     voxel = voxels(folder)
+    P.levels()
     if not cover then own, cover, seats = models(module) end
     local back, rooms = voxel.V.require('InteriorDiorama').BACK_BY_MAP, voxel.V.require('Gen3EmeraldInteriors')
     -- The top row of these rooms' pictures is empty: the back wall stands in front of it
@@ -966,16 +1007,21 @@ function P.build(id, module, padX, padZ, folder)
     end end
     if l.pair == 'building__mauville_gym' then coils = Made.planCoils(cells, l.pair, slot, H.Tiles.get(l.pair), Art, list) else boxes = Made.planBoxes(cells, l.pair, slot) end
   end
-  local stones, loose, stood = {}, {}, {}
+  local stones, loose, stood, mounds = {}, {}, {}, {}
   for name, at in pairs(outdoor and placed or EMPTY) do
     for _, s in ipairs(voxel.mapOf(name).stones) do
       local x, z = s.x + at.x, s.z + at.y
       if x >= x0 and x <= x1 and z >= z0 and z < z1 then stones[#stones + 1], stood[key(x, z)] = {x = x, z = z, pair = s.pair, mid = s.mid}, true end
     end
+    for _, s in ipairs(voxel.mapOf(name).mounds) do
+      local x, z = s.x + at.x, s.z + at.y
+      if x >= x0 and x <= x1 and z >= z0 and z < z1 then mounds[#mounds + 1] = {x = x, z = z, pair = s.pair, middle = s.middle} end
+    end
     for _, s in ipairs(LOOSE[name] or EMPTY) do loose[#loose + 1] = {mid = s[1], x = s[2] + at.x, z = s[3] + at.y} end
   end
   table.sort(stones, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end)
   stones = Made.planStones(g, Art, ground, stones, H.Tiles.get, list)
+  mounds = Made.planMounds(Art, ground, mounds, H.Tiles.get, list)
   local banked = {}
   for _, ledge in ipairs(ledges and ledges.list or EMPTY) do banked[key(ledge.x, ledge.z)] = ledge end
   function g:surface(x, z)
@@ -2268,6 +2314,7 @@ function P.build(id, module, padX, padZ, folder)
   end
   if ledges then Made.makeLedges(g, m, ledges) end
   Made.makeStones(g, m, stones)
+  Made.makeMounds(g, m, mounds)
   if boxes then Made.makeBoxes(g, m, boxes) end
   if coils then Made.makeCoils(g, m, coils, Art) end
 

@@ -42,7 +42,7 @@ internal static class ActorPoses
             {
                 bool player = actor.Role == ActorRole.Player;
                 var pose = Make(actor, picture, PoseKind.Character) with { Player = player, Mounted = player && surfing };
-                poses.Add(player ? pose : AsObject(pose, objects));
+                poses.Add(Grounded(player ? pose : AsObject(pose, objects)));
             }
             else if (actor.Id.ToString() == Emote)
             {
@@ -88,6 +88,20 @@ internal static class ActorPoses
         return objects.Solid.TryGetValue(key, out var thing)
             ? pose with { Solid = thing, Width = thing.Width, Height = thing.Height, Pixels = thing.Picture }
             : pose with { Lifeless = objects.Flat.Contains(key) };
+    }
+
+    // A sprite in the game's doubled box reaches below the ground with rows that are empty. Without them its picture ends at its feet, where its
+    // shadow starts.
+    private static Pose Grounded(Pose pose)
+    {
+        int below = Math.Min(Poses.FootGap(pose), (int)MathF.Round(pose.OffsetY));
+        if (pose.Solid is not null || below <= 0)
+        {
+            return pose;
+        }
+
+        int height = pose.Height - below;
+        return pose with { Height = height, Pixels = pose.Pixels[..(height * pose.Width * 4)], OffsetY = pose.OffsetY - below };
     }
 
     private static Pose Make(SceneActor actor, PresentationImage picture, PoseKind kind)

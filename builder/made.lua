@@ -1,7 +1,8 @@
 -- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 
 -- Things in Hoenn that get a shape of their own: Papermon's low grassy banks for the ledges, the six-sided boxes of Trainer Hill's mazes,
--- and the coils of Mauville's gym. Each has a `plan`, which asks for the pictures it needs, and a `make`, once the sheet is laid out.
+-- the coils of Mauville's gym, the stones for hopping on a bike and the rock over Jagged Pass's cave. Each has a `plan`, which asks
+-- for the pictures it needs, and a `make`, once the sheet is laid out.
 local abs, floor, min, max, sqrt, pi = math.abs, math.floor, math.min, math.max, math.sqrt, math.pi
 local M = {}
 
@@ -86,7 +87,8 @@ function M.planLedges(g, Art, height, slot)
     local side = bends[k] == 'east' and 1 or bends[k] == 'west' and -1
     if side then
       local function level(i, j) return at(x + i, z + j) and height((x + i) * 16 + 8, (z + j) * 16 + 8) end
-      local high, beside, above = level(-side, -1), level(-side, 0), level(0, -1)
+      local beside, under = level(-side, 0), DROPS[first[g.key(x - side, z - 1)]]
+      local high, above = under and beside or level(-side, -1), under and beside or level(0, -1)
       if not (high and beside and above and abs(high - beside) < .03 and abs(high - above) < .03 and high - (level(side, 1) or high) < .54) then
 rough[k] = -1
         for _, d in ipairs({{side, 0}, {-side, 0}, {0, 1}}) do
@@ -103,7 +105,9 @@ rough[k] = -1
       local function level(i, j) return at(x + i, z + j) and height((x + i) * 16 + 8, (z + j) * 16 + 8) end
       local side = (kind == EAST or kind == SOUTHEAST or kind == 'east') and 1 or (kind == WEST or kind == SOUTHWEST or kind == 'west') and -1 or 0
       local down = kind ~= EAST and kind ~= WEST
-      local high, low = level(-side, down and -1 or 0), level(side, down and 1 or 0)
+      -- Right under another ledge, the ground a turn is cut into is that one's foot, which is as high as the ground beside the turn
+      local under = bends[g.key(x, z)] and DROPS[first[g.key(x - side, z - 1)]]
+      local high, low = level(-side, down and not under and -1 or 0), level(side, down and 1 or 0)
       -- Where the ground is up to half a block lower on the other side, or a block along a straight run, the bank's rock goes down to it
       if high and low and high - low > -.03 and high - low < (rough[g.key(x, z)] or straight(x, z) and 1.04 or .54) then
         -- The ground it's cut into, which is the block around it that has the colours of its high side
@@ -530,6 +534,62 @@ function M.makeStones(g, m, stones)
       sheet(m, ring == UP - 1 and {a, b, c} or {a, b, c, d}, way, 0, box)
     end end
     g:contact(s.x, s.z + .06, .9, .8, .5, s.y > .024 and s.y or nil)
+  end
+end
+
+-- The rock over a cave's mouth ---------------------------------------------------------------------------------------------------------
+
+-- It's painted three blocks wide and two deep, on top of the cliff that has the mouth
+local MOUND, MOUTH, SHUT = {{0x268, 0x269, 0x26A}, {0x278, nil, 0x27A}}, 0x256, 0x274
+local ACROSS, BACK, SIDES, RINGS = 1.44, 1, 24, 7
+local TALLEST = 1.5
+
+-- The block in its middle, which has the top of the mouth or, while the cave is shut, more rock. Nothing when it isn't one.
+function M.mound(at)
+  local middle = at(1, 1)
+  if middle ~= MOUTH and middle ~= SHUT then return nil end
+  for j = 1, 2 do for i = 1, 3 do if MOUND[j][i] and at(i - 1, j - 1) ~= MOUND[j][i] then return nil end end end
+  return middle, middle == MOUTH
+end
+
+-- `list` has {x, z, pair, middle}, with the place of its block at the north-west
+function M.planMounds(Art, height, list, tiles, pictures)
+  for _, s in ipairs(list) do
+    local ts, data = tiles(s.pair), love.image.newImageData(48, 32)
+    local function pixel(i, j) return Art.pixel(ts, Art.tile(ts, MOUND[floor(j / 16) + 1][floor(i / 16) + 1] or s.middle), i % 16, j % 16) end
+    for j = 0, 31 do for i = 0, 47 do
+      local ink = pixel(i, j)
+      -- The mouth reaches up into the picture, but it's in the cliff: there the rock beside it goes on
+      if ink % 256 >= floor(ink / 65536) % 256 then ink = pixel(i < 24 and i - 10 or i + 10, j) end
+      data:setPixel(i, j, floor(ink / 65536) % 256 / 255, floor(ink / 256) % 256 / 255, ink % 256 / 255, 1)
+    end end
+    s.picture = {data = data, w = 48, h = 32}
+    pictures[#pictures + 1] = s.picture
+    s.y = height(s.x * 16 + 24, s.z * 16 + 28)
+  end
+  return list
+end
+
+function M.makeMounds(g, m, mounds)
+  for _, s in ipairs(mounds) do
+    local u, v = s.picture.x / 16, s.picture.y / 16
+    local box = {u, v, u + 3, v + 2}
+    -- Half a flattened ball. Its front ends straight above the cliff's edge, and its picture has it seen from above and in front.
+    local function at(ring, n)
+      local up, turn = pi / 2 * ring / RINGS, 2 * pi * n / SIDES
+      local a, b, c = math.cos(up) * math.sin(turn), math.sin(up), math.cos(up) * math.cos(turn)
+      local x, y, z = a * ACROSS, b * TALLEST, c * BACK
+      local down = 1 + z - y * .55
+      return {s.x + 1.5 + x, s.y + y, s.z + .98 + z, u + max(.06, min(2.94, 1.5 + x)), v + max(.12, min(1.94, down + .06))}, {a / ACROSS, b / TALLEST + .02, c / BACK}
+    end
+    for ring = 0, RINGS - 1 do for n = 0, SIDES - 1 do
+      local a, way = at(ring, n)
+      local b, other = at(ring, n + 1)
+      local c, d = at(ring + 1, n + 1), at(ring + 1, n)
+      for k = 1, 3 do way[k] = way[k] + other[k] end
+      way[2] = way[2] + .2
+      sheet(m, ring == RINGS - 1 and {a, b, c} or {a, b, c, d}, way, 0, box)
+    end end
   end
 end
 

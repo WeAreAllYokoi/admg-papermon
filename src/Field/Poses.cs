@@ -151,8 +151,8 @@ internal sealed class Poses
         return at;
     }
 
-    // Empty rows under the picture's lowest visible pixel
-    private static int FootGap(Pose pose)
+    /// <summary>The empty rows under the picture's lowest visible pixel.</summary>
+    public static int FootGap(Pose pose)
     {
         for (int gap = 0; gap < pose.Height; gap++)
         {
