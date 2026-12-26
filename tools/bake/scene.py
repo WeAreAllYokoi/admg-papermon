@@ -118,6 +118,18 @@ class Scene:
             whole.paste(self.tile(key), (x * TILE, y * TILE))
         return np.asarray(whole)
 
+    def pools(self, name):
+        """The squares of a layer that share a side, group by group, with their tiles."""
+        left = dict(self.layer(name))
+        while left:
+            todo, pool = [next(iter(left))], {}
+            while todo:
+                x, y = todo.pop()
+                if key := left.pop((x, y), None):
+                    pool[x, y] = key
+                    todo += (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)
+            yield pool
+
     def common(self, name):
         """The tiles of a layer, the most used first."""
         return [key for key, _ in collections.Counter(self.layer(name).values()).most_common()]

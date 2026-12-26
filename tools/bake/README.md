@@ -38,9 +38,9 @@ The marks are what makes the 3D right, because a flat picture doesn't say what s
 
 - `size`: the scene's width and height in squares.
 - `ground`: what each square is, row by row. `water` lies at the sea's height, except a pond in raised ground, which
-  lies level with it. `high water` is a stream or pool as high as the land it's on, `lava` moves and glows, and `ice`
-  mirrors. `dark grass`, `sand`, `desert sand`, `dry earth`, `tan earth`, `dirt`, `snow` and any name with `rock` in it
-  say which ground runs on behind a cliff's edge. Behind any other, the cliff's square shows its own.
+  lies a little below it. `high water` is a stream or pool as high as the land it's on, `lava` moves and glows, and
+  `ice` mirrors. `dark grass`, `sand`, `desert sand`, `dry earth`, `tan earth`, `dirt`, `snow` and any name with
+  `rock` in it say which ground runs on behind a cliff's edge. Behind any other, the cliff's square shows its own.
 - `cliff_tiles`: for each cliff picture, what each tile is. The key is `column,row`, and the names are listed further
   down.
 - `exact`: `true` if the heights are real ones, in squares. Without it, a cliff counts as one step and gets its height
@@ -62,12 +62,16 @@ A scene without cliffs or stairs can leave out `cliff_tiles` and `changes_of_hei
 ### Layers
 
 These layers are ground, drawn in the order `plan.json` lists them: `Sea`, `Deep sea`, `Sand`, `Grass`, `Dark grass`,
-`Jungle floor`, `Snow`, `Ice`, `Rock ground`, `Rock edges`, `Desert sand`, `Dry earth`, `Tan earth`, `Paths`, `Paving`,
-`Road`, `Garden paths`, `Trails`, `River`, `Red rock` and `Lava`. `Sea` has to be there, except in a cave, and every
-square needs a tile on at least one of them. `Deep sea` needs `Sea` too, and shows where nothing is drawn over it. All
-lava moves the most evenly hot tile of the layer `Lava`, so a scene with lava needs one there. `Cliffs` holds cliffs
-and stairs. `Shadows` is left out, because the light casts its own. Any other layer is for things, and an object has to
-name it. To add a ground layer, put its name in `LAYERS` in `ground.py`.
+`Jungle floor`, `Snow`, `Ice`, `Rock ground`, `Rock edges`, `Desert sand`, `Dry earth`, `Tan earth`, `Paths`,
+`Paving`, `Road`, `Garden paths`, `Trails`, `River`, `Healing spring`, `Red rock` and `Lava`. `Sea` has to be there,
+except in a cave, and every square needs a tile on at least one of them. `Deep sea` needs `Sea` too, and shows where
+nothing is drawn over it. All lava moves the most evenly hot tile of the layer `Lava`, so a scene with lava needs one
+there. `Healing spring` holds pools with stones round them, and the stones are raised into a low rim: every pixel
+drawn there is stone, unless its blue is at least 40 more than its red. Keep white glints out of the water, and
+blue-grey out of the stones. Mark a pool's squares as `water`, or on raised ground as `high water`, which lies level
+with it. Characters walk through the rim, not over it. `Cliffs` holds cliffs and stairs. `Shadows` is left out,
+because the light casts its own. Any other layer is for things, and an object has to name it. To add a ground layer,
+put its name in `LAYERS` in `ground.py`.
 
 ### Cliff tiles
 
@@ -114,6 +118,7 @@ names the tree. A trunk has to be redder than it's green or blue.
 | `wild.py` | Wild land: great trees, palms, ferns, flower beds, water plants, cacti, snowy trees, rocks and beach finds |
 | `plants.py` | Other plants and rocks, benches, umbrellas and small things |
 | `falls.py` | Waterfalls and lava falls |
+| `rims.py` | The stones round a healing spring |
 | `forms.py` | The bare forms that `plants.py` and `wild.py` dress in their pictures |
 | `buildings.py` | A beach village: a shop, a school, a healing center, houses and lamps |
 

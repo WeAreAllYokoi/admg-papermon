@@ -8,6 +8,7 @@ import numpy as np
 
 from falls import pour
 from mesh import DEEP, GROUND, ICE, LAVA, SOLID, WATER, WHITE, Mesh, rgb, unit
+from rims import raise_rim
 from sheet import MOLTEN, ROCK, SEAS, SIZE, TILE, part
 from terrain import BEHIND, POINTS, UP, place_of
 
@@ -28,6 +29,7 @@ LAYERS = {
     "Jungle floor",
     "Red rock",
     "River",
+    "Healing spring",
     "Lava",
     "Deep sea",
     "Desert sand",
@@ -97,6 +99,8 @@ class Ground:
         for fall in scene.marks["falls"]:
             if any(self._built(fall["x"] + i, fall["y"] + j) for i in range(fall["w"]) for j in range(fall["h"])):
                 pour(self.mesh, terrain, fall)
+        for pool in scene.pools("Healing spring"):
+            self._raise_rim(pool)
         if self.sea:
             self._lay_sea()
         self._note_heights()
@@ -291,6 +295,19 @@ class Ground:
             # the blue light in the shade would turn brown rock grey
             shade = np.clip(facing[0] / 0.6, 0, 1) * self.warm[strip]
             corner[9:12] *= 1 + shade * np.array((0.45, 0.08, -0.45))
+
+    def _raise_rim(self, pool):
+        """The stones round a pool, which is a dictionary of its squares and their tiles."""
+        pool = {q: key for q, key in pool.items() if self.terrain.inside(*q)}
+        if any(self._built(*q) for q in pool):
+            left, top = np.min(list(pool), 0).tolist()
+            wide, deep = (np.max(list(pool), 0) + 1 - (left, top)).tolist()
+            picture, floors = np.zeros((deep * TILE, wide * TILE, 4), "u1"), {}
+            for (x, y), key in pool.items():
+                i, j = x - left, y - top
+                picture[j * TILE : (j + 1) * TILE, i * TILE : (i + 1) * TILE] = self.scene.pixels(key)
+                floors[i, j] = self.terrain.floor(x, y, TILE)
+            raise_rim(self.mesh, self.sheet, picture, (left, top), floors)
 
     def _close_gaps(self):
         """Wherever two squares don't meet, rock closes the gap."""

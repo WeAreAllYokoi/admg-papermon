@@ -53,8 +53,12 @@ class Sheet:
         high, wide = pixels.shape[:2]
         if self._x + wide > SIZE[0]:
             self._x, self._y, self._row = 0, self._y + self._row, 0
+        if wide > SIZE[0]:
+            raise ValueError(
+                f"A thing or pool is more than {SIZE[0] // TILE} squares wide, which is all the sheet has room for."
+            )
         if self._y + high > SIZE[1]:
-            raise ValueError("The map's things have more pictures than the sheet has room for.")
+            raise ValueError("The map's things and pools have more pictures than the sheet has room for.")
         at = self._x, self._y
         self.image.paste(Image.fromarray(pixels), at)
         self._x, self._row = self._x + wide, max(self._row, high)
