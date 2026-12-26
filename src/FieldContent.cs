@@ -342,14 +342,15 @@ internal sealed class FieldContent : IWorldContent
     /// <summary>Keeps the map tiles the game has now, when it changed any, the door that's moving, the hour and the weather. Game thread, once a frame.</summary>
     public void Watch(FieldWatch watch)
     {
-        _changes.Watch(watch.Blocks.Read());
+        var grid = watch.Blocks.Read();
+        _changes.Watch(grid);
         _sky = watch.Weather.Read();
         _healing = watch.Machine.Read();
         _pulse = watch.Poison.Read();
         _sight = watch.Cave.Read();
         _floor = watch.Pyramid.Read();
         _hour = _alwaysDay ? -1 : watch.Clock.Read();
-        _door = watch.Doors.Read();
+        _door = watch.Doors.Read(grid is not null && _maps.TryGetValue(grid.Key, out var here) && here.Region == Region.Johto && Shown(grid.Key)?.Field.Meta.Outdoor == true);
         var now = Guest.Memory.Vram[..(LiveArt.Tiles * 32)];
         if (!now.SequenceEqual(_tiles))
         {
