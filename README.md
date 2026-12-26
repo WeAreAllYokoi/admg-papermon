@@ -27,7 +27,8 @@ not Nexhas28's.
 ## What it does
 
 - Kanto is drawn as Papermon draws it: buildings, trees, water with reflections, shadows, indoor light, and 3D item balls, boulders,
-  signs and ships.
+  signs and ships. Only its trees move differently: in every region they stand still, and a soft breeze passes through
+  every 12 seconds.
 - Hoenn has the same light, water, trees, grass, bushes, grassy ledges and potted plants. Its buildings, rooms and heights come from the Emerald voxel mod by
   Petya Bouianov.
 - F9 switches between 2D and 3D at any time in the field, and so does Settings > Presentation in the pause menu. The game remembers
