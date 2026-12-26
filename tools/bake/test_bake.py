@@ -15,8 +15,10 @@ import field
 import wild
 from buildings import House
 from ground import Ground
+from mesh import Mesh
+from rims import raise_rim
 from scene import Scene
-from sheet import GLASS, LAMP, MOLTEN, SEAS, Sheet
+from sheet import GLASS, LAMP, MOLTEN, SEAS, THINGS, TILE, Sheet
 from terrain import Terrain, place_of
 
 WIDE, DEEP = 40, 30
@@ -306,6 +308,61 @@ class BakeTest(unittest.TestCase):
                 level = corners[(corners[:, 8] == (41 if what == "lava" else 2)) & (corners[:, 1] > 0.5)]
                 self.assertEqual({round(float(y), 2) for y in level[:, 1]}, {1})
 
+    def test_healing_spring_has_a_raised_rim(self):
+        """Its water lies level with the ground, on the grass and on the hill, and only the stones round it stand up."""
+        for what, left, top, level in (("water", 24, 20, 0), ("high water", 13, 9, 1)):
+
+            def spring(plan, marks, _height, what=what, left=left, top=top):
+                squares = [(x, y) for x in range(left, left + 4) for y in range(top, top + 3)]
+                pool = [(x, y) for x, y in squares if left < x < left + 3 and y == top + 1]
+                cells = [cell(*q, 0 if q in pool else 3) for q in squares]
+                plan["layers"].insert(2, dict(name="Healing spring", cells=cells))
+                marks["exact"] = True
+                for x, y in squares:
+                    marks["ground"][y][x] = what
+
+            with self.subTest(what):
+                blocks = self.built(self.scene(change=spring), "ISLE")
+                corners = np.frombuffer(blocks["VERT"], "f4").reshape(-1, 16)
+                x, y, z, kind = corners[:, 0] - left, corners[:, 1] - level, corners[:, 2] - top, corners[:, 8]
+                water = (kind == 2) & (x >= 1) & (x <= 3) & (z >= 1) & (z <= 2)
+                self.assertTrue(water.any())
+                self.assertAlmostEqual(float(np.abs(y[water]).max()), 0, places=2)
+                stones = (kind == 0) & (x >= 0) & (x <= 4) & (z >= 0) & (z <= 3)
+                self.assertAlmostEqual(float(y[stones].max()), 0.174, places=2)
+                self.assertFalse((stones & (x > 1.01) & (x < 2.99) & (z > 1.01) & (z < 1.99)).any())
+
+    def test_rim_follows_the_ground_under_it(self):
+        """A pool of any shape, on a slope: each stone stands on the ground at its own place."""
+
+        def spring(plan, marks, height):
+            squares = [(x, y) for x in range(24, 29) for y in range(18, 23) if x < 26 or y < 20]
+            plan["layers"].insert(2, dict(name="Healing spring", cells=[cell(*q, 3) for q in squares]))
+            marks["exact"] = True
+            for x, y in squares:
+                marks["ground"][y][x] = "high water"
+            for y in range(18, 23):
+                for x in range(24, 30):
+                    height[y][x] = (x - 24) * 0.1
+
+        scene = self.scene(change=spring)
+        terrain = Terrain(scene)
+        corners = np.frombuffer(self.built(scene, "ISLE")["VERT"], "f4").reshape(-1, 16)
+        rim = corners[(corners[:, 8] == 0) & (corners[:, 12] == corners[:, 14])]
+        self.assertGreater(np.ptp(rim[:, 1]), 0.3)
+        over = [y - terrain.at(x, z) for x, y, z in rim[:, :3]]
+        self.assertAlmostEqual(min(over), 0.004, places=2)
+        self.assertAlmostEqual(max(over), 0.174, places=2)
+
+    def test_rim_of_partly_clear_stone_is_solid(self):
+        """And a picture too wide for the sheet is named as such."""
+        sheet, pixels = Sheet(), np.full((TILE, TILE, 4), (117, 141, 147, 200), "u1")
+        raise_rim(Mesh(), sheet, pixels, (0, 0), {(0, 0): np.zeros((TILE + 1, TILE + 1))})
+        self.assertEqual(np.asarray(sheet.image)[THINGS : THINGS + TILE, :TILE, 3].min(), 255)
+        self.assertEqual(pixels[0, 0, 3], 200)
+        with self.assertRaisesRegex(ValueError, "128 squares wide"):
+            sheet.add(np.zeros((TILE, 129 * TILE, 4), "u1"))
+
     def test_a_map_has_only_its_own_falls(self):
         """A fall further off than the land round a map isn't built with it."""
 
@@ -438,6 +495,22 @@ class BakeTest(unittest.TestCase):
                     sizes.append(len(corners))
                 self.assertGreater(sizes[1], sizes[0])
                 self.assertEqual(sizes[2] - sizes[1], sizes[1] - sizes[0])
+
+    def test_plants_that_move_have_a_kind_that_does(self):
+        """Flowers and crowns sway, and lilies float. A trunk stands still."""
+        picture = np.zeros((64, 48, 4), "u1")
+        picture[:, :], picture[47:, 16:32], picture[8:16, 8:16] = (
+            (60, 160, 70, 255),
+            (150, 100, 60, 255),
+            (220, 60, 60, 255),
+        )
+        kinds = {"Red flowers": {43}, "Snowy tree": {0, 44}, "Autumn tree": {0, 44}, "Water lilies": {45}}
+        kinds["Lily pad with a flower"] = {45}
+        make = wild.makers(None)
+        for name, expected in kinds.items():
+            with self.subTest(name):
+                _, ((corners, _),) = make[name](picture)
+                self.assertEqual(set(corners[:, 8].astype(int).tolist()), expected)
 
     def test_tree_without_a_trunk_is_named(self):
         def clear(plan, _marks, _height):

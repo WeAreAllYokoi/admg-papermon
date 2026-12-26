@@ -141,6 +141,15 @@ class Terrain:
         """The height at one of a square's five by five points."""
         return self.fine[x, y][j][i] if (x, y) in self.fine else float(self.plane(x, y, i / POINTS, j / POINTS))
 
+    def floor(self, x, y, parts):
+        """The height all over a square, as a grid of `parts` by `parts` even steps."""
+        grid = np.array([[self.point(x, y, i, j) for i in range(POINTS + 1)] for j in range(POINTS + 1)])
+        at = np.arange(parts + 1) * POINTS / parts
+        near = np.minimum(at.astype(int), POINTS - 1)
+        far = at - near
+        rows = grid[near] * (1 - far)[:, None] + grid[near + 1] * far[:, None]
+        return rows[:, near] * (1 - far) + rows[:, near + 1] * far
+
     def inside(self, x, y):
         return 0 <= x < self.wide and 0 <= y < self.deep
 

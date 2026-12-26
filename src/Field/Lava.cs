@@ -48,6 +48,20 @@ internal static class Lava
 
         """;
 
+    /// <summary>The shader with each of these pieces of its text changed. Each has to be there exactly once.</summary>
+    internal static string Change(string light, params (string Old, string New)[] changes)
+    {
+        string text = light.Replace("\r\n", "\n", StringComparison.Ordinal);
+        foreach (var (old, now) in changes)
+        {
+            text = text.Split(old).Length == 2
+                ? text.Replace(old, now, StringComparison.Ordinal)
+                : throw new InvalidDataException($"Papermon's light.glsl has changed: `{old.Trim()}` isn't where it was.");
+        }
+
+        return text;
+    }
+
     public static string Into(string light)
     {
         (string Old, string New)[] changes =
@@ -87,14 +101,7 @@ internal static class Lava
                     vec3 excess=max(color-.70,vec3(0.));
                 """),
         ];
-        string text = light.Replace("\r\n", "\n", StringComparison.Ordinal);
-        foreach (var (old, now) in changes)
-        {
-            text = text.Split(old).Length == 2
-                ? text.Replace(old, now, StringComparison.Ordinal)
-                : throw new InvalidDataException($"Papermon's light.glsl has changed: `{old.Trim()}` isn't where it was.");
-        }
-
+        string text = Change(light, changes);
         const string Before = "vec4 effect(";
         return text.Contains(Before, StringComparison.Ordinal)
             ? text.Insert(text.LastIndexOf(Before, StringComparison.Ordinal), Moving)

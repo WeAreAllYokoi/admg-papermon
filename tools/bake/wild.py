@@ -6,7 +6,7 @@ import math
 import numpy as np
 
 from forms import frond
-from mesh import FAN, LEAF, SOLID, TAU, TINT, WHITE, Mesh, ball, rgb, ring, trunk, unit
+from mesh import AFLOAT, CROWN, FAN, FLOWER, LEAF, TAU, TINT, WHITE, Mesh, ball, rgb, ring, trunk, unit
 from plants import DARK, as_papermon, cards, cave, dress, filled, foam, nearest, solid
 from sheet import TILE
 
@@ -157,7 +157,7 @@ def tree(crown, wood, rows, middle, low=(), foot_hue=unwooded, green=True):
         v, i = crown().arrays()
         leaves = dress(v, box, picture, (0, middle, 0), 0.6)
         # the renderer cools what it knows as leaves, which only suits green ones
-        leaves[:, 8], leaves[:, 9:12] = LEAF if green else SOLID, v[:, 9:12] * (1.12 if green else (1.14, 1.08, 1))
+        leaves[:, 8], leaves[:, 9:12] = LEAF if green else CROWN, v[:, 9:12] * (1.12 if green else (1.14, 1.08, 1))
         picture = np.concatenate([picture, bark])
         w, j = wood().arrays()
         stem = dress(w, base, bark, (0, middle * 0.3, 0), 0.8)
@@ -342,12 +342,12 @@ def bed(pixels):
             continue
         x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), min(max(ys) + 3, high)
         z, tall = y1 / TILE - high / TILE / 2, (y1 - y0) / TILE * 0.95 + 0.12
-        _card(m, (x0, y0, x1, y1), wide, z, tall, tall * 0.35)
+        _card(m, (x0, y0, x1, y1), wide, z, (tall, tall * 0.35), FLOWER)
     for y in range(2, high - 2, 6):  # the leaves, in low rows one behind another
         z = (y + 6) / TILE - high / TILE / 2
         for x in range(0, wide, 8):
             if leaf[y : y + 6, x : x + 8].sum() > 8:
-                _card(m, (x, y, x + 8, y + 6), wide, z, 0.2, 0.16)
+                _card(m, (x, y, x + 8, y + 6), wide, z, (0.2, 0.16), FLOWER)
     shown = pixels.copy()
     return shown, [m.arrays()]
 
@@ -364,13 +364,15 @@ def _piece(todo):
     return one
 
 
-def _card(m, box, wide, z, tall, back):
+def _card(m, box, wide, z, size, kind):
+    """A part of a picture that stands up. `size` is how high it is and how far it leans back."""
+    tall, back = size
     x0, y0, x1, y1 = box
     left, right = x0 / TILE - wide / TILE / 2, x1 / TILE - wide / TILE / 2
     points = [(left, tall, z - back), (right, tall, z - back), (right, 0.015, z), (left, 0.015, z)]
     part = tuple(k / TILE for k in box)
     uv = [(part[0], part[1]), (part[2], part[1]), (part[2], part[3]), (part[0], part[3])]
-    m.add(points, unit(np.array((0, 0.85, 0.5))), SOLID, WHITE, uv, part)
+    m.add(points, unit(np.array((0, 0.85, 0.5))), kind, WHITE, uv, part)
 
 
 def afloat(pixels):
@@ -382,15 +384,26 @@ def afloat(pixels):
     high, wide = a.shape[:2]
     m, w, h = Mesh(), wide / TILE / 2, high / TILE / 2
     flat = [(-w, 0.035, -h), (w, 0.035, -h), (w, 0.035, h), (-w, 0.035, h)]
-    m.add(flat, (0, 1, 0), SOLID, WHITE, [(0, 0), (2 * w, 0), (2 * w, 2 * h), (0, 2 * h)], (0, 0, 2 * w, 2 * h))
+    m.add(flat, (0, 1, 0), AFLOAT, WHITE, [(0, 0), (2 * w, 0), (2 * w, 2 * h), (0, 2 * h)], (0, 0, 2 * w, 2 * h))
     todo = set(zip(*np.nonzero((a[..., 3] > 0) & (red > green + 20)), strict=True))
     while todo:
         ys, xs = zip(*_piece(todo), strict=True)
         if len(ys) > 12:
             box = min(xs), min(ys), max(xs) + 1, max(ys) + 1
             for turn in (0.18, 0.05):
-                _card(m, box, wide, box[3] / TILE - h + turn - 0.05, 0.12 + (box[3] - box[1]) / TILE * 0.8, 0.1 + turn)
+                size = 0.12 + (box[3] - box[1]) / TILE * 0.8, 0.1 + turn
+                _card(m, box, wide, box[3] / TILE - h + turn - 0.05, size, AFLOAT)
     return a, [m.arrays()]
+
+
+def floating(make):
+    def more(pixels):
+        picture, made = make(pixels)
+        for v, _ in made:
+            v[:, 8] = AFLOAT
+        return picture, made
+
+    return more
 
 
 def dish():
@@ -687,7 +700,7 @@ def makers(models):
         "Blades of grass": cards,
         **{f"{colour} flowers": bed for colour in ("White", "Pink", "Red", "Yellow", "Purple")},
         "Water lilies": afloat,
-        "Lily pad with a flower": solid([dish], (0, -0.2, 0), soft=0.8),
+        "Lily pad with a flower": floating(solid([dish], (0, -0.2, 0), soft=0.8)),
         "Brown boulder": solid([heap], (0, 0, 0)),
         "Pointed rock": solid([small], (0, 0, 0)),
         "Rounded rock": solid([round_rock], (0, 0, 0)),
