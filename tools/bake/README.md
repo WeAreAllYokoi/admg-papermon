@@ -50,7 +50,8 @@ The marks are what makes the 3D right, because a flat picture doesn't say what s
   and `water` or `lava`.
 - `ramps`: slopes along the end of a cliff, square by square, as `[x, y, left, right]`: the heights of the square's left
   and right edge.
-- `cave`: `true` for a cave. It gets the light of Papermon's caves, and needs no `Sea`. `ways_out` lists the points
+- `cave`: `true` for a cave. It gets the light of Papermon's caves, and needs no `Sea`. That light is blue, so rock
+  that's at least as blue as it's red is toned against it. `ways_out` lists the points
   where daylight comes in, as `[x, y]`: `[5.5, 29.5]` is the middle of a square. The light of
   a way out, lava, water or ice fades above a height of one square and is gone at two.
 - `changes_of_height`: stairs, as `[x, y, "stairs", "up"]`. The last word says which way they climb: `up`, `left` or

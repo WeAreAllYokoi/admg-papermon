@@ -22,6 +22,24 @@ def without(pixels, start, hue):
     return a
 
 
+def uninked(pixels, crown):
+    """
+    The leaves above row `crown` without the dark lines drawn round them, which would be wide patches on leaves that
+    spread. The darkest 30% of the picture counts as lines, or the darkest of the leaves if that would take all of them.
+    """
+    light, solid = pixels[..., :3].astype(int).sum(2), pixels[..., 3] > 0
+    leaf = solid.copy()
+    leaf[crown:] = False
+    if not leaf.any():
+        return pixels.copy()
+    ink = leaf & (light <= np.quantile(light[solid], 0.3))
+    if not (leaf & ~ink).any():
+        ink = leaf & (light < np.quantile(light[leaf], 0.3))
+    a = nearest(pixels, leaf & ~ink, ink)
+    a[..., 3] = pixels[..., 3]
+    return a
+
+
 def unwooded(red, green, blue):
     return (green > red) | (blue > red)
 
@@ -279,10 +297,10 @@ def palm(shape, rows, tall):
         start, crown, foot = (round(row * pixels.shape[0] / rows[0]) for row in rows[1:])
         m, stem = shape()
         v, i = m.arrays()
-        picture, box = filled(without(pixels, start - 1, lambda r, g, b: r > g), (0, crown))
+        picture, box = filled(uninked(without(pixels, start - 1, lambda r, g, b: r > g), crown), (0, crown))
         bark, base = filled(without(pixels, start, unwooded), (start, foot))
         leaves = dress(v[stem:], box, picture, (0, tall - 0.6, 0))
-        leaves[:, 8], leaves[:, 9:12] = LEAF, v[stem:, 9:12] * 1.25
+        leaves[:, 8], leaves[:, 9:12] = LEAF, v[stem:, 9:12] * 1.55
         wood = dress(v[:stem], base, bark, (0, tall / 2, 0))
         wood[:, 4] += pixels.shape[0] / TILE
         worn = np.concatenate([wood, leaves])
