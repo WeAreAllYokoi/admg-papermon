@@ -53,12 +53,27 @@ local function boulder(g, x, z)
   end
   return g.boulders[g.key(x, z)]
 end
+-- Whether a cell belongs to all four blocks of a rock. A rock's quarter can also be a cliff's corner. The row lists the upper two blocks and
+-- then each pair that can lie under them.
+local function whole(g, x, z, name, rule)
+  local at
+  for i, n in ipairs(rule.blocks) do if name == rule.of .. ' ' .. n then at = i - 1 end end
+  local i, j = x - at % 2, z - min(1, floor(at / 2))
+  local function is(X, Z, n)
+    return X >= g.x0 and X <= g.x1 and Z >= g.z0 and Z <= g.z1 and select(3, block(g, X, Z)) == rule.of .. ' ' .. rule.blocks[n]
+  end
+  if not is(i, j, 1) or not is(i + 1, j, 2) then return false end
+  for n = 3, #rule.blocks, 2 do if is(i, j + 1, n) and is(i + 1, j + 1, n + 1) then return true end end
+  return false
+end
 function T.rule(g, x, z)
   local _, _, name = block(g, x, z)
   for _, q in ipairs(S.mends[S.map()] or {}) do
     if q.thing and (not q.of or q.of == name) and x >= q[1] and z >= q[2] and x <= q[3] and z <= q[4] then return q.thing end
   end
-  return name and (S.named(name) or boulder(g, x, z))
+  local rule = name and S.named(name)
+  if rule and rule.whole and not whole(g, x, z, name, rule) then rule = nil end
+  return rule or name and boulder(g, x, z)
 end
 function T.flat(g, x, z)
   local _, _, name = block(g, x, z)

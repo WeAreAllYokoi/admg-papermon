@@ -33,6 +33,68 @@ local function chimney(p, x, w, d, low, high, topRow, frontRow, frontRows)
   p.box(x + 2.5, high - 1, d + 2.5, x + w - 2.5, high - .7, D - 2.5, 0x39395a)
 end
 
+-- A pipe with an opening sunk into its top. `x` and `d` are its middle.
+local function pipe(p, x, d, low, high, r)
+  local yellow, light, dark = 0xb5b563, 0xe6e694, 0x949c52
+  p.box(x - r, low, d - r, x + r, high - 3, d + r, yellow)
+  p.box(x - r * .4, low, d - r - .1, x + r * .4, high - 3, d - r + .5, dark)
+  r = r + .8
+  p.box(x - r, high - 3, d - r, x + r, high - .8, d + r, yellow)
+  for _, q in ipairs({{-r, -r, r, -r + 1.6}, {-r, r - 1.6, r, r}, {-r, -r + 1.6, -r + 1.6, r - 1.6}, {r - 1.6, -r + 1.6, r, r - 1.6}}) do
+    p.box(x + q[1], high - .8, d + q[2], x + q[3], high, d + q[4], light)
+  end
+  p.box(x - r + 1.6, high - .8, d - r + 1.6, x + r - 1.6, high - .6, d + r - 1.6, 0x424a6b)
+end
+
+-- What stands on the ridge of a house with Papermon's plain roof. `flue` has the kind of chimney, its left edge in the picture and how far to
+-- the side the same shingles are free of it. {'none', strip = n} is a house without one: the outer n pixels of its back slope are ground in
+-- the picture and get tiles instead.
+function H.flue(p, b)
+  local kind, left, shift, wide = b.flue[1], b.flue[2], b.flue[3], b.flue[1] == 'twin' and 24 or 13
+  -- The roof as Papermon lays it, for shingles over the painted chimney
+  local top, cut = b.top, b.split
+  local height = max(19, b.d * 16 - 1 - cut)
+  local depth = min(b.d * 16 - 1, max(34, (cut - top) * 1.3 + 2))
+  local ridge, back, cap = height + 12, depth * .61, max(3, floor((cut - top) * .39))
+  if kind == 'none' then
+    local side = b.flue.strip
+    for _, at in ipairs({0, p.w - side}) do p.roof(at == 0 and .5 or at, at == 0 and side or p.w - .5, back, depth, ridge + .1, height + 2.1, at == 0 and 1 or at, 24, side - 1, 8) end
+    return
+  end
+  p.roof(left, left + wide, 1, back, height + 2.1, ridge + .1, left + shift, top + cap, wide, cut - top - cap - 3)
+  p.roof(left, left + wide, back, depth, ridge + .1, height + 2.1, left + shift, top, wide, cap)
+  local x = left + wide / 2
+  if kind == 'twin' then
+    p.box(left, ridge - 6, back - 9, left + 24, ridge + 1.4, back + 9, 0x5aadad)
+    p.box(left + .8, ridge + 1.4, back - 8.2, left + 23.2, ridge + 2, back + 8.2, 0x84c6de)
+    p.box(left + 3, ridge + 2, back - 6, left + 21, ridge + 4, back + 6, 0x5aadad)
+    p.box(left + 3.8, ridge + 4, back - 5.2, left + 20.2, ridge + 4.6, back + 5.2, 0x84c6de)
+    p.box(x - 4, ridge + 4.6, back - 3, x + 4, ridge + 9, back + 3, 0x949c52)
+    p.box(x - 5, ridge + 9, back - 2.6, x + 5, ridge + 14, back + 2.6, 0xb5c573)
+    p.box(x - 5, ridge + 14, back - 2.2, x + 5, ridge + 14.4, back + 2.2, 0xdee6a5)
+    pipe(p, left + 4, back, ridge + 6, ridge + 19, 3.4)
+    pipe(p, left + 20, back, ridge + 6, ridge + 19, 3.4)
+  else
+    p.box(left, ridge - 6, back - 6, left + wide, ridge + 2, back + 6, 0xd6d6d6)
+    p.box(left, ridge + 2, back - 6, left + wide, ridge + 2.5, back + 6, 0xffffff)
+    pipe(p, x, back, ridge + 2.5, ridge + 16, 2.6)
+  end
+end
+
+-- The workshop beside Kurt's house: grey stone under a level roof
+function H.workshop(p)
+  local E, D = 19, 45
+  p.walls(.3, 31, 3, D - 2, E, 0, 48, 32, 15)
+  p.box(0, E - 1, 1.4, 31.5, E + 2, D, 0x63637b)
+  p.front(0, E - 1, 1.3, 31.5, E + 2, 0, 42, 32, 3, 1.08)
+  p.roof(0, 31.5, 1.4, D, E + 2.05, E + 2.05, 0, 13, 32, 28)
+  -- Stones from beside the painted chimney, over it
+  for x = 0, 8, 8 do p.roof(x, x + 8, 17.5, D, E + 2.2, E + 2.2, 16, 13, 8, 17) end
+  p.box(2, E + 2, 23, 14.5, E + 4, 34, 0xd6d6d6)
+  p.box(2, E + 4, 23, 14.5, E + 4.5, 34, 0xffffff)
+  pipe(p, 8.2, 28.5, E + 4.5, E + 19, 2.6)
+end
+
 -- What the picture shows inside a frame, pixel by pixel, as thin upright pieces
 local function cutout(p, b, u, v, w, h, y, d, D, keep)
   for j = 0, h - 1 do
@@ -710,15 +772,14 @@ function H.watchtower(p, b)
   p.front(4, floor2, 1.9, W - 11, eaves, 3, 23, 33, 14, 1.1)
   -- The roof: two slopes with the ridge along the front
   local mid = D / 2
-  local tile, shade, edge = b.pixel(12, 10), b.pixel(12, 14), 0x39395a
+  local edge = 0x39395a
   local function slope(d, e, light)
-    p.solid(v(0, ridge, mid), v(W - 9, ridge, mid), v(W - 9, eaves - 2, d), v(0, eaves - 2, d), tile, light)
+    p.skin(v(0, ridge, mid), v(W - 9, ridge, mid), v(W - 9, eaves - 2, d), v(0, eaves - 2, d), 1, 6, W - 10, 15, light)
     p.solid(v(0, eaves - 2, d), v(W - 9, eaves - 2, d), v(W - 9, eaves - 4, e), v(0, eaves - 4, e), edge, 1)
   end
-  p.skin(v(0, ridge, mid), v(W - 9, ridge, mid), v(W - 9, eaves - 2, -2), v(0, eaves - 2, -2), 1, 6, W - 10, 15, 1.08)
-  p.solid(v(0, eaves - 2, -2), v(W - 9, eaves - 2, -2), v(W - 9, eaves - 4, -1.6), v(0, eaves - 4, -1.6), edge, 1)
+  slope(-2, -1.6, 1.08)
   slope(D + 2, D + 1.6, .9)
-  for _, x in ipairs({.2, W - 9.2}) do p.solidTri(v(x, ridge - .4, mid), v(x, eaves - 3, -1.5), v(x, eaves - 3, D + 1.5), shade) end
+  for _, x in ipairs({.2, W - 9.2}) do p.tri(v(x, ridge - .4, mid), v(x, eaves - 3, -1.5), v(x, eaves - 3, D + 1.5), 18, 10, 10, 18, 26, 18, .8) end
 end
 
 -- Trainer Hill's halls: a round white wall, a glass dome in a white ring and two coloured wings. The colour is read from the picture.

@@ -1,6 +1,6 @@
 -- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 -- The houses, by the blocks of their doors: `door`, `over` it and `beside` it on the left, each a tileset and its number in it. `left` is how many
--- blocks the house reaches to the left of the door, `wide` and `deep` its size.
+-- blocks the house reaches to the left of the door, `wide` and `deep` its size, `flue` its chimney (houses.lua).
 return {
   {door = 'newbarktown 89', over = 'newbarktown 6B', beside = 'newbarktown 1A', left = 2, wide = 5, deep = 5, model = 'playersHouse'},
   {door = 'newbarktown 4B', over = 'newbarktown 6B', beside = 'newbarktown 72', left = 2, wide = 5, deep = 5, model = 'house'},
@@ -13,10 +13,12 @@ return {
   {door = 'cherrygrovecity 6B', over = 'cherrygrovecity 63', beside = 'cherrygrovecity 6A', left = 2, wide = 4, deep = 4, split = 38, top = 5, model = 'cherryHouse'},
   {door = 'cherrygrovecity 6B', over = 'cherrygrovecity 82', beside = 'cherrygrovecity 89', left = 2, wide = 5, deep = 4, split = 38, top = 5, model = 'cherryHouseWide'},
   {door = 'cianwoodcity 1A', over = 'cianwoodcity 12', beside = 'cianwoodcity 19', left = 1, wide = 4, deep = 4, split = 40, top = 10},
+  {map = 'JO_CIANWOOD_CITY', x = 23, y = 51, left = 1, wide = 5, deep = 4, split = 40, top = 10},
   {door = 'goldenrod 4', over = 'goldenrod B1', beside = 'goldenrod 2E', left = 1, wide = 4, deep = 4, split = 43, top = 8, model = 'goldenDoor'},
   {door = 'johtosouth 3D', over = 'azaleatown 11', beside = 'azaleatown 18', left = 1, wide = 4, deep = 4, split = 38, top = 1},
-  {door = 'johtosouth 3D', over = 'azaleatown 31', beside = 'azaleatown 38', left = 1, wide = 4, deep = 3, split = 28, top = 1},
-  {door = 'johtogeneral 3D', over = 'violetcity 4A', beside = 'violetcity 51', left = 2, wide = 4, deep = 4, split = 35, top = 1},
+  {map = 'JO_AZALEA_TOWN', x = 22, y = 11, left = 0, wide = 2, deep = 4, split = 44, top = 13, model = 'workshop'},
+  {door = 'johtosouth 3D', over = 'azaleatown 31', beside = 'azaleatown 38', left = 1, wide = 4, deep = 3, split = 28, top = 1, flue = {'pot', 2, 16}},
+  {door = 'johtogeneral 3D', over = 'violetcity 4A', beside = 'violetcity 51', left = 2, wide = 4, deep = 4, split = 35, top = 1, flue = {'twin', 32, -24}},
   {door = 'viridiancity 9B', over = 'viridiancity 11', beside = 'viridiancity 18', left = 1, wide = 5, deep = 4, split = 46, top = 8},
   {door = 'johtogeneral 15B', over = 'goldenrod 127', beside = 'goldenrod 115', left = 3, wide = 7, deep = 6, split = 63, top = 4},
   {door = 'route38farmland 134', over = 'route38farmland 19', beside = 'route38farmland F', left = 2, wide = 6, deep = 4, split = 37, top = 1},
@@ -24,6 +26,7 @@ return {
   {door = 'ecruteakcity 23', over = 'ecruteakcity 1B', beside = 'ecruteakcity 20', left = 1, wide = 6, deep = 5, split = 52, top = 1},
   {door = 'johtogeneral 3D', over = 'johtogeneral 67', beside = 'johtogeneral 64', left = 1, wide = 5, deep = 4, split = 38, top = 1},
   {door = 'goldenrod 4', over = 'goldenrod 3F', beside = 'goldenrod 2E', left = 1, wide = 4, deep = 5, split = 42, top = 8, slopedEnds = true},
+  {map = 'JO_ROUTE34', x = 33, y = 31, left = 1, wide = 6, deep = 5, split = 42, top = 8, slopedEnds = true},
   {door = 'johtogeneral 15B', over = 'goldenrod 111', beside = 'goldenrod 105', left = 3, wide = 7, deep = 5, split = 52, top = 8, levelRoof = true},
   {door = 'johtogeneral 62', over = 'goldenrod 12B', beside = 'goldenrod 142', left = 2, wide = 5, deep = 5, split = 50, top = 8},
   {door = 'johtogeneral 15B', over = 'goldenrod 175', beside = 'goldenrod 10B', left = 1, wide = 4, deep = 5, split = 54, top = 8, levelRoof = true},
@@ -33,7 +36,7 @@ return {
   {door = 'violetcity AB', over = 'violetcity A3', beside = 'violetcity F2', left = 3, wide = 7, deep = 7, split = 86, top = 1, model = 'violetHall'},
   {door = 'ecruteakcity B3', over = 'ecruteakcity AB', beside = 'ecruteakcity B2', left = 3, wide = 7, deep = 13, split = 182, top = 1, model = 'danceTheatre'},
   {door = 'johtogeneral 15B', over = 'goldenrod D4', beside = 'goldenrod F2', left = 3, wide = 7, deep = 11, split = 64, top = 0, levelRoof = true},
-  {door = 'olivinecity 92', over = 'olivinecity 29', beside = 'olivinecity 30', left = 1, wide = 4, deep = 7, split = 58, top = 10, levelRoof = true},
+  {door = 'olivinecity 92', over = 'olivinecity 29', beside = 'olivinecity 30', left = 1, wide = 4, deep = 7, split = 58, top = 14, levelRoof = true},
   {door = 'olivinecity 92', over = 'olivinecity 8A', beside = 'olivinecity 91', left = 2, wide = 5, deep = 12, split = 162, top = 1, model = 'lighthouse'},
   {map = 'JO_ECRUTEAK_CITY', x = 39, y = 40, left = 3, wide = 7, deep = 7, split = 86, top = 1, model = 'violetHall'},
   {door = 'ecruteakcity FB', over = 'ecruteakcity F3', beside = 'ecruteakcity FA', left = 3, wide = 7, deep = 7, split = 86, top = 1, model = 'burnedTower'},
@@ -84,7 +87,7 @@ return {
   {map = 'JO_ECRUTEAK_CITY', x = 47, y = 47, left = 1, wide = 4, deep = 4, split = 35, top = 1},
   {map = 'JO_CIANWOOD_CITY', x = 11, y = 25, left = 1, wide = 4, deep = 4, split = 40, top = 10},
   {map = 'JO_CIANWOOD_CITY', x = 13, y = 51, left = 1, wide = 4, deep = 4, split = 40, top = 10},
-  {map = 'JO_ROUTE38', x = 34, y = 41, left = 1, wide = 6, deep = 5, split = 52, top = 1},
+  {map = 'JO_ROUTE38', x = 34, y = 41, left = 1, wide = 6, deep = 5, split = 53, top = 3, flue = {'none', strip = 16}},
   {door = 'mahoganytown 59', over = 'mahoganytown 51', beside = 'mahoganytown 58', left = 1, wide = 3, deep = 4, split = 24, top = 0, free = true, model = 'watchtower'},
   {door = 'mahoganytown 81', over = 'mahoganytown 79', beside = 'mahoganytown 80', left = 1, wide = 3, deep = 4, split = 24, top = 0, free = true, model = 'watchtower'},
   {map = 'JO_TRAINER_HILL_COURTYARD', x = 12, y = 7, left = 9, wide = 19, deep = 8, split = 64, top = 0, model = 'trainerHill'},
@@ -93,7 +96,8 @@ return {
   {door = 'johtogeneral 62', over = 'trainerhillcourtyard 103', beside = 'trainerhillcourtyard 10A', left = 2, wide = 5, deep = 6, split = 64, top = 0, model = 'dome'},
   {map = 'JO_GOLDENROD_CITY', x = 44, y = 11, left = 1, wide = 4, deep = 4, split = 43, top = 8, model = 'goldenDoor'},
   {map = 'JO_BELLCHIME_TRAIL', x = 54, y = 58, left = 1, wide = 4, deep = 3, split = 28, top = 1, slopedEnds = true},
-  {map = 'JO_OLIVINE_CITY', x = 15, y = 36, left = 1, wide = 4, deep = 7, split = 58, top = 10, levelRoof = true},
+  {map = 'JO_OLIVINE_CITY', x = 35, y = 24, left = 1, wide = 4, deep = 7, split = 58, top = 14, levelRoof = true},
+  {map = 'JO_OLIVINE_CITY', x = 15, y = 36, left = 1, wide = 4, deep = 7, split = 58, top = 14, levelRoof = true},
   {map = 'JO_DRAGONS_DEN_CAVERN', x = 31, y = 46, left = 3, wide = 7, deep = 7, split = 86, top = 1, model = 'violetHall'},
   {map = 'JO_ECRUTEAK_CITY', x = 28, y = 47, left = 1, wide = 4, deep = 4, split = 35, top = 1},
   {map = 'JO_ECRUTEAK_CITY', x = 57, y = 25, left = 1, wide = 4, deep = 4, split = 35, top = 1},

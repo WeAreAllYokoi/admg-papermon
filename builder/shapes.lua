@@ -366,10 +366,14 @@ function S.source(name, text)
     -- Where flat roofs touch, their tops meet. A gap between them would show as a spike.
     change('p.roof(.5,W-.5,seam,depth', 'p.roof(0,W,seam,depth')
     change('p.roof(.5,W-.5,1,seam', 'p.roof(0,W,1,seam')
+    -- Chimneys stand on the roof they are painted on
+    change('else drawBlock(m,p,b) end', 'else drawBlock(m,p,b) end\n    if b.flue then require("shapes").models.flue(p,b) end')
+    -- A roof's picture can start lower
+    change('local start,body=8,16', 'local start,body=math.max(8,top),16')
     -- A house known by its place may have no door on the street
     change('if match and (grid:behavior(x,z)==0x69', 'if match and (match.placed or grid:behavior(x,z)==0x69')
     -- Pokémon Centers and Marts have Papermon's own model, with the roof in the colours of their own picture
-    change('landmark=match.landmark,', 'landmark=match.landmark,shop=match.shop,grid=grid,')
+    change('landmark=match.landmark,', 'landmark=match.landmark,shop=match.shop,flue=match.flue,grid=grid,')
     change('kind=b.type,', 'kind=b.type,paint=b.shop and require("shapes").paint(b),')
     change('local paint=red and 0xad272f or 0x315e9d', 'local paint=p.paint and p.paint[1] or red and 0xad272f or 0x315e9d')
     change('local shadow=red and 0x791f34 or 0x294e82', 'local shadow=p.paint and p.paint[2] or red and 0x791f34 or 0x294e82')
@@ -491,6 +495,7 @@ function S.source(name, text)
     change('return substrate(m,g,x,z,c)\nend\nreturn Street', 'return not support and require("shapes").ground(m,g,x,z) or substrate(m,g,x,z,c)\nend\nreturn Street')
   elseif name == 'banks.lua' then
     change('        if g.outdoor then hollows(g) end\n    end', '        if g.outdoor then require("shapes").unstone(g) hollows(g) end\n    end\n    require("shapes").level(g,cells)\n    if g.outdoor then require("shapes").raise(g,Water.wet) require("shapes").top(g,Water.wet) end')
+    change('    -- Different supports can reach the same patch of unbroken rock.', '    if g.outdoor then require("shapes").even(g,cells) end\n    -- Different supports can reach the same patch of unbroken rock.')
     change('    if g.cave and g.climb then basins(g) end', '    if g.cave then require("shapes").lower(g,cells) end\n    require("shapes").level(g,cells)\n    if g.cave then require("shapes").top(g,Water.wet) end\n    if g.cave and g.climb then basins(g) end')
     -- Brown rock that goes on at a cliff's foot isn't sand
     change('and not c.walkToe and Art.margin(g,c)', 'and not c.walkToe and not require("shapes").rocky(g,x,z) and Art.margin(g,c)')
@@ -507,6 +512,14 @@ function S.source(name, text)
         u,v=a-x,b-z
         kind=mid==outer]])
     change('local a,b=g:sampleOr(0x71,x,z,c.pair)', 'local a,b=g:sampleOr(0x71,x,z,require("shapes").rock(g,x,z,c))')
+  elseif name == 'water.lua' then
+    -- Johto's river edge stands for FireRed's pond edge, but has the sea's own blue in its picture
+    change('if not t.inland then return end', 'if not t.inland or require("shapes").river(g,x,z) then return end')
+  elseif name == 'fieldflora.lua' then
+    -- A tree whose trunk something covers. Papermon looks for it in the tree's own tileset only, and Johto's houses, lanterns and stones have others.
+    -- The block that covers it is looked up in the tree's tileset: right for the blocks both share, and no other in Johto is taken for a tree by it.
+    change('and a.pair==c.pair and b.pair==c.pair\n        and not a.passage and not F.isPine(F.pineId(g,c.pair,a.mid))',
+      'and not a.passage and not F.isPine(F.pineId(g,c.pair,a.mid))')
   elseif name == 'canopy.lua' then
     -- Trees with a shape of their own
     change('local pair,id=c.pair,c.mid\n    if c.seaCanopy', 'local pair,id=c.pair,c.mid\n    if Shapes.plant(g,x,z,{place=I.place,grown=grown,pine=evergreen,round=broad,branch=C.branch}) and Shapes.ground(m,g,x,z) then return true end\n    if c.seaCanopy')
@@ -560,7 +573,7 @@ function S.houses(measure)
       -- The numbers are Papermon's for these two kinds of building
       if p.shop then spec.shop, spec[4], spec[5] = p.shop, p.shop == 'centre' and 3 or 2, p.shop == 'centre' and 2 or 1 end
       -- Papermon's own roofs
-      for _, roof in ipairs({'slopedEnds', 'levelRoof', 'chimney', 'shoulder', 'landmark'}) do spec[roof] = p[roof] end
+      for _, roof in ipairs({'slopedEnds', 'levelRoof', 'chimney', 'shoulder', 'landmark', 'flue'}) do spec[roof] = p[roof] end
       if p.model then
         local make = assert(models[p.model], 'no model ' .. p.model)
         spec.structure = function(q, b)
@@ -969,6 +982,15 @@ function S.pictured(p, cx, cz, u, rings)
       p.m:tri(a, c, d, au, av, cu, cv, du, dv, 1.06, nil, 0)
     end
   end
+end
+-- Whether a block's own picture has the open sea's blue in it
+function S.river(g, x, z)
+  local T = S.maker
+  local pair, mid = T.block(g, x, z)
+  if not pair then return false end
+  local sea, own = T.picture(pair, 299)[17], T.picture(pair, mid)
+  for i = 0, 255 do if own[i] == sea then return true end end
+  return false
 end
 -- A thing's row in the table, or the one that holds on this map alone
 function S.named(name)
@@ -1435,6 +1457,71 @@ function S.level(g, cells)
           else c.bankBase = q.foot and q.foot[name] and 0 or q.level end
         end
       end
+    end
+  end
+end
+-- The sides of a rock climb one course a cell. Where the ground behind them is no higher than the ground in front, the plan has to come down
+-- again somewhere, and it does so in an upright drop between two cells. Here the row climbs one course a cell from both of its ends instead.
+-- `apart` in mends.lua leaves rock alone that is many low ledges side by side.
+function S.even(g, cells)
+  for _, q in ipairs(S.mends[S.map()] or {}) do if q.apart then return end end
+  local side = {}
+  for _, q in ipairs(cells) do
+    local c = q[1]
+    local e = c.bankEdges
+    if e and c.bankBase and not c.void and not c.steps and not c.deck then
+      if e[1] == 'west' and e[3] == 'west' and e[2] == 1 and e[4] == 0 then side[c] = 1
+      elseif e[1] == 'east' and e[3] == 'east' and e[2] == 0 and e[4] == 1 then side[c] = -1 end
+    end
+  end
+  local function rise(c) return c.bankRise or c.lowBank or g.bankHeight end
+  -- How high a cell is at its eastern (2) or western (4) edge
+  local function edge(c, k)
+    if not c or c.void or c.deck or c.steps then return end
+    local e = c.bankEdges
+    if not e or not c.bankBase then return c.plate or 0 end
+    return type(e[k]) == 'number' and c.bankBase + e[k] * rise(c) or nil
+  end
+  local done, plan = {}, {}
+  for _, q in ipairs(cells) do
+    local c, x, z = unpack(q)
+    if side[c] and not done[c] then
+      local a, b = x, x
+      while side[g:at(a - 1, z)] == side[c] do a = a - 1 end
+      while side[g:at(b + 1, z)] == side[c] do b = b + 1 end
+      local before, after = g:at(a - 1, z), g:at(b + 1, z)
+      local from, to, drop = edge(before, 2), edge(after, 4), false
+      -- Only between rock and rock: a ledge ends in an upright edge beside the ground
+      local last = before and before.bankEdges and from
+      for i = a, b do
+        local n = g:at(i, z)
+        done[n] = true
+        drop = drop or last and math.abs(edge(n, 4) - last) > .2
+        last = edge(n, 2)
+      end
+      drop = drop or to and after.bankEdges and math.abs(to - last) > .2
+      -- Only up to open ground. Where rock goes on behind them, it would tear open against the rows beside it.
+      -- The top of a rock (0x71) has no edges where one can walk on it, but it's rock all the same.
+      local behind = side[c] == 1 and after or before
+      if drop and from and to and not behind.bankEdges and behind.mid ~= 0x71 then
+        plan[#plan + 1] = {a, b, z, from, to}
+      end
+    end
+  end
+  for _, p in ipairs(plan) do
+    local a, b, z, from, to = unpack(p)
+    local n, h = b - a + 1, g.bankHeight
+    local last = from
+    for i = a, b do
+      local c, k = g:at(i, z), i - a + 1
+      local up = side[c] == 1
+      -- Up from the foot, and down again to the other side over the last cells
+      local next = min(from + h * k, to + h * (n - k))
+      if k == n then next = to end
+      -- Rock without any slope at all would be drawn as ground
+      if math.abs(next - last) < .02 then next = last + (up and .02 or -.02) end
+      c.bankBase, c.bankRise, c.raisedToes = up and last or next, up and next - last or last - next, nil
+      last = next
     end
   end
 end

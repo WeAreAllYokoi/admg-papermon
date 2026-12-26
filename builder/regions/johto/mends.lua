@@ -4,6 +4,7 @@
 -- the left, `thing` for a row like those of `things.lua` (`of` limits it to one block), or `level` for how high rock lies that would
 -- be piled up on its neighbours, `ground` for how high ground lies that nobody can reach (`like` names the cell whose picture it has under a
 -- house or a watchtower),
+-- `apart` for a map whose slopes stay as they are (S.even),
 -- `open` for cliff that stays as the map leaves it (S.closed),
 -- `free` for ground that the map blocks,
 -- or `perch` for a roof's cells that a Pokemon stands on: true, or how high it stands where the roof starts further south or its height there is wrong
@@ -48,8 +49,8 @@ return {
   JO_WHIRL_ISLANDS_LUGIA_CHAMBER = {{21, 36, 21, 37, level = 0}},
   -- Rock beside the way out, which the map leaves open
   JO_TOHJO_FALLS_CAVERN = {{38, 25, 53, 26, solid = true}, {35, 10, 35, 11, level = 0}},
-  JO_MT_SILVER_SUMMIT_DAY = {{0, 0, 99, 99, solid = sides}, {0, 21, 99, 21, level = -.375}},
-  JO_MT_SILVER_SUMMIT_NIGHT = {{0, 0, 99, 99, solid = sides}, {0, 21, 99, 21, level = -.375}},
+  JO_MT_SILVER_SUMMIT_DAY = {{0, 0, 99, 99, solid = sides, apart = true}, {0, 21, 99, 21, level = -.375}},
+  JO_MT_SILVER_SUMMIT_NIGHT = {{0, 0, 99, 99, solid = sides, apart = true}, {0, 21, 99, 21, level = -.375}},
   -- The hill's back ledges, which trees and stones close off, and the terraces between them from the outside in
   JO_MT_SILVER_SNOW = {{0, 0, 54, 63, solid = {[646] = true, [647] = true, [894] = true, [898] = true, [899] = true}},
     {0, 18, 36, 49, ground = .75}, {0, 21, 32, 45, ground = 1.5}, {0, 24, 28, 41, ground = 2.25}},
@@ -94,20 +95,23 @@ return {
   JO_MT_MORTAR_1F_NORTH = {{16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}},
   -- The lower half of the Gym's back wall
   JO_GOLDENROD_CITY_GYM = {{0, 4, 99, 4, solid = true}},
+  -- A ledge that turns a corner
+  JO_ROUTE38 = {{7, 27, 7, 27, thing = ledge}},
   -- Pokemon on roofs. Ecruteak's Rattata and Goldenrod's Pidgey walk about on theirs.
+  -- Mahogany Town has the hill behind its watchtowers here too, and Violet City the foot of a tree that a house covers.
   JO_AZALEA_TOWN = {{22, 21, 22, 21, perch = true}},
   JO_BELLCHIME_TRAIL = {{37, 39, 37, 39, perch = true}, {54, 56, 54, 56, perch = true}},
   JO_ECRUTEAK_CITY = {{23, 38, 23, 38, perch = true}, {41, 38, 41, 38, perch = true}, {40, 20, 41, 20, perch = true}, {20, 9, 24, 11, perch = true}},
   JO_GOLDENROD_CITY = {{28, 33, 29, 33, perch = true}, {41, 10, 41, 10, perch = true}, {22, 27, 23, 27, perch = true}, {44, 32, 45, 32, perch = true}, {42, 19, 43, 19, perch = 1.35}},
-  JO_MAHOGANYTOWN = {{8, 16, 8, 16, perch = true}},
+  JO_MAHOGANYTOWN = {{8, 1, 10, 1, row = {113, 113, 117}}, {8, 2, 10, 2, ground = .75, like = {7, 1}}, {31, 3, 33, 3, row = {124}}, {8, 16, 8, 16, perch = true}},
   JO_MT_SILVER_OUTSIDE = {{24, 11, 24, 11, perch = true}},
   JO_NATIONAL_PARK_NORMAL = {{13, 51, 14, 51, perch = true}, {42, 16, 42, 16, perch = 1.3}},
   JO_OLIVINE_CITY = {{9, 24, 9, 24, perch = true}, {11, 11, 11, 11, perch = 2.75}},
   JO_ROUTE26NORTH = {{11, 2, 11, 2, perch = true}},
   JO_ROUTE31 = {{3, 8, 3, 8, perch = true}},
-  JO_VIOLET_CITY = {{22, 33, 22, 33, perch = true}, {38, 32, 38, 32, perch = true}, {41, 34, 41, 34, perch = true}},
-  -- Watchtowers on a hill: the ground under them, and a Pokemon on one
-  JO_ROUTE43 = {{6, 33, 8, 37, ground = .375, like = {5, 35}}, {28, 21, 30, 25, ground = .375, like = {27, 25}}, {7, 35, 7, 35, perch = 2.7}},
+  JO_VIOLET_CITY = {{6, 28, 7, 28, row = {28, 29}}, {22, 33, 22, 33, perch = true}, {38, 32, 38, 32, perch = true}, {41, 34, 41, 34, perch = true}},
+  -- Watchtowers on a hill: the ground under them and behind Mahogany Town's, and a Pokemon on one
+  JO_ROUTE43 = {{6, 55, 8, 55, ground = .75, like = {5, 52}}, {6, 33, 8, 37, ground = .375, like = {5, 35}}, {28, 21, 30, 25, ground = .375, like = {27, 25}}, {7, 35, 7, 35, perch = 2.7}},
   JO_LAKE_OF_RAGE = {{47, 37, 49, 41, ground = .375, like = {51, 40}}},
   JO_LAKE_OF_RAGE_LOW_TIDE = {{47, 37, 49, 41, ground = .375, like = {51, 40}}},
   -- Cliff tops

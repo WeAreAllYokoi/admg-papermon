@@ -8,6 +8,7 @@
 --   model    instead: a model of `pieces.lua`, over the floor that `under` names: a block, false for none, or 'sky' far below. A table
 --            gives it by block, and [1] is for the rest. Without it, the ground is found as for the others. `also` are more blocks, with their tileset.
 --   wet      a model that stands in water
+--   whole    only where the four blocks of a rock stand together: `blocks` has the upper two, then each pair that can lie under them
 --   ground   the block of the ground it stands on, where its neighbours show something else, or a table of them by block
 --   bare     colours that are the ground's, such as its shade
 --   upright  parts of the picture that stand on top: left, top, right and bottom in pixels from the thing's corner, `every` so many pixels again
@@ -47,10 +48,17 @@ return {
   {of = 'nationalpark', blocks = {0x08, 0x09, 0x0A, 0x10, 0x11, 0x12, 0x18, 0x19, 0x1A, 0x44, 0x4C, 0x54}, model = 'bed',
     under = 'nationalpark 12'},
   {of = 'olivinecity', blocks = {0xC8, 0xC9, 0xCA, 0xCB, 0xD0, 0xD1, 0xD2, 0xD3, 0xD8, 0xD9, 0xDA, 0xDB, 0x123, 0x124, 0x125}, model = 'flags'},
-  -- Olivine City: the awnings, the sea wall and its lanterns
+  -- Big rocks in the sea
+  {of = 'johtogeneral', blocks = {0x1DB, 0x1DC, 0x1F3, 0x1F4, 0x1E3, 0x1E4}, model = 'searock', whole = true, wet = true, under = 'johtogeneral 299'},
+  {of = 'johtonortheast', blocks = {0x1DB, 0x1DC, 0x1E3, 0x1E4}, model = 'searock', whole = true, wet = true, under = 'johtonortheast 299'},
+  {of = 'johtosouth', blocks = {0x1DB, 0x1DC, 0x1E3, 0x1E4}, model = 'searock', whole = true, wet = true, under = 'johtosouth 299'},
+  {of = 'cianwoodcity', blocks = {0xC0, 0xC1, 0xD0, 0xD1}, model = 'searock', whole = true, wet = true, under = 'johtonortheast 299'},
+  -- A stone in Cherrygrove City's pond
+  {of = 'cherrygrovecity', blocks = {0x98}, model = 'pondstone', wet = true, under = 'johtogeneral 417'},
+  -- Olivine City: the awnings, the sea wall and its two small stone lighthouses
   {of = 'olivinecity', blocks = {0xD4, 0xD5, 0xD6, 0xDC, 0xDD, 0xDE, 0xE4, 0xE5, 0xE6}, high = 18, float = true},
-  {of = 'olivinecity', blocks = {0x9C, 0x9D, 0xA3, 0xA4, 0xA5, 0xAB, 0xAC, 0xAD}, stand = 5},
-  {of = 'olivinecity', blocks = {0xB6, 0xBD, 0x9B}, high = 6},
+  {of = 'olivinecity', blocks = {0x9B, 0x9C, 0x9D, 0x9E, 0xA3, 0xA4, 0xA5, 0xA6, 0xAB, 0xAC, 0xAD, 0xAE}, model = 'beacon', under = 'olivinecity 187'},
+  {of = 'olivinecity', blocks = {0xB6, 0xBD}, high = 6},
   {of = 'portindoor', blocks = {0xEB, 0xEC, 0xF3, 0xF4, 0x103, 0x104}, stand = 4},
   -- Cianwood City's drying racks
   {of = 'cianwoodcity', blocks = {0x95, 0x96, 0x9D, 0x9E, 0x4F}, stand = 3},

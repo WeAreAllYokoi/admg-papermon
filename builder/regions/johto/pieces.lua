@@ -73,6 +73,42 @@ function R.boulder(p)
   module('instances').place(p.g, rock, p.x, 0, p.z, 1, 1, 1, p.u, p.v, 1.04)
   p:foot(16, 18, 32, 28, .6)
 end
+-- The big rocks in the sea: round, with their picture draped over them from the front
+function R.searock(p, t, block)
+  local n, rings = 20, {{1, 0}, {.96, 3}, {.84, 9}, {.64, 15}, {.42, 19.6}, {.2, 23}, {0, 24.4}}
+  for _, at in ipairs(t.cells) do
+    local name = block(at[1], at[2])
+    if name:match(' 475$') or name == 'cianwoodcity 192' then
+      local X, Z = (at[1] - t.x0) * 16 + 15.6, (at[2] - t.z0) * 16 + 18
+      local function corner(ring, i)
+        local a = i * 2 * math.pi / n
+        local r, y = ring[1] * (1 + .035 * math.sin(3 * a + 1)), ring[2]
+        local x, z = r * 14.8 * math.sin(a), r * 11.6 * math.cos(a)
+        -- The picture shows the rock from the south and above, and narrows towards its top
+        local v = 30.4 - y * .8 - (11.6 - z) * .75
+        local half = math.min(14, 1.5 + v * .72)
+        return p:pt(X + x, y, Z + z), p.u + (X + math.max(-half, math.min(half, x))) / 16, p.v + (Z - 18 + math.max(1.5, v)) / 16
+      end
+      local u, v = p.u + X / 16, p.v + (Z - 18) / 16
+      local all = {u - 1, v, u + 1, v + 2}
+      p:foot(X, Z, 31, 25, .5)
+      for k = 1, #rings - 1 do for i = 0, n - 1 do
+        local a, au, av = corner(rings[k + 1], i)
+        local b, bu, bv = corner(rings[k + 1], i + 1)
+        local c, cu, cv = corner(rings[k], i + 1)
+        local d, du, dv = corner(rings[k], i)
+        if k < #rings - 1 then p.m:tri(a, b, c, au, av, bu, bv, cu, cv, 1.04, nil, 10, all) end
+        p.m:tri(a, c, d, au, av, cu, cv, du, dv, 1.04, nil, 10, all)
+      end end
+    end
+  end
+end
+local stone
+function R.pondstone(p)
+  stone = stone or require('shapes').lumps({{8.2, 8, 14, 15, 8.2, 8, 7, 7}, {4.8, 11, 8, 8, 5, 11.4, 4.2, 4}})
+  module('instances').place(p.g, stone, p.x, 0, p.z, 1, 1, 1, p.u, p.v, 1.04)
+  p:foot(8, 9, 15, 13, .5)
+end
 -- Which end of a low ledge a block is: the left or the right
 local ends = {['cavegray 60'] = 1, ['cavegray 233'] = 1, ['cavegray 253'] = 1, ['cavegray 61'] = 2, ['cavegray 254'] = 2}
 -- The top of a rock in a room, level with its rim, and whoever stands on it
@@ -252,6 +288,30 @@ function R.lamp(p, t, block)
     elseif name == 'nationalpark 91' then
       p:case(x - 2, 0, z - 6, x + 2, 11, z - 2, 1, 0x7b8494, 0xdedee7)
     end
+  end
+end
+-- Olivine City's small stone lighthouses, with the end of the sea wall beside them
+function R.beacon(p, t, block)
+  local navy, grey, stone, pale, white = 0x424a6b, 0x7b7b84, 0xadbdce, 0xcedeef, 0xf7f7ff
+  local west = block(t.x0, t.z0) == 'olivinecity 155'
+  local x, z = 16, 36
+  p:foot(x, z + 1, 28, 22, .55)
+  p:box(4, 0, 26, 28, 4, 46, grey)
+  p:box(4, 4, 26, 28, 5, 46, navy)
+  p:box(5, 5, 27, 27, 5.6, 45, pale)
+  p:lathe(x, z, 7.8, 7.6, 5.6, 1, navy, navy, 20)
+  p:lathe(x, z, 7.5, 7.5, 6.6, 2.6, stone, stone, 20)
+  p:lathe(x, z, 7.6, 7.6, 9.2, 2.2, 0xde6b63, 0xde6b63, 20)
+  p:lathe(x, z, 7.5, 7.3, 11.4, 5.6, stone, pale, 20)
+  p:lathe(x, z, 5.2, 4.8, 17, 7, 0x94a5b5, stone, 16)
+  p:lathe(x, z, 5.4, 7.6, 24, 1.6, navy, navy, 20)
+  p:lathe(x, z, 7.6, 7.9, 25.6, 1.8, grey, grey, 20)
+  p:lathe(x, z, 7.9, 6.6, 27.4, 2.6, pale, pale, 20)
+  p:lathe(x, z, 6.6, 3, 30, 2.4, pale, white, 20)
+  p:lathe(x, z, 1.5, 1.3, 32.4, 3.4, grey, white, 10)
+  for _, q in ipairs(west and {{0, 15}, {15.6, 23}} or {{8, 23}}) do
+    p:box(0, 0, q[1], 8, 5, q[2], 0x5a5a73)
+    p:box(1, 5, q[1] + 1, 7, 6, q[2] - 1, white)
   end
 end
 -- Olivine City: two lamps with flags on a line between them
