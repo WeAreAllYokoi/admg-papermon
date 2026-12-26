@@ -48,7 +48,7 @@ return {
   -- Berry bushes
   bush('johtogeneral 5'), bush('johtogeneral 1D7', '5'), bush('johtosouth 5'), bush('johtosouth 1D7', '5'), bush('johtonorthwest 5'),
   bush('johtonorthwest 1D7', '5'), bush('kantogeneral 5'), bush('kantogeneral 1D7', '5'), bush('olivinecity 5C'), bush('route40 5C'),
-  bush('safarizonejohto FC'), bush('safarizonejohto FE'),
+  bush('johtonortheast 5'), bush('johtonortheast 22A', '5'), bush('johtonortheast 22B', '5'), bush('safarizonejohto FC'), bush('safarizonejohto FE'),
   bush('johtogeneral 1B6', '5'), bush('johtogeneral 1B7', '5'), bush('johtosouth 1B6', '5'), bush('johtosouth 1B7', '5'), bush('johtosouth 22A', '5'),
   bush('johtosouth 22B', '5'), bush('johtonorthwest 1B6', '5'), bush('johtonorthwest 1B7', '5'), bush('johtonorthwest 22A', '5'), bush('johtonorthwest 22B', '5'),
   {at = 'ilexforest 4', x = .5, z = .72, rows = {{4}}, leaves = {1, 0.3, 14, 9.5}, size = .46, high = .36, shape = 'pine', point = .75, turf = true},

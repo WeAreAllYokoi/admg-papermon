@@ -363,6 +363,9 @@ function S.source(name, text)
   end
   if name == 'buildings.lua' then
     change('local function footprint', 'require("shapes").houses(plan)\nlocal function footprint')
+    -- Where flat roofs touch, their tops meet. A gap between them would show as a spike.
+    change('p.roof(.5,W-.5,seam,depth', 'p.roof(0,W,seam,depth')
+    change('p.roof(.5,W-.5,1,seam', 'p.roof(0,W,1,seam')
     -- A house known by its place may have no door on the street
     change('if match and (grid:behavior(x,z)==0x69', 'if match and (match.placed or grid:behavior(x,z)==0x69')
     -- Pokémon Centers and Marts have Papermon's own model, with the roof in the colours of their own picture
@@ -1680,6 +1683,12 @@ end
 
 -- The ground a house stands on: of those that can cover a surface, the one most common along its walls
 function S.yard(m, g, x, z, b)
+  for _, q in ipairs(S.mends[S.map()] or {}) do
+    if q.like and x >= q[1] and z >= q[2] and x <= q[3] and z <= q[4] then
+      m:floor(x, z, 1, 1, 0, q.like[1], q.like[2])
+      return true
+    end
+  end
   if b.yard == nil then
     local uses, best = {}, nil
     local fills = S.fills(g)

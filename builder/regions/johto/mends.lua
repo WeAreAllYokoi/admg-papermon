@@ -2,10 +2,11 @@
 -- Places where a map itself can't be built as it is: from x, y to x, y, then `solid` for cells that nobody can reach but the map leaves
 -- open, or a list of the blocks among them, `row` for the blocks that lie there instead, repeated from
 -- the left, `thing` for a row like those of `things.lua` (`of` limits it to one block), or `level` for how high rock lies that would
--- be piled up on its neighbours, `ground` for how high ground lies that nobody can reach,
+-- be piled up on its neighbours, `ground` for how high ground lies that nobody can reach (`like` names the cell whose picture it has under a
+-- house or a watchtower),
 -- `open` for cliff that stays as the map leaves it (S.closed),
 -- `free` for ground that the map blocks,
--- or `perch` for a roof's cells that a Pokemon stands on: true, or how high it stands where the roof starts further south
+-- or `perch` for a roof's cells that a Pokemon stands on: true, or how high it stands where the roof starts further south or its height there is wrong
 local ledge = {high = 6}
 -- The sides of Mt. Silver's summit
 local sides = {}
@@ -26,6 +27,9 @@ for i = 0, 3 do
   gate[#gate + 1] = {11 + i, 6 + i, 11 + i, 28, level = h}
   gate[#gate + 1] = {11 + i, 7 + i, 11 + i, 11 + i, ground = h}
 end
+-- The corner of the rim in Blackthorn's Gym with the rock beside it: floor under the rim, rock under its top corner
+local floor = 'blackthorngym 169'
+local rim = {high = 10, ground = {['blackthorngym 162'] = 'blackthorngym 145', ['blackthorngym 170'] = floor, ['blackthorngym 178'] = floor, ['blackthorngym 25'] = floor}}
 return {
   -- The end of a low rail beside the wall
   JO_ECRUTEAK_CITY_SAGE_OFFICE1 = {{17, 5, 17, 5, thing = {high = 6}}, {2, 5, 2, 5, thing = {high = 6}}},
@@ -56,6 +60,11 @@ return {
   JO_MT_SILVER_2F = {{12, 38, 34, 39, solid = true}, {14, 37, 34, 39, ground = .75}, {9, 44, 44, 45, solid = true}, {1, 49, 49, 49, level = 3},
     -- The steps in the walls between them
     {5, 5, 5, 45, level = 2.25}, {8, 8, 8, 42, level = 1.875}, {9, 9, 9, 42, level = 1.5}, {12, 13, 12, 39, level = 1.125}, {13, 13, 13, 39, level = .75}},
+  -- A room's corners, and its floor below the two courses round it
+  JO_UNION_CAVE_B2F = {{36, 16, 36, 16, level = .375}, {36, 17, 36, 17, level = 0}, {30, 20, 30, 20, level = .375}, {38, 20, 38, 20, level = .375},
+    {38, 21, 38, 25, level = 0}, {31, 21, 37, 25, ground = 0}, {30, 26, 30, 26, level = .375}, {38, 26, 38, 26, level = .375}},
+  JO_CLIFF_EDGE_CAVE = {{0, 15, 60, 17, level = 1.125}, {0, 18, 13, 23, level = 1.125}, {14, 18, 14, 23, level = 1.125}, {15, 18, 15, 18, level = 1.125}, {15, 19, 15, 23, level = .75},
+    {33, 18, 60, 23, level = 1.125}, {32, 18, 32, 18, level = 1.125}, {32, 19, 32, 23, level = .75}},
   JO_UNION_CAVE_1F = {{16, 17, 16, 19, solid = true}},
   JO_DARK_CAVE_SOUTH_SIDE = {{43, 15, 45, 20, level = 1.125}, {44, 16, 44, 20, ground = 1.5}, {34, 15, 36, 15, solid = true}, {34, 15, 36, 15, level = 1.125}, {34, 16, 36, 17, ground = 1.5}, {37, 12, 38, 17, ground = 1.5}, {37, 11, 38, 11, level = 1.5}},
   -- Rock beside water, which lies as low as the water
@@ -67,8 +76,8 @@ return {
     {45, 24, 45, 24, row = {872}}, {46, 24, 48, 24, solid = true}, {46, 25, 48, 28, ground = .375}},
   JO_DARK_CAVE_NORTH_SIDE = {{42, 27, 48, 27, level = .375}, {42, 28, 49, 28, level = 0}, {45, 27, 45, 27, ground = .75}},
   JO_CLIFF_EDGE_GATE = gate,
-  -- Rock beside the lava, level with the rim in front of it
-  JO_BLACKTHORN_CITY_GYM = {{9, 33, 16, 45, of = 'blackthorngym 145', thing = {high = 1}}},
+  -- The rim round the platform, and the rock beside the lava, level with the rim in front of it
+  JO_BLACKTHORN_CITY_GYM = {{14, 45, 18, 46, thing = {high = 10, ground = floor}}, {22, 41, 23, 46, thing = rim}, {9, 33, 16, 45, of = 'blackthorngym 145', thing = {high = 1}}},
   JO_VICTORY_ROAD_KANTO_1F = {{15, 22, 17, 25, level = 0}, {8, 8, 8, 8, row = {650}}, {0, 8, 8, 24, level = 0}},
   -- Stones in front of a ridge and the rock south of them, on the higher ground
   JO_VICTORY_ROAD_KANTO_B2F = {{13, 28, 15, 28, ground = 1.125}, {11, 28, 12, 30, ground = 1.125}, {12, 29, 12, 31, level = 1.125}, {13, 29, 13, 29, level = 1.125}},
@@ -97,6 +106,10 @@ return {
   JO_ROUTE26NORTH = {{11, 2, 11, 2, perch = true}},
   JO_ROUTE31 = {{3, 8, 3, 8, perch = true}},
   JO_VIOLET_CITY = {{22, 33, 22, 33, perch = true}, {38, 32, 38, 32, perch = true}, {41, 34, 41, 34, perch = true}},
+  -- Watchtowers on a hill: the ground under them, and a Pokemon on one
+  JO_ROUTE43 = {{6, 33, 8, 37, ground = .375, like = {5, 35}}, {28, 21, 30, 25, ground = .375, like = {27, 25}}, {7, 35, 7, 35, perch = 2.7}},
+  JO_LAKE_OF_RAGE = {{47, 37, 49, 41, ground = .375, like = {51, 40}}},
+  JO_LAKE_OF_RAGE_LOW_TIDE = {{47, 37, 49, 41, ground = .375, like = {51, 40}}},
   -- Cliff tops
   JO_CIANWOOD_CITY = {{9, 30, 10, 39, solid = true}, {15, 49, 15, 49, perch = true}},
   -- The feet of the trees above the railway, without the tops of the row that the railway covers
