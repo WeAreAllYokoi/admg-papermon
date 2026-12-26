@@ -91,6 +91,7 @@ function B.build(id, module, padX, padZ, level)
   if m.hasGlass or #m.indices > 768 then m:partition(g, 8) end
   Water.prepare(g)
   g.still = Idle.room(g, m)
+  if H.shapes then H.shapes.perches(m, g) end
   return g, m
 end
 return B

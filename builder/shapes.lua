@@ -1307,6 +1307,35 @@ function S.raise(g, wet)
     end
   end end
 end
+-- Pokemon that the map puts on a roof stand on it, as high as the highest surface at their feet
+function S.perches(m, g)
+  local function top(x, z)
+    local high
+    for i = 1, #m.indices, 3 do
+      local a, b, c = m.vertices[m.indices[i]], m.vertices[m.indices[i + 1]], m.vertices[m.indices[i + 2]]
+      local d = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
+      if abs(d) > 1e-6 then
+        local s, t = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / d, ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / d
+        if s >= 0 and t >= 0 and s + t <= 1 then high = max(high or 0, s * a[2] + t * b[2] + (1 - s - t) * c[2]) end
+      end
+    end
+    return high
+  end
+  for _, q in ipairs(S.mends[S.map()] or {}) do
+    if q.perch then
+      for z = q[2], q[4] do for x = q[1], q[3] do
+        -- The renderer draws a character's feet this far into its cell
+        local high = top(x + .5, z + .78)
+        if high then
+          g.propHeights = g.propHeights or {}
+          g.propHeights[g.key(x, z)] = high
+          -- A character only gets such a height on a blocked cell, and the map leaves these roofs open
+          g:at(x, z).coll = 7
+        end
+      end end
+    end
+  end
+end
 -- Rock whose height mends.lua gives, before the plan works out the rest. Floor among it lies on the ground.
 function S.level(g, cells)
   for _, q in ipairs(S.mends[S.map()] or {}) do

@@ -3,7 +3,8 @@
 -- open, or a list of the blocks among them, `row` for the blocks that lie there instead, repeated from
 -- the left, `thing` for a row like those of `things.lua` (`of` limits it to one block), or `level` for how high rock lies that would
 -- be piled up on its neighbours, `ground` for how high ground lies that nobody can reach,
--- or `open` for cliff that stays as the map leaves it (S.closed)
+-- `open` for cliff that stays as the map leaves it (S.closed),
+-- or `perch` for a roof's cells that a Pokemon stands on
 local ledge = {high = 6}
 -- The sides of Mt. Silver's summit
 local sides = {}
@@ -78,8 +79,20 @@ return {
   JO_MT_MORTAR_1F_NORTH = {{16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}},
   -- The lower half of the Gym's back wall
   JO_GOLDENROD_CITY_GYM = {{0, 4, 99, 4, solid = true}},
+  -- Pokemon on roofs. Ecruteak's Rattata and Goldenrod's Pidgey walk about on theirs.
+  JO_AZALEA_TOWN = {{22, 21, 22, 21, perch = true}},
+  JO_BELLCHIME_TRAIL = {{37, 39, 37, 39, perch = true}, {54, 56, 54, 56, perch = true}},
+  JO_ECRUTEAK_CITY = {{23, 38, 23, 38, perch = true}, {41, 38, 41, 38, perch = true}, {40, 20, 41, 20, perch = true}, {20, 9, 24, 11, perch = true}},
+  JO_GOLDENROD_CITY = {{28, 33, 29, 33, perch = true}, {41, 10, 41, 10, perch = true}, {22, 27, 23, 27, perch = true}, {44, 32, 45, 32, perch = true}},
+  JO_MAHOGANYTOWN = {{8, 16, 8, 16, perch = true}},
+  JO_MT_SILVER_OUTSIDE = {{24, 11, 24, 11, perch = true}},
+  JO_NATIONAL_PARK_NORMAL = {{13, 51, 14, 51, perch = true}},
+  JO_OLIVINE_CITY = {{9, 24, 9, 24, perch = true}},
+  JO_ROUTE26NORTH = {{11, 2, 11, 2, perch = true}},
+  JO_ROUTE31 = {{3, 8, 3, 8, perch = true}},
+  JO_VIOLET_CITY = {{22, 33, 22, 33, perch = true}, {38, 32, 38, 32, perch = true}, {41, 34, 41, 34, perch = true}},
   -- Cliff tops
-  JO_CIANWOOD_CITY = {{9, 30, 10, 39, solid = true}},
+  JO_CIANWOOD_CITY = {{9, 30, 10, 39, solid = true}, {15, 49, 15, 49, perch = true}},
   -- The feet of the trees above the railway, without the tops of the row that the railway covers
   -- And the railway itself, whose western end has trees painted under it
   -- And a ledge that turns a corner
