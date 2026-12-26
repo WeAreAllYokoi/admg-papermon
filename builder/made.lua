@@ -69,6 +69,17 @@ function M.planLedges(g, Art, height, slot)
     end
   end end
   for k, bend in pairs(bends) do kinds[k] = bend end
+  -- The height of the ground beside a ledge. At the foot of a cliff's slope it's the foot's, which is as high as the ledge's own ground.
+  -- Coloured rock's ledges are left: Jagged Pass has runs of them that go on past the cliff, which would be of two heights.
+  local function ground(x, z, i, j)
+    local n = at(x + i, z + j)
+    local there = n and height((x + i) * 16 + 8, (z + j) * 16 + 8)
+    if there and j < 0 and at(x, z).mid < 0x200 and n.kind == 'cliff' and n.coll == 7 then
+      local own = height(x * 16 + 8, z * 16 + 8)
+      if own and there > own and there - own < .54 then return own end
+    end
+    return there
+  end
   -- An inside corner whose high ground has two heights, or is more than half a block up, keeps the voxel mod's shape, and so does a step beside it
   local rough = {}
   -- Whether a ledge is part of a run to the south that no other ledge turns off
@@ -87,7 +98,7 @@ function M.planLedges(g, Art, height, slot)
     local k = g.key(x, z)
     local side = bends[k] == 'east' and 1 or bends[k] == 'west' and -1
     if side then
-      local function level(i, j) return at(x + i, z + j) and height((x + i) * 16 + 8, (z + j) * 16 + 8) end
+      local function level(i, j) return ground(x, z, i, j) end
       local beside, under = level(-side, 0), DROPS[first[g.key(x - side, z - 1)]]
       local high, above = under and beside or level(-side, -1), under and beside or level(0, -1)
       if not (high and beside and above and abs(high - beside) < .03 and abs(high - above) < .03 and high - (level(side, 1) or high) < .54) then
@@ -103,7 +114,7 @@ rough[k] = -1
   for z = g.z0, g.z1 do for x = g.x0, g.x1 do
     local c, kind = at(x, z), kinds[g.key(x, z)]
     if kind then
-      local function level(i, j) return at(x + i, z + j) and height((x + i) * 16 + 8, (z + j) * 16 + 8) end
+      local function level(i, j) return ground(x, z, i, j) end
       local side = (kind == EAST or kind == SOUTHEAST or kind == 'east') and 1 or (kind == WEST or kind == SOUTHWEST or kind == 'west') and -1 or 0
       local down = kind ~= EAST and kind ~= WEST
       -- Right under another ledge, the ground a turn is cut into is that one's foot, which is as high as the ground beside the turn
