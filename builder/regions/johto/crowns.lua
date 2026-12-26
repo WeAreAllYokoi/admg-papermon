@@ -1,12 +1,13 @@
 -- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 -- Trees with a shape of their own, and log posts, by the block at the top left of each. `at` is its tileset and number, `rows` the blocks of the same tileset its
 -- leaves are painted on, `leaves` the part of that picture they fill: left, top, width and height in pixels. `x` and `z` are where the trunk
--- stands, in blocks from the corner of `at`. `size` and `high` scale the tree, `sink` lowers it. blocks.lua says what the ground there is.
+-- stands, in blocks from the corner of `at`. `size` and `high` scale the tree, `sink` lowers it.
+-- `falls` is the kind of what comes off it (S.petals). blocks.lua says what the ground there is.
 local function spruce(at, x, z, rows, leaves, size, high, sink)
   return {at = 'mahoganytown ' .. at, x = x, z = z, rows = rows, leaves = leaves, size = size, high = high, sink = sink, shape = 'pine', green = true}
 end
 local function maple(at, rows)
-  return {at = 'route38farmland ' .. at, x = 1, z = 1.41, rows = rows, leaves = {1, 6, 30, 26}, size = 1.02, high = .95, shape = 'pine'}
+  return {at = 'route38farmland ' .. at, x = 1, z = 1.41, rows = rows, leaves = {1, 6, 30, 26}, size = 1.02, high = .95, shape = 'pine', falls = 48}
 end
 -- A small pointed bush with berries. `leaves` is the block its picture is taken from, if a big tree covers part of its own.
 local function bush(at, leaves)
@@ -39,10 +40,10 @@ return {
   maple('50', {{0x48, 0x49}, {0x50, 0x51}}),
   maple('68', {{0x60, 0x61}, {0x68, 0x69}}),
   -- Cherrygrove City's cherry trees
-  {at = 'cherrygrovecity 3B', x = 1, z = 2.2, rows = {{0x3B, 0x3C}, {0x43, 0x44}}, leaves = {2, 2, 28, 24}, size = .92, high = .72, shape = 'round'},
-  {at = 'cherrygrovecity 23', x = 1, z = 2.2, rows = {{0x23, 0x24}, {0x2B, 0x2C}}, leaves = {2, 2, 28, 24}, size = .92, high = .72, shape = 'round'},
-  {at = 'cherrygrovecity 3D', x = 1.5, z = 2.5, rows = {{0x3D, 0x3E, 0x3F}, {0x45, 0x46, 0x47}}, leaves = {3, 2, 42, 29}, size = 1.38, high = .92, shape = 'round'},
-  {at = 'cherrygrovecity D', x = 1.5, z = 2.5, rows = {{0x0D, 0x0E, 0x0F}, {0x15, 0x46, 0x17}}, leaves = {3, 2, 42, 29}, size = 1.38, high = .92, shape = 'round'},
+  {at = 'cherrygrovecity 3B', x = 1, z = 2.2, rows = {{0x3B, 0x3C}, {0x43, 0x44}}, leaves = {2, 2, 28, 24}, size = .92, high = .72, shape = 'round', falls = 47},
+  {at = 'cherrygrovecity 23', x = 1, z = 2.2, rows = {{0x23, 0x24}, {0x2B, 0x2C}}, leaves = {2, 2, 28, 24}, size = .92, high = .72, shape = 'round', falls = 47},
+  {at = 'cherrygrovecity 3D', x = 1.5, z = 2.5, rows = {{0x3D, 0x3E, 0x3F}, {0x45, 0x46, 0x47}}, leaves = {3, 2, 42, 29}, size = 1.38, high = .92, shape = 'round', falls = 47},
+  {at = 'cherrygrovecity D', x = 1.5, z = 2.5, rows = {{0x0D, 0x0E, 0x0F}, {0x15, 0x46, 0x17}}, leaves = {3, 2, 42, 29}, size = 1.38, high = .92, shape = 'round', falls = 47},
   -- Violet City's bonsai on its island
   {at = 'violetcity 4C', x = .94, z = 1.62, rows = {{0x4C, 0x4D}, {0x54, 0x55}}, size = 1, high = 1, shape = 'bonsai'},
   -- Berry bushes

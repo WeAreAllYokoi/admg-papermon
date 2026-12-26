@@ -41,6 +41,8 @@ Johto. Any mistakes in that are ours, not Nexhas28's.
 - The Camera setting has Papermon's three views: 3D, Original and HGSS.
 - With Expansion's day and night on, the field follows the game's clock, and windows light up in the evening. The
   Time of day setting can keep it in daylight.
+- With the Falling petals and leaves setting, which starts off, a few petals or leaves fall from Johto's pink, orange and
+  yellow trees when the breeze passes. Reduce motion turns them off.
 - The Reduce motion setting keeps plants, water, lava and clouds still, for players who get motion sickness.
 
 ## Setup

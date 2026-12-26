@@ -73,6 +73,19 @@
         "description": "Always day keeps the field in daylight."
       },
       {
+        "id": "falling-petals",
+        "name": "Falling petals and leaves",
+        "type": "Enum",
+        "options": [
+          "Off",
+          "Petals",
+          "Leaves",
+          "Both"
+        ],
+        "default": "Off",
+        "description": "A few petals fall from pink trees and a few leaves from orange and yellow trees, all year round. Reduce motion turns them off."
+      },
+      {
         "id": "reduce-motion",
         "name": "Reduce motion",
         "type": "Enum",

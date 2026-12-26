@@ -10,6 +10,11 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
     // Any moment does for scenery that stands still, as long as it's always the same one
     private const float StillAt = 100;
 
+    /// <summary>Whether petals fall, and autumn leaves.</summary>
+    public bool Petals { get; init; }
+
+    public bool Leaves { get; init; }
+
     public bool Indoors => (Map.MapType == 8 && !Map.Outdoor) || Map.MapType == 9;
 
     public void Project(Pass pass, Target target, float scale)
@@ -19,6 +24,8 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
         pass.Set("shadowCentre", Shadow.X, Shadow.Z);
         pass.Set("walkAt", Focus.X, Focus.Z - .1f);
         pass.Set("moment", Moment);
+        pass.Set("petals", Petals ? 1 : 0);
+        pass.Set("leaves", Leaves ? 1 : 0);
         pass.Set("extent", Extent);
         pass.Set("worldOffset", Map.OriginX, Map.OriginZ);
         pass.Set("resolution", target.Width, target.Height);
@@ -47,6 +54,10 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
         // The shadow's grid stays put in the world as the camera moves over it
         float Snap(float at, int origin) => MathF.Floor((at + origin) / texel + .5f) * texel - origin;
         return new SceneView(meta, camera, (x, z), focus, (Snap(x, meta.OriginX), Snap(z, meta.OriginZ)), slope, extent,
-            frame.Still ? StillAt : (float)(frame.Time % 7200), width, height, south);
+            frame.Still ? StillAt : (float)(frame.Time % 7200), width, height, south)
+        {
+            Petals = frame.Petals && !frame.Still,
+            Leaves = frame.Leaves && !frame.Still,
+        };
     }
 }

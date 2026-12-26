@@ -64,6 +64,9 @@ internal sealed class FieldContent : IWorldContent
     private volatile FieldView _view;
     private volatile bool _alwaysDay, _still;
 
+    // Petals 1, leaves 2, both 3
+    private volatile int _falling;
+
     // Render thread only
     private readonly HashSet<FieldMap> _uploaded = [];
     private readonly ConcurrentQueue<FieldMap> _ahead = [];
@@ -102,6 +105,7 @@ internal sealed class FieldContent : IWorldContent
         _view = (FieldView)Math.Clamp(Chosen("camera"), 0, 2);
         _alwaysDay = Chosen("time-of-day") == 1;
         _still = Chosen("reduce-motion") == 1;
+        _falling = Chosen("falling-petals");
     }
 
     // A setting that can't be read is at its first choice
@@ -299,6 +303,8 @@ internal sealed class FieldContent : IWorldContent
             FlashAtPlayer = _maps[key].Region == Region.Hoenn,
             View = _view,
             Still = _still,
+            Petals = (_falling & 1) != 0,
+            Leaves = (_falling & 2) != 0,
             Healing = _healing,
             Mosaic = leaving ? 0 : _pulse,
             Dusk = dusk,

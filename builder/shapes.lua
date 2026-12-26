@@ -511,7 +511,7 @@ function S.source(name, text)
     -- Trees with a shape of their own
     change('local pair,id=c.pair,c.mid\n    if c.seaCanopy', 'local pair,id=c.pair,c.mid\n    if Shapes.plant(g,x,z,{place=I.place,grown=grown,pine=evergreen,round=broad,branch=C.branch}) and Shapes.ground(m,g,x,z) then return true end\n    if c.seaCanopy')
     -- Trees have the colour of their own crown and stand on the ground that's there. Papermon's shader turns its leaves (kind 1) greener,
-    -- so a crown of another colour is made of the plain kind.
+    -- so a crown of another colour is kind 44, which moves the same and keeps its colours (Breeze.cs).
     change('C.pine=pines[1]', [[C.pine=pines[1]
 local Shapes=require("shapes")
 Shapes.flora=module("fieldflora")
@@ -519,7 +519,7 @@ local tinted={}
 for i,build in ipairs(pines) do
     tinted[i]=function(m)
         build(m)
-        for _,v in ipairs(m.vertices) do if v[9]==1 then v[9]=0 end end
+        for _,v in ipairs(m.vertices) do if v[9]==1 then v[9]=44 end end
     end
 end
 local function leaves(g,x,z,pair,over)
@@ -771,6 +771,26 @@ function S.crown(g, x, z, pair, over)
   local green = c and S.trees[pair] and (c.mid >= 28 and c.mid <= 31)
   return c and (S.trees[c.pair] or green) and c.pair or pair
 end
+-- A few leaves or petals that fall from a tree when the breeze reaches it (Petals.cs): kind 47 for a petal, 48 for an autumn leaf.
+-- Each is one small face with its colour from the leaf it comes off. All four corners lie on that leaf, and the shader opens it:
+-- which corner each one is stands where its normal would.
+function S.petals(m, kind)
+  local from = {}
+  local top, front = 0, 0
+  for _, v in ipairs(m.vertices) do if v[9] == 44 then top, front = max(top, v[2]), max(front, v[3]) end end
+  for _, v in ipairs(m.vertices) do if v[9] == 44 and v[2] > top * .4 and v[3] > front * .35 then from[#from + 1] = v end end
+  local n = math.min(10, #from)
+  for i = 1, n do
+    local v = from[floor((i - .5) / n * #from) + 1]
+    local first = #m.vertices
+    m:quad({0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, 0, 0, 0, 0, 1.3, nil, kind)
+    for k, q in ipairs({{-1, 1}, {1, 1}, {1, -1}, {-1, -1}}) do
+      local w = m.vertices[first + k]
+      w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8] = v[1], v[2], v[3], v[4], v[5], q[1], q[2], 0
+      w[13], w[14], w[15], w[16] = v[13], v[14], v[15], v[16]
+    end
+  end
+end
 -- The trees of a wood whose crowns lie otherwise in their picture than FireRed's (leaves.lua)
 local woods = {}
 function S.wood(g, x, z, crown, tools)
@@ -793,9 +813,11 @@ function S.wood(g, x, z, crown, tools)
           local reach = fit.half * (fit.rise and min(1, math.sqrt((row - fit.first + .4) / fit.rise)) or 1)
           v[4], v[5] = (16 + max(-reach, min(reach, (v[4] * 16 - mid) / half * fit.half))) / 16, row / 16
           v[13], v[14], v[15], v[16] = 0, 0, 2, 3
-          if S.trees[name] then v[9] = 0 end
+          if S.trees[name] then v[9] = 44 end
         end
       end
+      local falls = name == 'general__pink' and 47 or (name == 'general__orange' or name == 'general__yellow') and 48
+      if falls then S.petals(m, falls) end
     end
   end
   woods[name] = out
@@ -912,9 +934,10 @@ local shaped = setmetatable({}, {__call = function(_, t, tools)
           v[4] = (left + wide / 2 + max(-reach, min(reach, (v[4] * 16 - mid) / half * wide / 2))) / 16
           v[5] = (top + down * high) / 16
           v[13], v[14], v[15], v[16] = 0, 0, #t.rows[1], #t.rows
-          if not t.green then v[9] = 0 end
+          if not t.green then v[9] = 44 end
         end
       end
+      if t.falls then S.petals(m, t.falls) end
     end
   end
   grown[t] = make
