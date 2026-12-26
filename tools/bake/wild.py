@@ -532,31 +532,58 @@ def mushrooms():
 
 
 def driftwood():
-    m = Mesh()
-    line = [(-0.88, 0.13, 0.1), (-0.4, 0.17, 0.02), (0.2, 0.17, -0.02), (0.86, 0.14, 0.08)]
-    trunk(m, line, [0.17, 0.19, 0.18, 0.15], [WHITE], 10)
-    for (x, y, z), r, side in ((line[0], 0.17, -1), (line[-1], 0.15, 1)):
-        for i in range(10):
-            a, b = TAU * i / 10, TAU * (i + 1) / 10
-            m.tri(
-                ((x, y, z), *((x, y + r * math.cos(k), z + r * math.sin(k)) for k in (a, b))),
-                WHITE,
-                out=(x - side, y, z),
-            )
-    trunk(m, [(-0.3, 0.2, 0.05), (-0.52, 0.27, 0.3), (-0.58, 0.24, 0.48)], [0.08, 0.06, 0.035], [WHITE], 6)
-    trunk(m, [(0.42, 0.2, -0.05), (0.6, 0.36, -0.22)], [0.07, 0.04], [WHITE], 6)
+    """A bent branch that stands on both its ends."""
+    m, sides = Mesh(), 10
+    line = np.array([(-0.86, 0.06), (-0.7, 0.36), (-0.25, 0.54), (0.3, 0.46), (0.7, 0.28), (0.9, 0.05)])
+    deep, thick = (0.14, 0.06, 0, 0, 0.05, 0.12), (0.12, 0.13, 0.14, 0.13, 0.12, 0.1)
+    middles, rings = [np.array((x, y, z)) for (x, y), z in zip(line, deep, strict=True)], []
+    for middle, (along, up), r in zip(middles, np.gradient(line, axis=0), thick, strict=True):
+        # square to the branch: the level rings of `trunk` would leave it flat where it lies level
+        across = unit(np.array((-up, along, 0)))
+        turns = np.linspace(0, TAU, sides, endpoint=False)
+        rings.append([middle + r * (across * math.cos(a) + np.array((0, 0, math.sin(a)))) for a in turns])
+    for i in range(sides):
+        j = (i + 1) % sides
+        for k in range(len(rings) - 1):
+            left, right, inside = rings[k], rings[k + 1], (middles[k] + middles[k + 1]) / 2
+            m.tri((left[i], left[j], right[j]), WHITE, out=inside)
+            m.tri((left[i], right[j], right[i]), WHITE, out=inside)
+        for end, beside in ((0, 1), (-1, -2)):
+            m.tri((middles[end], rings[end][i], rings[end][j]), WHITE, out=middles[beside])
+    trunk(m, [(-0.2, 0.52, 0), (-0.02, 0.74, -0.08)], [0.07, 0.035], [WHITE], 6)
     return m
 
 
 def starfish():
     """Five arms, each with a ridge that runs down from the middle."""
-    m, top = Mesh(), np.array((0, 0.13, 0))
+    m, top = Mesh(), np.array((0, 0.17, 0))
     for i in range(5):
         a = TAU * (i / 5 - 0.25)
-        tip = np.array(ring(0.46, 0.02, a))
+        tip = np.array(ring(0.62, 0.02, a))
         for side in (-1, 1):
-            m.tri((top, np.array(ring(0.17, 0.02, a + side * TAU / 10)), tip), WHITE, up=True)
+            m.tri((top, np.array(ring(0.23, 0.02, a + side * TAU / 10)), tip), WHITE, up=True)
     return m
+
+
+def not_sand(red, green, blue):
+    """The colours of a shell or a starfish, with the ink it's drawn in."""
+    return (blue > red + 10) | (green > red + 10) | (red > green + 20)
+
+
+def washed(make, hue):
+    """
+    Something on a beach, without the sand and the shadow drawn round it. `hue` picks its pixels by their colour. A
+    picture in quite other colours is worn whole.
+    """
+
+    def more(pixels):
+        there = hue(*np.moveaxis(pixels[..., :3].astype(int), 2, 0)) & (pixels[..., 3] > 0)
+        a = pixels.copy()
+        if there.any():
+            a[~there] = 0
+        return make(a)
+
+    return more
 
 
 def unfoamed(make):
@@ -678,6 +705,7 @@ def makers(models):
         ],
         0.13,
     )
+    shell = solid([heaped([(0, 0, 0, 0.3, 1), (0, 0.16, -0.08, 0.2, 1)], 0.05)], (0, -0.1, 0))
     return {
         "Giant rooted tree": rooted,
         "Tree standing in water": foam(rooted, 1.0),
@@ -711,10 +739,10 @@ def makers(models):
         "Tree with red fruit": hang(red, lambda r, g, b: r > g + 60, fruit(rgb(226, 48, 44), 0.15), -0.1),
         "Cactus": solid([cactus], (0, 0.9, 0), (0, 44), 0.7),
         "Red mushrooms": solid([mushrooms], (0, 0.1, 0), soft=0.8),
-        "Driftwood": solid([driftwood], (0, 0, 0), soft=0.8),
-        "Green shell": solid([heaped([(0, 0, 0, 0.3, 1), (0, 0.16, -0.08, 0.2, 1)], 0.05)], (0, -0.1, 0)),
-        "Red shell": solid([heaped([(0, 0, 0, 0.3, 1), (0, 0.16, -0.08, 0.2, 1)], 0.05)], (0, -0.1, 0)),
-        "Starfish": solid([starfish], (0, -0.5, 0), soft=0.9),
+        "Driftwood": washed(solid([driftwood], (0, 0, 0), soft=0.8), lambda r, g, b: (r > g + 6) & (g < b + 12)),
+        "Green shell": washed(bigger(shell, 1.35), not_sand),
+        "Red shell": washed(bigger(shell, 1.35), not_sand),
+        "Starfish": washed(solid([starfish], (0, -0.5, 0), soft=0.9), not_sand),
         "Brown rock in the sea": unfoamed(foam(solid([sea_rock], (0, 0, 0)), 0.8)),
         "Grey rock in the sea": unfoamed(foam(solid([sea_rock], (0, 0, 0)), 0.8)),
         "Grey boulder": solid([grey], (0, 0, 0)),

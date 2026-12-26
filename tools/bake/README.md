@@ -85,6 +85,11 @@ put its name in `LAYERS` in `ground.py`.
   left` and `top right`.
 - No cliff of their own: `floor`, and any name that starts with `stairs` or `cave mouth`.
 
+A hill's outer corners are rounded. Past the curve, the corner's square shows the lower ground beside it, or where two
+kinds of ground meet there, the one that's drawn under the cliff. If none of them is, it's plain ground from beside the
+corner. A corner stays square on a hill one square wide, at stairs, a slope or a fall, where the lower squares round it
+differ in height, and on the scene's own edge.
+
 Where only more cliff lies behind a tile, one from a picture called `<rock>_cliffs.png` takes its ground from
 `<rock>_floor.png` on the layer `Rock ground`. In that layer's pictures, `edge` in the file's name marks a border. A
 picture with `snow` in its name is never taken for water.
