@@ -46,6 +46,7 @@ SHOWN = {
     "dry earth": "Dry earth",
     "tan earth": "Tan earth",
 }  # which layer draws a kind of ground
+DAMP = np.array((1.08, 1.0, 0.92))  # takes some of the blue of a cave's light off grey rock
 KINDS = {"Grass": "grass", **{layer: kind for kind, layer in SHOWN.items()}}  # and which kind a layer draws
 NOT_GROUND = {"Cliffs", "Shadows"}  # used elsewhere, and left out: the light casts its own shadows
 FEET = 0.5, 0.78  # where in its square a character at rest has its feet, as the renderer places it
@@ -73,6 +74,9 @@ class Ground:
         self.mesh, self.heights = Mesh(), []
         # Of each rock: how much more light its crest catches, its darkest colour, and how much redder than blue it is
         self.shine, self.dark, self.warm = {}, {}, {}
+        # The tiles that are rock, and what the ground at each place on the sheet is multiplied by
+        self.rocks = {t for n in ("Rock ground", "Rock edges", "Cliffs") for t in scene.layers.get(n, {}).values()}
+        self.tones = {}
         self.sea = sheet.square(scene, (self.plain["Sea"],)) if "Sea" in self.plain else None
         if "Deep sea" in self.plain:
             for i, name in enumerate(("Sea", "Deep sea")):
@@ -126,7 +130,7 @@ class Ground:
         if names[-1] == "Deep sea":
             return DEEP, *SEAS
         if kind := {"high water": WATER, "lava": LAVA, "ice": ICE}.get(self.scene.ground[y][x]):
-            return kind, *self.sheet.square(self.scene, stack)
+            return kind, *self._square(stack)
         if self.sea and self._blue(stack) and not terrain.wet[y, x] and terrain.height[y, x] > 0.3:
             # An edge drawn over the sea, on ground above it: that ground's own plain square instead of the water
             dry = [n for n in names if n not in ("Sea", "Deep sea")]
@@ -134,7 +138,7 @@ class Ground:
             stack = (under, *(self.scene.layers[n][x, y] for n in dry))
             if self._blue(stack):
                 stack = (under,)
-        return WATER if self._blue(stack) else GROUND, *self.sheet.square(self.scene, stack)
+        return WATER if self._blue(stack) else GROUND, *self._square(stack)
 
     def _blue(self, stack):
         if any("snow" in self.scene.file(key) for key in stack):
@@ -148,20 +152,24 @@ class Ground:
 
     def _behind(self, x, y):
         """
-        What a cliff square shows on its flat parts: the ground behind it, as the art has a strip of it along the edge.
+        What a cliff square shows on its flat parts: the ground behind it, as the art has a strip of it along the edge,
+        or its own if what's behind is higher or lower.
         """
         tile = self.scene.layer("Cliffs").get((x, y))
         if tile and self._name(tile) == "floor":
-            return self.sheet.square(self.scene, (tile,))
+            return self._square((tile,))
         a, b = BEHIND.get(self.terrain.cliffs[x, y][1], (0, 0))
         beside = [(x + k * a, y + k * b) for k in (1, 2) if a or b]
         beside = [q for q in beside if self.terrain.inside(*q) and q not in self.terrain.cliffs]
+        height = self.terrain.height
+        if beside and abs(height[beside[0][1], beside[0][0]] - height[y, x]) > 0.6:
+            beside = [(x, y)]  # what's behind it belongs to the next hill, or lies below: this square's own ground
         key = self._plain_ground(*beside[0]) if beside else None
         if not beside and tile and (own := self.scene.file(tile)).endswith("_cliffs.png"):
             # The lower rows of a tall face: that rock's own floor, never the grass far below
             floor = own.replace("_cliffs", "_floor")
             key = next((k for k in self.scene.common("Rock ground") if self.scene.file(k) == floor), None)
-        return self.sheet.square(self.scene, (key,)) if key else None
+        return self._square((key,)) if key else None
 
     def _plain_ground(self, x, y):
         kind, rock = self.scene.ground[y][x], self.scene.layer("Rock ground")
@@ -234,7 +242,7 @@ class Ground:
             a[:, n, 0], a[:, n, 1], a[:, n, 2] = at[:, 0] + i, tall[:, j * 2 + i], at[:, 1] + j
             a[:, n, 3:5] = (look[:, 1:] + (TILE * i, TILE * j)) / SIZE
         a[:, :, 5:8] = np.stack([-across * up, up, -down * up], 1)[:, None]
-        a[:, :, 8], a[:, :, 9:12] = look[:, :1], 1
+        a[:, :, 8], a[:, :, 9:12] = look[:, :1], np.array([self._tone(self.look[q]) for q in flat])[:, None]
         a[:, :, 12:16] = np.concatenate([look[:, 1:] / SIZE, (look[:, 1:] + TILE) / SIZE], 1)[:, None]
         order = np.arange(len(flat), dtype="u4")[:, None] * 4 + np.array([0, 1, 2, 0, 2, 3], "u4")
         self.mesh.join(a.reshape(-1, 16), order.ravel())
@@ -277,7 +285,26 @@ class Ground:
             u, v = self.behind.get((x, y), (u, v))
             kind = GROUND if kind in (WATER, DEEP) else kind
         uv = [((u + (p[0] - x) * TILE) / SIZE[0], (v + (p[2] - y) * TILE) / SIZE[1]) for p in points]
-        self.mesh.add(points, (0, 1, 0), kind, WHITE, uv, part(u, v))
+        self.mesh.add(points, (0, 1, 0), kind, self._tone((kind, u, v)), uv, part(u, v))
+
+    def _tone(self, look):
+        """What a place on the sheet is multiplied by when it's ground."""
+        kind, *place = look
+        return self.tones.get(tuple(place), WHITE) if kind == GROUND else WHITE  # the deep sea has none
+
+    def _square(self, stack):
+        """Where a stack of tiles is on the sheet. Bluish rock in a cave is toned, if it's what lies on top."""
+        place, top = self.sheet.square(self.scene, stack), stack[-1]
+        if place not in self.tones:
+            art = self.scene.pixels(top).reshape(-1, 4).astype(float)
+            red, _, blue = art[art[:, 3] > 0][:, :3].mean(0) if art[:, 3].any() else (1, 0, 0)
+            damp = self.scene.marks["cave"] and top in self.rocks and blue >= red
+            self.tones[place] = DAMP if damp else WHITE
+        return place
+
+    def rock_tone(self, strip):
+        """The same for the rock of a cliff: `warm` is 0 where it's at least as blue as it's red."""
+        return DAMP if self.scene.marks["cave"] and not self.warm[strip] else WHITE
 
     def _below(self, x, y):
         """
@@ -292,7 +319,7 @@ class Ground:
             self.plain.get("Grass") if kind == "grass" else self._plain_ground(*q) for q, kind in around.items()
         ]
         if key := next(filter(None, keys), None):
-            return GROUND, *self.sheet.square(self.scene, (key,))
+            return GROUND, *self._square((key,))
         return self.look.get((a, b)) or self._look(a, b)
 
     def _lay_rock(self, x, y, points, crest, smooth):
@@ -330,6 +357,7 @@ class Ground:
             steep = np.clip(np.hypot(facing[0], facing[2]) / 0.6, 0, 1)
             shade = max(np.clip(facing[0] / 0.6, 0, 1), 0.5 * steep) * self.warm[strip]
             corner[9:12] *= 1 + shade * np.array((0.45, 0.08, -0.45))
+            corner[9:12] *= self.rock_tone(strip)
 
     def _raise_rim(self, pool):
         """The stones round a pool, which is a dictionary of its squares and their tiles."""
@@ -393,7 +421,9 @@ class Ground:
             uv.append(((strip + c * TILE) / SIZE[0], min((high - v + 0.35) * TILE, ROCK * TILE - 1) / SIZE[1]))
         toward = 1 if here[ends[0]] + here[ends[1]] > there[ends[0]] + there[ends[1]] else -1
         facing = (toward, 0.2, 0) if edge == "e" else (0, 0.2, toward)
-        self.mesh.add(face, unit(np.array(facing, float)), SOLID, WHITE, uv, part(strip, 0, TILE, ROCK * TILE))
+        self.mesh.add(
+            face, unit(np.array(facing, float)), SOLID, self.rock_tone(strip), uv, part(strip, 0, TILE, ROCK * TILE)
+        )
 
     def _lay_sea(self):
         """The sea past the scene's own edge, square by square inside the box and then plain."""
@@ -494,7 +524,7 @@ class Stairs:
             down = [min(max(max(line) - p[1], 0) * TILE, ROCK * TILE - 1) / SIZE[1] for p in face]
             uv = [((strip + 4 * c) / SIZE[0], v) for c, v in zip((k, k + 1, k + 1, k), down, strict=True)]
             facing = (-side, 0, 0) if self.way == "up" else (0, 0, -side)
-            self.mesh.add(face, facing, SOLID, WHITE, uv, part(strip, 0, TILE, ROCK * TILE))
+            self.mesh.add(face, facing, SOLID, self.ground.rock_tone(strip), uv, part(strip, 0, TILE, ROCK * TILE))
 
 
 def as_drawn(top, foot):

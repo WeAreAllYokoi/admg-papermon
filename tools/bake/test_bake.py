@@ -15,8 +15,8 @@ import buildings
 import field
 import wild
 from buildings import House
-from ground import Ground
-from mesh import SOLID, Mesh
+from ground import DAMP, Ground
+from mesh import GROUND, SOLID, Mesh
 from rims import raise_rim
 from scene import Scene
 from sheet import GLASS, LAMP, MOLTEN, SEAS, THINGS, TILE, Sheet
@@ -304,6 +304,87 @@ class BakeTest(unittest.TestCase):
         ground = Ground(scene, Terrain(scene), Sheet(), (0, 0, WIDE, DEEP))
         self.assertNotIn((15, 8), ground.behind)
 
+    def test_cliff_shows_no_ground_of_the_next_hill(self):
+        """Behind this cliff's edge a higher, sandy hill begins: the edge keeps the ground of its own square."""
+
+        def terrace(plan, marks, height):
+            marks["exact"] = True
+            plan["layers"].insert(2, dict(name="Sand", cells=[cell(12, y, 3) for y in HILL[1]]))
+            for y in HILL[1]:
+                marks["ground"][y][12] = "sand"
+                height[y][12] = 3
+            plan["layers"][3]["cells"].append([11, 11, 2, NAMES.index("left side"), 0])
+
+        for change, sandy in ((terrace, False), (lambda p, m, h: (terrace(p, m, h), h[11].__setitem__(12, 1)), True)):
+            with self.subTest(sandy=sandy):
+                scene = self.scene(change=change)
+                ground = Ground(scene, Terrain(scene), Sheet(), (0, 0, WIDE, DEEP))
+                sand = ground.sheet.square(scene, (ground.plain["Sand"],))
+                self.assertEqual(ground.behind.get((10, 11)) == sand, sandy)
+
+    def test_grey_rock_stays_grey_in_a_cave(self):
+        """A cave's light is blue, so grey rock is toned against it: ground, cliffs, beside stairs and under slopes."""
+
+        def rocky(plan, marks, _height, cave=True):
+            marks["cave"], marks["exact"] = cave, True
+            marks["ground"] = [["grey rock"] * WIDE for _ in range(DEEP)]
+            marks["changes_of_height"] = [[15, 14, "stairs", "up"]]
+            marks["ramps"] = [[21 + k, y, 1 - k / 4, 0.75 - k / 4] for k in range(4) for y in (12, 13, 14)]
+            squares = itertools.product(range(WIDE), range(DEEP))
+            plan["layers"].insert(2, dict(name="Rock ground", cells=[cell(x, y, 3) for x, y in squares]))
+            plan["layers"].insert(3, dict(name="Tan earth", cells=[cell(x, 25, 2) for x in range(WIDE)]))
+            for q in plan["layers"][4]["cells"]:  # its cliffs wear the grey tile too
+                q[2:4] = 3, 3
+            marks["cliff_tiles"] = {"rocks.png": {"3,0": "front face"}}
+            plan["sheets"].append(dict(file="edges.png"))
+            plan["layers"].append(dict(name="Rock edges", cells=[[x, 26, 4, 3, 0] for x in range(WIDE)]))
+            plan["layers"].append(dict(name="Snow", cells=[[x, 24, 0, 3, 0] for x in range(WIDE)]))  # bluish, no rock
+
+        def faces(cave):
+            scene = self.scene(change=lambda *given: rocky(*given, cave=cave))
+            corners, triangles = Ground(scene, Terrain(scene), Sheet(), (0, 0, WIDE, DEEP)).mesh.arrays()
+            return corners[triangles.reshape(-1, 3)]
+
+        inside, outside = faces(True), faces(False)
+        tone = inside[:, :, 9:12] / outside[:, :, 9:12]
+        other = np.isin(np.floor(inside[:, :, 2].mean(1)), (24, 25))  # the rows of snow and earth
+        for kind in (GROUND, SOLID):
+            rock = tone[(inside[:, 0, 8] == kind) & ~other]
+            self.assertGreater(len(rock), 0)
+            self.assertLess(abs(rock - DAMP).max(), 0.001)
+        self.assertEqual(set(tone[other].ravel().tolist()), {1})
+
+    def test_leaves_lose_their_ink(self):
+        """Leaves of one colour with few lines, or of two with many, lose only the lines, whatever lies at the foot."""
+        ink, dark, light, foot = (10, 40, 10, 255), (40, 120, 40, 255), (60, 180, 60, 255), (90, 200, 140, 255)
+        for leaves, apart in (({light}, 4), ({dark, light}, 2)):
+            for ground in (False, True):
+                picture = np.zeros((64, 32, 4), "u1")
+                picture[2:38, 4:28], picture[2:20, 4:28] = light, min(leaves)
+                picture[2:38, 4:28:apart] = ink
+                picture[38:59, 14:18] = 150, 100, 60, 255
+                if ground:
+                    picture[50:64, 18:32] = foot
+                with self.subTest(leaves=len(leaves), ground=ground):
+                    worn, _ = wild.palm(wild.tall_palm(3.1, 1.6), (64, 30, 38, 59), 3.1)(picture)
+                    self.assertEqual(set(map(tuple, worn[:38].reshape(-1, 4).tolist())), leaves)
+
+    def test_cliff_can_stand_in_the_deep_sea(self):
+        """Its own ground is what the sea's square shows, as the hill behind it is higher."""
+        for cave in (True, False):
+
+            def deep(plan, marks, height, cave=cave):
+                marks["cave"], marks["exact"] = cave, True
+                squares = [cell(10, y, 0) for y in range(9, 14)]
+                plan["layers"].append(dict(name="Deep sea", cells=squares))
+                for y in HILL[1]:
+                    height[y][11:20] = [3] * 9
+
+            with self.subTest(cave=cave):
+                scene = self.scene(change=deep)
+                ground = Ground(scene, Terrain(scene), Sheet(), (0, 0, WIDE, DEEP))
+                self.assertNotIn((10, 11), ground.behind)
+
     def test_every_building_can_be_drawn(self):
         """Each shape has its foot at the ground and faces the mod can light."""
         for file, build in buildings.BUILDINGS.items():
@@ -584,12 +665,17 @@ class BakeTest(unittest.TestCase):
             self.assertEqual(tuple(worn[7, 8]), shell)
             self.assertEqual(tuple(worn[12, 8]) == sand, shell == grey)
 
-    def test_tree_without_a_trunk_is_named(self):
-        def clear(plan, _marks, _height):
-            layer(plan, "Rocks")[2:] = []
+    def test_tree_with_a_part_missing_is_named(self):
+        """Each picture is two tiles by two: the tree has only its upper row, and the palm only brown at its foot."""
+        parts = {"Leafy tree": [cell(x, 20, 3) for x in (25, 26)], "Tall palm": [cell(x, 21, 2) for x in (25, 26)]}
+        for tree, cells in parts.items():
 
-        with self.assertRaisesRegex(ValueError, "Leafy tree at 25, 20 can't be shaped: pixel rows"):
-            self.built(self.scene(thing("Leafy tree", "tree", 25, 20), change=clear), "ISLE")
+            def only(plan, _marks, _height, cells=cells):
+                layer(plan, "Rocks")[:] = cells
+
+            message = f"{tree} at 25, 20 can't be shaped: pixel rows"
+            with self.subTest(tree), self.assertRaisesRegex(ValueError, message):
+                self.built(self.scene(thing(tree, "tree", 25, 20), change=only), "ISLE")
 
     def test_unknown_thing_is_named(self):
         with self.assertRaisesRegex(ValueError, "Windmill"):
