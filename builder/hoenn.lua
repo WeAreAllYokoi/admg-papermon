@@ -468,6 +468,15 @@ local function voxels(folder)
    if whole then four.ground=other and other.ground;found[#found+1]=four end
   end
  end
+ -- Lilycove's walls with a shoal beside them and sea behind are the plain walls
+ for _,c in pairs(cells)do if c.pair=='general__lilycove' and (c.mid==0x1FA or c.mid==0x1FB) then c.mid=c.mid==0x1FA and 0x17A or 0x17C end end
+ -- A wall beside the sea is drawn like any other wall of rock. The voxel mod puts half a block or a whole one on top of it,
+ -- or on Routes 104 to 106 makes a round lump of each block.
+ for _,c in pairs(cells)do local s=c.shape
+ if s and ((c.mid==0x17A or c.mid==0x17C) and (s.seaRock or s.reef) or (c.mid==0x182 or c.mid==0x184) and s.reef)
+  and c.floor and not c.floor.object and c.collision==7 then
+  c.shape={kind='cliff',height=32,ground=s.ground or 0x170,cap=0x071,side=0x079};c.object,c.objectTop,c.objectOwner=nil,nil,nil
+ end end
  -- The far edge of a rock in the sea is flat rock. The voxel mod takes it for a boulder in the water, and makes a disc of it.
  for _,c in pairs(cells)do if (c.mid==0x17B or c.mid==0x33C and (c.pair=='general__mossdeep' or c.pair=='general__pacifidlog') or c.mid==0x0B4)
   and c.pair:sub(1,9)=='general__' and c.floor and (c.floor.height or 0)>0 and c.collision==7 and not c.arrow
@@ -1095,6 +1104,17 @@ for _, mid in ipairs({0x150, 0x151, 0x158, 0x159, 0x172, 0x174, 0x175, 0x176, 0x
 -- Whole stretches of rock whose heights in the voxel mod's height map are a jumble: where they start, and each cell in the map's own words. A dot
 -- leaves a cell as it is. Worked out from the blocks, which show where a wall goes up.
 local TERRACES = {
+  EM_EVER_GRANDE_CITY = {
+    {19, 76, [[
+      . 1 . . . .
+      E0:1 1 W0:1 . . .
+      NEo0:1 N0:1 NWo0:1 . . .
+      . . . . . .]]},
+    {27, 72, [[
+      . 1 .
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
+  },
   EM_LILYCOVE_CITY = {
     {73, 29, [[
       . 1 .
@@ -1103,6 +1123,13 @@ local TERRACES = {
       NEo0:1 N0:1 NWo0:1]]},
   },
   EM_MOSSDEEP_CITY = {
+    {0, 34, [[
+      1 1 1 1 1 1 1 1 . . . . . . . . . . . . . . . . .
+      1 1 1 1 1 1 1 1 1 . . . . . . . . . . . . . . . .
+      1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 . . . .
+      2 2 2 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 1 1 . . .
+      2 2 2 2 1 1 1 1 1 1 1 2 2 2 3 3 3 3 2 2 2 1 W0:1 . .
+      2 2 2 W1:2 1 1 1 1 1 1 1 E1:2 2 3 3 3 3 3 3 2 W1:2 1 W0:1 . .]]},
     {4, 0, [[
       E0:1 1 1 NEo1:2 N1:2 N1:2 NWo1:2 1 1 1 W0:1
       NEo0:1 N0:1 NEi0:1 1 1 1 1 1 NWi0:1 N0:1 NWo0:1
@@ -1208,6 +1235,16 @@ local TERRACES = {
       E0:1 1 1 W0:1
       NEo0:1 NEi0:1 1 W0:1
       . NEo0:1 N0:1 NWo0:1]]},
+    {21, 46, [[
+      . . . . . . . . 1 1 1 1 1 1 . . . . . .
+      . . . . . 1 . E0:1 1 1 2 2 2 2 1 1 1 . . .
+      . . . . E0:1 1 W0:1 E0:1 1 1 E1:2 2 2 2 2 2 2 W0:1 . .
+      . . . . NEo0:1 N0:1 NWo0:1 NEo0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 NEi1:2 2 2 W1:2 1 . .
+      . 1 1 1 . . . . . NEo0:1 N0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 NWo1:2 1 W0:1 .
+      E0:1 2 2 2 W0:1 . . . . . . . NEo0:1 N0:1 NEi0:1 1 1 1 1 .
+      E0:1 NEo1:2 NEi1:2 W1:2 W0:1 . . . . . . . . . NEo0:1 N0:1 NEi0:1 1 1 W0:1
+      NEo0:1 NEi0:1 NEo1:2 NWo1:2 W0:1 . . . . . . . . . . . E0:1 1 1 W0:1
+      . NEo0:1 N0:1 N0:1 NWo0:1 . . . . . . . . . . . NEo0:1 N0:1 N0:1 NWo0:1]]},
     {26, 7, [[
       1 1 1 1
       E0:1 1 1 W0:1
@@ -1267,6 +1304,13 @@ local TERRACES = {
       E0:1 1 1 1 W0:1
       NEo0:1 N0:1 NEi0:1 1 W0:1
       . . NEo0:1 N0:1 NWo0:1]]},
+    {63, 1, [[
+      . 1 1 1 . . . . .
+      E0:1 1 1 1 1 . . . .
+      NEo0:1 NEi0:1 1 1 1 W0:1 . . .
+      . NEo0:1 N0:1 N0:1 N0:1 NWo0:1 . 1 .
+      . . . . . . E0:1 1 W0:1
+      . . . . . . NEo0:1 N0:1 NWo0:1]]},
     {65, 18, [[
       . . . . . . 1 . . . . . . . .
       . . . . . 1 1 W0:1 . . . . . . .
@@ -1359,6 +1403,14 @@ local TERRACES = {
       NEo0:1 NEi0:1 NEo1:2 NWo1:2 W0:1
       . NEo0:1 N0:1 N0:1 NWo0:1]]},
   },
+  EM_ROUTE126 = {
+    {44, 0, [[
+      E0:1 1 W0:1 . 1 1 1 . . 1 .
+      NEo0:1 N0:1 NWo0:1 E0:1 1 1 1 W0:1 NEo0:1 N0:1 NWo0:1
+      . . . NEo0:1 NEi0:1 1 1 1 . . .
+      . . . . NEo0:1 NEi0:1 1 1 W0:1 . .
+      . . . . . NEo0:1 N0:1 N0:1 NWo0:1 . .]]},
+  },
   EM_ROUTE128 = {
     {10, 0, [[
       E0:1 NEo1:2 N1:2 NEi1:2 2 W1:2 1 1 .
@@ -1401,8 +1453,35 @@ local TERRACES = {
       . . NEo0:1 N0:1 NEi0:1 1 1 1 1 W0:1
       . . . . NEo0:1 N0:1 N0:1 NEi0:1 1 W0:1
       . . . . . . . NEo0:1 N0:1 NWo0:1]]},
+    {100, 18, [[
+      . 1 1 1 1 1 1 1 1 1 1 . . . . . . .
+      NEo0:1 NEi0:1 2 2 2 2 2 2 2 2 2 1 1 1 . . . .
+      . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2 2 2 2 2 1 . . .
+      . NEo0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NEi1:2 2 2 W1:2 1 1 1 .
+      . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 NWo1:2 1 NWi0:1 N0:1 NWo0:1
+      . . . . . . . . . NEo0:1 N0:1 NEi0:1 1 1 NWi0:1 NWo0:1 . .
+      . . . . . . . . . . . NEo0:1 N0:1 N0:1 NWo0:1 . . .]]},
   },
   EM_ROUTE129 = {
+    {8, 17, [[
+      . 1 1 1 . . . . .
+      NEo0:1 NEi0:1 1 1 1 . . . .
+      . NEo0:1 NEi0:1 1 1 W0:1 . . .
+      . . NEo0:1 N0:1 N0:1 NWo0:1 . 1 .
+      . . . . . . E0:1 1 W0:1
+      . . . . . . NEo0:1 N0:1 NWo0:1]]},
+    {8, 24, [[
+      . . . . . . . . . . . . . . . . . . . 1 1 . . . . . . . . . . .
+      . . . . . . . . . . . . . . . . . 1 1 1 1 1 . . . . . . . . . .
+      . . . . . . . . . . . . . . . 1 1 2 2 2 2 1 1 1 1 1 . . . . . .
+      . . . . . . . . . . . . 1 . NEo0:1 NEi0:1 2 2 2 2 2 2 2 2 2 2 1 1 . . . .
+      . . 1 1 1 1 1 1 . . . NEo0:1 NEi0:1 1 . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2 2 2 2 2 1 . . .
+      . 1 2 2 2 2 2 2 1 1 1 . NEo0:1 N0:1 NWo0:1 NEo0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NEi1:2 2 2 W1:2 1 1 1 .
+      E0:1 1 NEo1:2 NEi1:2 2 2 2 2 2 2 2 1 . . . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 NWo1:2 1 NWi0:1 N0:1 NWo0:1
+      NEo0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 NEi1:2 2 2 2 W1:2 1 W0:1 . . . . . . . . . . NEo0:1 N0:1 NEi0:1 1 1 NWi0:1 NWo0:1 . .
+      . . NEo0:1 N0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 N1:2 NWo1:2 1 W0:1 . . . . . . . . . . . . NEo0:1 N0:1 N0:1 NWo0:1 . . .
+      . . . . . NEo0:1 N0:1 NEi0:1 1 1 1 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . .
+      . . . . . . . NEo0:1 N0:1 N0:1 N0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . .]]},
     {9, 8, [[
       . . . . 1 1 1 1 1 1 1 1 . . . .
       . 1 1 1 1 2 2 2 2 2 1 1 1 . . .
@@ -1410,6 +1489,20 @@ local TERRACES = {
       NEo0:1 NEi0:1 1 1 NEo1:2 NEi1:2 2 2 2 2 NWi1:2 NWo1:2 1 NWi0:1 N0:1 NWo0:1
       . NEo0:1 N0:1 NEi0:1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 1 NWi0:1 NWo0:1 . .
       . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . . .]]},
+    {46, 1, [[
+      . 1 1 1 1 1 1 1 . . . . . . . . . . .
+      NEo0:1 NEi0:1 2 2 2 2 2 1 1 1 1 1 1 1 1 . . . .
+      . E0:1 NEo1:2 NEi1:2 2 2 2 2 2 2 2 2 2 1 1 1 . . .
+      . NEo0:1 NEi0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2 2 2 2 2 1 1 1 .
+      . . NEo0:1 N0:1 NEi0:1 NEo1:2 NEi1:2 2 2 2 2 2 2 NWi1:2 NWo1:2 1 NWi0:1 N0:1 NWo0:1
+      . . . . E0:1 1 NEo1:2 N1:2 N1:2 N1:2 NEi1:2 2 NWi1:2 NWo1:2 1 NWi0:1 NWo0:1 . .
+      . . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 NEi0:1 E1:2 NWi1:2 NWo1:2 NWi0:1 N0:1 NWo0:1 . . .
+      . . . . . . . . . E0:1 E1:2 W1:2 NWi0:1 NWo0:1 . . . . .
+      . . . . . . . . . E0:1 NEo1:2 NWo1:2 W0:1 . . . . . .
+      . . . . . . . . . NEo0:1 NEi0:1 1 W0:1 . . . . . .
+      . . . . . . . . . . E0:1 1 W0:1 . . . . . .
+      . . . . . . . . . . E0:1 NWi0:1 NWo0:1 . . . . . .
+      . . . . . . . . . . NEo0:1 NWo0:1 . . . . . . .]]},
   },
   EM_ROUTE130 = {
     {0, 28, [[
@@ -1673,7 +1766,9 @@ function P.levels()
         if (AT_SEA[mid] or raw.pair == 'general__mossdeep' and (mid == 0x33B or mid == 0x33D)) and (tonumber((token:gsub('^o', ''))) or 0) > 0 then
           for _, at in ipairs({{0, -1}, {-1, 0}, {1, 0}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}}) do
             local beside, level = midAt(x + at[1], z + at[2]), tokens[i + at[1] + at[2] * w]
-            if beside == 0x170 and level == '0' or AT_SEA[beside] and level == 'o0' then tokens[i], changed = 'o0', true break end
+            -- Mossdeep's tileset has more blocks of plain sea, and one of dark water
+            local sea = beside == 0x170 or raw.pair == 'general__mossdeep' and beside >= 0x207 and beside <= 0x223
+            if sea and level == '0' or AT_SEA[beside] and level == 'o0' then tokens[i], changed = 'o0', true break end
           end
         end
         local low = mid >= 0x068 and mid <= 0x06D and token:match('^[NEW]([%d.]+):')
@@ -1890,7 +1985,7 @@ function P.build(id, module, padX, padZ, folder)
       if coll == nil then coll = 1 end
       local kind = c.shape and c.shape.kind
       -- A puddle ripples and reflects like any water, though one walks through it
-      local wet = (kind == 'water' or outdoor and shallow(c)) and not sunken
+      local wet = (kind == 'water' or outdoor and shallow(c) or l.pair == 'general__cave' and shoal(c)) and not sunken
       local solid = not OPEN[coll]
       g.sources[c.pair] = H.Tiles.get(c.pair)
       g.cells[g.key(x, z)] = {mid = c.mid, pair = c.pair, void = not inside and not outdoor, coll = solid and 7 or 0, beh = c.behavior or 0, elev = 0,
@@ -2125,11 +2220,12 @@ function P.build(id, module, padX, padZ, folder)
     end end
     return near or pair == 'general__lavaridge' and not outdoor and 0x271 or 0x071
   end
-  -- The blocks at a rock's edge have a strip or a corner of what's round the rock in their picture: grass, sand or a grey shadow. That belongs on
+  -- The blocks at a rock's edge have a strip or a corner of what's round the rock in their picture: grass, sand, sea or a grey shadow. That belongs on
   -- the ground, not on the rock's top or down its walls, so those get the block with rock all over.
   local RIM_TOP = {[0x068] = true, [0x069] = true, [0x06A] = true, [0x080] = true, [0x081] = true, [0x082] = true}
   local RIM_WALL = {[0x070] = 0x073, [0x088] = 0x073, [0x0A0] = 0x073, [0x072] = 0x075, [0x08A] = 0x075, [0x0A2] = 0x075, [0x078] = 0x07B, [0x090] = 0x07B,
-    [0x0A8] = 0x07B, [0x079] = 0x07C, [0x091] = 0x07C, [0x0A9] = 0x07C, [0x07A] = 0x07D, [0x092] = 0x07D, [0x0AA] = 0x07D}
+    [0x0A8] = 0x07B, [0x079] = 0x07C, [0x091] = 0x07C, [0x0A9] = 0x07C, [0x07A] = 0x07D, [0x092] = 0x07D, [0x0AA] = 0x07D,
+    [0x17A] = 0x073, [0x17C] = 0x075, [0x182] = 0x07B, [0x184] = 0x07D}
   -- The same on Routes 113 and 114: the green rock, and red rock on ash
   local GREEN_TOP = {[0x201] = 0x071, [0x202] = 0x071, [0x203] = 0x071, [0x220] = 0x241, [0x221] = 0x241, [0x222] = 0x241, [0x238] = 0x241, [0x239] = 0x241, [0x23A] = 0x241}
   local GREEN_WALL = {[0x209] = 0x073, [0x20B] = 0x075, [0x211] = 0x07B, [0x213] = 0x07D, [0x228] = 0x243, [0x240] = 0x243, [0x258] = 0x243, [0x22A] = 0x245,
@@ -2141,6 +2237,9 @@ function P.build(id, module, padX, padZ, folder)
     if not outdoor or pair:sub(1, 9) ~= 'general__' or not (top or wall) then return end
     d = d or c
     local low, high = min(a[2], b[2], c[2], d[2]), max(a[2], b[2], c[2], d[2])
+    -- The walls at the sea and the banks of a river have water in their picture, and a ridge above one can borrow it. Above the water they
+    -- all get the block with rock all over
+    if not green and mid >= 0x17A and low > 1 then return wall end
     -- Beside lower ground, a patch of a top that isn't quite level is still the top
     if high - low > 2 and (wall or high - low > 10) then return wall end
     local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
@@ -2194,14 +2293,14 @@ function P.build(id, module, padX, padZ, folder)
           for _, q in ipairs({a, b, c, d}) do q[2] = 0 end
         end
       end
-      if outdoor and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
+      if (outdoor or l.pair == 'general__cave') and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
         local on = cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))
         if on and on.mid == mid and shoal(on) then
           -- Both layers of a shoal's edge are drawn as one, as the voxel mod does with water
           if mode == 2 then return end
           wet, layer = true, 'water'
         else
-          wet = mode ~= 2 and on and on.mid == mid and shallow(on)
+          wet = outdoor and mode ~= 2 and on and on.mid == mid and shallow(on)
         end
       end
       -- The sea floor's level blocks look as in the game. The voxel mod gives a ledge's thin lip a ridge's dark picture
