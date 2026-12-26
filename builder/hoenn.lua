@@ -231,6 +231,44 @@ local function voxels(folder)
   cache.wings=found
  end
  local bldModels=BuildingModels.prepare(cells,def,regions)]])
+    -- The blocks a map draws its own way are drawn that way from the maps beside it too, but for those with a fixed height
+    text = swap(text, "       if type(o)=='table' and o.kind=='lathe' and o.lathe", [[
+       local way=o
+       if type(way)=='function' then way=way(lx,ly,collision) end
+       if not way and rs and rs.at then way=rs.at(lx,ly,mid,collision) end
+       if type(way)=='table' and way.kind~='lathe' and not way.level and ((collision or 0)~=0 or way.kind~='extrude' and (way.kind~='obwall' or way.walkOk)) then
+        c.shape=way;c.noFurniture=way.noFurniture end
+       if type(o)=='table' and o.kind=='lathe' and o.lathe]])
+    -- Fortree's tree houses, bridges and treetops are built the same where the town is seen from the routes beside it, whose heights differ
+    for _, change in ipairs({
+      -- The trees stand on the town's own ground, not on the lowest the wood reaches
+      {"    for _,a in ipairs(group)do\n     if def.id=='EM_ROUTE119' then", [[
+    local lowTown
+    if not fortreeMap then for _,a in ipairs(group)do if a.homeMap=='EM_FORTREE_CITY' then
+     for _,d in ipairs({{1,0},{-1,0},{0,1},{0,-1}})do
+      local n=cells[(a.cx+d[1])..':'..(a.cy+d[2])]
+      if n and n.homeMap==a.homeMap and not (n.shape and n.shape.canopy) and n.base and ((n.collision or 0)==0 or a.shape.fortree and not n.bldModel) then
+       lowTown=math.min(lowTown or n.base,n.base) end
+     end
+    end end end
+    for _,a in ipairs(group)do
+     if lowTown and a.homeMap=='EM_FORTREE_CITY' then a.canopyBottom=lowTown
+     elseif (a.homeMap or def.id)=='EM_ROUTE119' then]]},
+      {"   local fv2=FORTREE_V2 and def and def.id=='EM_FORTREE_CITY'\n   local treeY", "   local fv2=FORTREE_V2 and def and (c.homeMap or def.id)=='EM_FORTREE_CITY'\n   local treeY"},
+      {"if CANOPY_TREES and (def.id=='EM_ROUTE119' or fv2 or (not shape.fortree and (def and def.id)~='EM_FORTREE_CITY' and",
+        "if CANOPY_TREES and ((c.homeMap or def.id)=='EM_ROUTE119' or fv2 or (not shape.fortree and"},
+      {"local outside=fv2 and (not (c.cx>=0", "local outside=fv2 and (not (c.homeMap=='EM_FORTREE_CITY' or c.cx>=0"},
+      {"   local fv2=FORTREE_V2 and def and def.id=='EM_FORTREE_CITY'\n   local fortreeOutside=fv2 and not (c.cx>=0", "   local fv2=FORTREE_V2 and def and (c.homeMap or def.id)=='EM_FORTREE_CITY'\n   local fortreeOutside=fv2 and not (c.homeMap=='EM_FORTREE_CITY' or c.cx>=0"},
+      {"(fortreeOutside and 0 or -(c.base or 0))", "(fortreeOutside and 0 or (c.homeMap=='EM_FORTREE_CITY' and c.joinHeight or 0)-(c.base or 0))"},
+      {"(fv2 and not fortreeOutside) and 0 or (c.base or 0)", "(fv2 and not fortreeOutside) and (c.homeMap=='EM_FORTREE_CITY' and c.joinHeight or 0) or (c.base or 0)"},
+      {"local drop=FORTREE_V2 and def and def.id=='EM_FORTREE_CITY' and", "local drop=FORTREE_V2 and def and (def.id=='EM_FORTREE_CITY' or c.homeMap=='EM_FORTREE_CITY') and"},
+      {"if FORTREE_V2 and def and def.id=='EM_FORTREE_CITY' and not c.stageHidden", "if FORTREE_V2 and def and (def.id=='EM_FORTREE_CITY' or c.homeMap=='EM_FORTREE_CITY') and not c.stageHidden"},
+      {"local ftree=FORTREE_V2 and def and def.id=='EM_FORTREE_CITY' and", "local ftree=FORTREE_V2 and def and (def.id=='EM_FORTREE_CITY' or c.homeMap=='EM_FORTREE_CITY') and"},
+      {"if FORTREE_V2 and def and def.id=='EM_FORTREE_CITY' and n.shape.kind=='tree' and shape.kind~='tree' and n.cx>=0 and n.cy>=0\n      and n.cx<def.midLayout.width and n.cy<def.midLayout.height then",
+        "if FORTREE_V2 and def and n.homeMap=='EM_FORTREE_CITY' and n.shape.kind=='tree' and shape.kind~='tree' then"},
+      {"then low=n.canopyBottom or 0 end", "then low=n.canopyBottom or n.joinHeight or 0 end"},
+      {"(FORTREE_V2 and def and def.id=='EM_FORTREE_CITY' and V.require('Gen3Fortree').bridgeDrop(c))", "(FORTREE_V2 and def and (def.id=='EM_FORTREE_CITY' or c.homeMap=='EM_FORTREE_CITY') and V.require('Gen3Fortree').bridgeDrop(c))"},
+    }) do text = swap(text, change[1], change[2]) end
     -- A tree beside a slope, a ledge or another map stands no higher than its own ground
     text, a = text:gsub('else a%.canopyBottom=near%[a%] or low end', 'else a.canopyBottom=math.min(near[a] or low or 0,a.base or 0) end')
     assert(a == 1, 'the voxel mod has changed: the ground under trees')
@@ -256,6 +294,10 @@ local function voxels(folder)
     -- A house on the next map stands as high as the ground there is drawn, where the two maps count their heights from different places
     ['lib/BuildingModels.lua'] = function(t)
       t = swap(t, '   local off = 0\n', '   local join = bld.claimed[1].joinHeight or 0\n   local off = join\n')
+      -- The cell a house says it stands on moves with it to the maps beside its own. Other houses of the same kind stand on their own ground.
+      t = swap(t, '   local so = bld.voxels.standOn\n', '   local so, one = bld.voxels.standOn, bld.claimed[1]\n'
+        .. '   if one.homeX and (one.homeMap ~= bld.voxels.map or one.homeX - one.cx ~= bld.voxels.x0 - bld.cx or one.homeY - one.cy ~= bld.voxels.y0 - bld.cy) then so = nil end\n')
+      t = swap(t, "cells[so[1] .. ':' .. so[2]]", "cells[(so[1] + bld.cx - bld.voxels.x0) .. ':' .. (so[2] + bld.cy - bld.voxels.y0)]")
       return swap(t, 'best, off = sc.floor.height, 0 end', 'best, off = sc.floor.height, join end')
     end,
     -- A box can wear another block's picture, and a block can name the colours of its own floor (Trainer Hill, below)
@@ -294,7 +336,7 @@ local function voxels(folder)
     -- A straw mat floor's edge is drawn as a low step. The voxel mod lifts the whole room by it, which leaves the doormat in a hole and
     -- everything half a block from where the game has it.
     ['lib/Gen3Elevation.lua'] = function(t)
-      t = swap(t, 'c.floor=floor;c.base=', 'c.floor=floor;c.joinHeight=r.floorOffset;c.base=')
+      t = swap(t, 'c.floor=floor;c.base=', 'c.floor=floor;c.joinHeight=r.floorOffset;c.homeMap=r.def.id;c.homeX=c.cx-r.x;c.homeY=c.cy-r.y;c.base=')
       -- Its height maps are of Emerald's own maps. A hack's map of another size gets its heights from its blocks, as maps without one do.
       t = swap(t, "if drawn and drawn.cells then\n  assert(l.width>=drawn.w and l.width<=drawn.w+1 and l.height>=drawn.h and l.height<=drawn.h+1,'Height-map dimensions disagree with '..def.id)\n",
         'if drawn and drawn.cells and l.width>=drawn.w and l.width<=drawn.w+1 and l.height>=drawn.h and l.height<=drawn.h+1 then\n')
@@ -371,11 +413,48 @@ local function voxels(folder)
     end,
     -- The game draws the crown of a palm in Fortree three blocks wide, on a trunk not much higher than the trees around
     ['lib/Gen3Fortree.lua'] = function(t)
+      local count
+      t = 'local function lift(c)return c.homeMap=="EM_FORTREE_CITY" and c.joinHeight or 0 end\n' .. t
+      t, count = t:gsub('([%a]+)%.base==32', '(%1.base or 0)-lift(%1)==32')
+      assert(count == 3, "the voxel mod has changed: the decks in Fortree")
+      t, count = t:gsub('local b=c%.base or 0\n', 'local b=(c.base or 0)-lift(c)\n')
+      assert(count == 2, "the voxel mod has changed: the palms in Fortree")
+      t = swap(t, 'c.cy*16,-(c.base or 0)', 'c.cy*16,lift(c)-(c.base or 0)')
+      t = swap(t, '(c.base or 0)>0 and', '(c.base or 0)>lift(c) and')
+      t = swap(t, 'c.mid==M.RAIL_FOOT and (c.base or 0)==0', 'c.mid==M.RAIL_FOOT and (c.base or 0)==lift(c)')
       return swap(swap(swap(t, 'M.UNDER=66', 'M.UNDER=46'), 'M.RISE=20', 'M.RISE=16'), 'M.CROWN_RX,M.CROWN_RZ=42,28', 'M.CROWN_RX,M.CROWN_RZ=26,20')
     end,
     -- The Cycling Road has no railing across the top of its stairs
     ['lib/Gen3CyclingRoad.lua'] = function(t)
       return swap(t, 'if open(0,1) then railing(', "if open(0,1) and (cells[c.cx..':'..(c.cy+1)] or c).mid~=0x2D4 then railing(")
+    end,
+    -- A boulder two blocks wide is taken off the ground, so that this is level there. It's put back as a round stone further on.
+    ['lib/Gen3Blocks.lua'] = function(t)
+      return swap(t, " local seen={}\n for _,c in pairs(cells)do if not seen[c] and stone(c) then", [[
+ -- The same picture on rock, on sand, on grass, in the desert and in green on Route 114, and the block for the ground of each
+ local found,FOUR={},{{[0x093]=0x071,[0x0A3]=0x121,[0x083]=0x001},{[0x094]=0x071,[0x0A4]=0x121,[0x084]=0x001},
+  {[0x09B]=0x071,[0x0AB]=0x121,[0x08B]=0x001},{[0x09C]=0x071,[0x0AC]=0x121,[0x08C]=0x001}}
+ local OTHER={general__mauville={0x24B,0x24C,0x090,0x092,ground=0x251},general__fallarbor={0x238,0x23A,0x248,0x24A,ground=0x001}}
+ for _,c in pairs(cells)do
+  local other=OTHER[c.pair]
+  if other and other[1]~=c.mid then other=nil end
+  if (other or FOUR[1][c.mid]) and c.pair:sub(1,9)=='general__' and c.floor and c.collision==7 then
+   local four,whole={c,cells[key(c.cx+1,c.cy)],cells[key(c.cx,c.cy+1)],cells[key(c.cx+1,c.cy+1)]},true
+   for n=1,4 do local q=four[n]
+    whole=whole and q and q.pair==c.pair and q.floor and q.floor.height==c.floor.height and (other and q.mid==other[n] or not other and FOUR[n][q.mid]) end
+   if whole then four.ground=other and other.ground;found[#found+1]=four end
+  end
+ end
+ for _,four in ipairs(found)do
+  four[1].stone={four[1].mid,four[2].mid,four[3].mid,four[4].mid}
+  for n,q in ipairs(four)do
+   local f={};for k,v in pairs(q.floor)do f[k]=v end;f.object=nil;q.floor=f;q.object,q.objectTop,q.objectOwner=nil,nil,nil
+   q.mid=four.ground or FOUR[n][q.mid]
+   if q.mid~=0x071 then q.shape={kind='flat',reviewedSurface=true} end
+  end
+ end
+ local seen={}
+ for _,c in pairs(cells)do if not seen[c] and stone(c) then]])
     end,
     -- Two hedges side by side are two, with ground between them, as beside Petalburg's gym
     ['lib/Gen3Canopy.lua'] = function(t) return swap(t, 'M.HEDGE_JOIN=6', 'M.HEDGE_JOIN=0') end,
@@ -394,6 +473,10 @@ local function voxels(folder)
       return swap(t, 'local py=math.max(0,math.min(p.rows-1,p.rows-1-(h-p.wall)-math.floor(math.min(-z-1,z-back))))',
         'local up=p.rows-1-(h-p.wall)-math.floor(math.min(-z-1,z-back))\n  local py=math.min(p.rows-1,m.tiles[2][3]==0x295 and math.max(1,math.abs(up)) or math.max(0,up))')
     end,
+    -- Trainer Hill's door is built below, as high as the game has it
+    ['data/buildings/x_trainerhill_entrance.lua'] = function(t) return swap(t, 'anchor={{31,111,1017}', 'anchor={{31,111,-1}') end,
+    -- This house stood on the railing in front of it
+    ['data/buildings/sootopolis_box2.lua'] = function(t) return swap(t, 'anchor=', 'standOn={5,9},anchor=') end,
     -- These buildings' pictures have the sea at their cut-off corners, and so had their models. They get the colour beside it.
     ['data/buildings/x_frontier_factory.lua'] = function(t) return repaint(t, {72, 87}, 96, 3) end,
     ['data/buildings/b118_route110_trickhouseentrance.lua'] = function(t) return repaint(t, {0, 7}, 17, 1) end,
@@ -965,8 +1048,29 @@ local LEVELS = {
     {29, 15, 'o0'}, {29, 16, 'o0'}, {29, 17, 'o0'}, {29, 18, 'o0'}, {29, 19, 'o0'}, {30, 14, 'o0'}, {30, 15, 'o0'}, {30, 16, 'o0'}, {30, 19, 'o0'}, {31, 13, 'o0'}},
   -- The thin end of the rock is as high as the rest
   EM_ROUTE105 = {{32, 46, 'W0:1'}, {33, 46, 'N0:1'}, {32, 47, 'W0:1'}, {32, 48, 'W0:1'}, {31, 49, 'NEo0:1'}, {32, 49, 'NWo0:1'}},
-  -- The rock between two higher ones is one height
-  EM_ROUTE127 = {{11, 70, 'W0:1'}, {12, 70, 'E0:1'}, {11, 71, 'W0:1'}, {12, 71, 'E0:1'}, {11, 72, 'W0:1'}, {12, 72, 'E0:1'}},
+  -- The boulder below the plateau stands on the lawn, which is level behind it
+  EM_ROUTE111 = {{16, 98, '2'}, {17, 99, '2'}, {16, 100, '2'}, {17, 100, '2'}, {16, 101, '2'}, {17, 101, '2'}},
+  -- Two short walls are as high as the rock beside them, and the ground under a boulder is level
+  EM_ROUTE114 = {{16, 53, '1'}, {16, 54, '1'}, {18, 55, '1'}, {18, 56, '1'}, {18, 57, '1'},
+    {22, 38, '0'}, {23, 38, '0'}, {22, 39, '0'}, {23, 39, '0'},
+    {23, 40, '0'}, {24, 40, '0'}, {23, 41, '0'}, {24, 41, '0'},
+    {20, 49, '0'}, {21, 49, '0'}, {20, 50, '0'}, {21, 50, '0'}},
+  EM_ROUTE124 = {{71, 75, '1'}, {72, 75, '1'}, {71, 76, '1'}, {72, 76, '1'},
+    {75, 75, '1'}, {76, 75, '1'}, {75, 76, '1'}, {76, 76, '1'},
+    {76, 78, '2'}, {77, 78, '2'}, {76, 79, '2'}, {77, 79, '2'}},
+  EM_ROUTE125 = {{25, 3, '2'}, {26, 3, '2'}, {25, 4, '2'}, {26, 4, '2'}, {35, 14, '1'}, {36, 14, '1'}, {35, 15, '1'}, {36, 15, '1'},
+    {27, 2, '2'}, {28, 2, '2'}, {27, 3, '2'}, {28, 3, '2'},
+    {32, 3, '3'}, {33, 3, '3'}, {32, 4, '3'}, {33, 4, '3'},
+    {24, 8, '4'}, {25, 8, '4'}, {24, 9, '4'}, {25, 9, '4'},
+    {33, 9, '3'}, {34, 9, '3'}, {33, 10, '3'}, {34, 10, '3'},
+    {23, 12, '4'}, {24, 12, '4'}, {23, 13, '4'}, {24, 13, '4'},
+    {29, 13, '4'}, {30, 13, '4'}, {29, 14, '4'}, {30, 14, '4'},
+    {28, 16, '4'}, {29, 16, '4'}, {28, 17, '4'}, {29, 17, '4'}},
+  EM_MOSSDEEP_CITY = {{6, 38, '1'}, {7, 38, '1'}, {6, 39, '1'}, {7, 39, '1'}},
+  -- The rock between two higher ones is one height, and the rock under a boulder is level
+  EM_ROUTE127 = {{0, 17, '2'}, {1, 17, '2'}, {0, 18, '2'}, {1, 18, '2'},
+    {9, 1, '1'}, {10, 1, '1'}, {9, 2, '1'}, {10, 2, '1'}, {38, 13, '1'}, {39, 13, '1'}, {38, 14, '1'}, {39, 14, '1'},
+    {11, 70, 'W0:1'}, {12, 70, 'E0:1'}, {11, 71, 'W0:1'}, {12, 71, 'E0:1'}, {11, 72, 'W0:1'}, {12, 72, 'E0:1'}},
   -- The left corner of the room is as high as the rest of its rim
   EM_UNDERWATER_SEAFLOOR_CAVERN = {{0, 7, '0'}, {1, 7, '0'}, {2, 7, '0'}, {0, 8, '0'}, {1, 8, '0'}, {2, 8, '0'}, {3, 8, '0'}},
   -- The south half of the bridge is as high as the north half
@@ -1349,7 +1453,7 @@ function P.build(id, module, padX, padZ, folder)
   -- Whether a block's picture shows the sea, in the open or in a shadow. The game's own mark for it isn't enough: edges of the Cycling Road
   -- have it over a lawn as well.
   local seas = {}
-  local function shows(pair, mid)
+  local function shows(pair, mid, least)
     local at, ts = pair .. mid, H.Tiles.get(pair)
     if seas[at] == nil then
       local colours, count = {}, 0
@@ -1359,9 +1463,9 @@ function P.build(id, module, padX, padZ, folder)
       end
       local t = Art.tile(ts, mid)
       for n = 0, t and 255 or -1 do if colours[Art.pixel(ts, t, n % 16, floor(n / 16))] then count = count + 1 end end
-      seas[at] = count >= 32
+      seas[at] = count
     end
-    return seas[at]
+    return seas[at] >= (least or 32)
   end
   -- The voxel mod draws a rock in the water, and the water round it, at the sea's height, also where the water beside it is higher up
   local function raised(a, b, c, d)
@@ -1398,12 +1502,12 @@ function P.build(id, module, padX, padZ, folder)
   -- Ground, cliffs and whatever stands from the tiles' own art
   local STAND = {tree = true, grass = true, flowers = true}
   -- A wood of small trees is drawn as one mass of treetops, and the voxel mod leaves it flat on the ground. Its cells get grass, and
-  -- Papermon's trees every second cell. Fortree is left as it is: its houses and bridges stand among the treetops.
+  -- Papermon's trees every second cell. Fortree's own are left: its houses and bridges stand among them.
   local TOPS, woods = {[0x0C6] = true, [0x0C7] = true}, {}
-  if outdoor and id ~= 'EM_FORTREE_CITY' then
+  if outdoor then
     for z = z0, z1 do for x = x0, x1 do
       local c = cellAt(x, z)
-      if c and TOPS[c.mid] and c.pair:sub(1, 9) == 'general__' and c.shape and c.shape.kind == 'flat' then woods[key(x, z)] = c end
+      if c and TOPS[c.mid] and (c.homeMap or id) ~= 'EM_FORTREE_CITY' and c.pair:sub(1, 9) == 'general__' and c.shape and c.shape.kind == 'flat' then woods[key(x, z)] = c end
     end end
   end
   -- Round bushes and the front edge of long grass, which are Papermon's bush and grass here, on plain ground
@@ -1444,6 +1548,30 @@ function P.build(id, module, padX, padZ, folder)
     end end
     return near or pair == 'general__lavaridge' and not outdoor and 0x271 or 0x071
   end
+  -- The blocks at a rock's edge have a strip or a corner of what's round the rock in their picture: grass, sand or a grey shadow. That belongs on
+  -- the ground, not on the rock's top or down its walls, so those get the block with rock all over.
+  local RIM_TOP = {[0x068] = true, [0x069] = true, [0x06A] = true, [0x080] = true, [0x081] = true, [0x082] = true}
+  local RIM_WALL = {[0x070] = 0x073, [0x088] = 0x073, [0x0A0] = 0x073, [0x072] = 0x075, [0x08A] = 0x075, [0x0A2] = 0x075, [0x078] = 0x07B, [0x090] = 0x07B,
+    [0x0A8] = 0x07B, [0x079] = 0x07C, [0x091] = 0x07C, [0x0A9] = 0x07C, [0x07A] = 0x07D, [0x092] = 0x07D, [0x0AA] = 0x07D}
+  -- The same on Routes 113 and 114: the green rock, and red rock on ash
+  local GREEN_TOP = {[0x201] = 0x071, [0x202] = 0x071, [0x203] = 0x071, [0x220] = 0x241, [0x221] = 0x241, [0x222] = 0x241, [0x238] = 0x241, [0x239] = 0x241, [0x23A] = 0x241}
+  local GREEN_WALL = {[0x209] = 0x073, [0x20B] = 0x075, [0x211] = 0x07B, [0x213] = 0x07D, [0x228] = 0x243, [0x240] = 0x243, [0x258] = 0x243, [0x22A] = 0x245,
+    [0x242] = 0x245, [0x25A] = 0x245, [0x230] = 0x24B, [0x248] = 0x24B, [0x260] = 0x24B, [0x232] = 0x24D, [0x24A] = 0x24D, [0x25C] = 0x24D}
+  local function rim(pair, mid, a, b, c, d)
+    local green = pair == 'general__fallarbor' and mid >= 0x200
+    local top, wall = RIM_TOP[mid] and 0x071, RIM_WALL[mid]
+    if green then top, wall = GREEN_TOP[mid], GREEN_WALL[mid] end
+    if not outdoor or pair:sub(1, 9) ~= 'general__' or not (top or wall) then return end
+    d = d or c
+    local low, high = min(a[2], b[2], c[2], d[2]), max(a[2], b[2], c[2], d[2])
+    -- Beside lower ground, a patch of a top that isn't quite level is still the top
+    if high - low > 2 and (wall or high - low > 10) then return wall end
+    local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
+    for _, at in ipairs({{0, -1}, {-1, 0}, {1, 0}, {0, 1}}) do
+      local n = cellAt(x + at[1], z + at[2])
+      if n and n.shape and n.shape.kind ~= 'cliff' and n.shape.kind ~= 'rock' and (n.base or 0) < low - 6 then return wall or top end
+    end
+  end
   -- Which of a cell's places are in Fortree, also when it's seen from the routes beside it
   local town = outdoor and placed.MAP_FORTREE_CITY
   local function inTown(a, c)
@@ -1471,6 +1599,10 @@ function P.build(id, module, padX, padZ, folder)
       local layer, wet = mode, false
       a, b, c, d = raised(a, b, c, d)
       local ground = dry(part.pair, mid, a, b, c, d, mode == 'water')
+      if not ground then
+        ground = rim(part.pair, mid, a, b, c, d)
+        if ground and mode == 2 then return end
+      end
       if ground then
         local gu, gv = ground % ts.cols, floor(ground / ts.cols)
         local function on(q) return q and {q[1], q[2], q[3], q[4] + (gu - cu) / ts.cols, q[5] + (gv - cv) / ts.rows, q[6]} end
@@ -1497,9 +1629,10 @@ function P.build(id, module, padX, padZ, folder)
       -- Ground that a building by the sea brings along, behind it or beside it, is the sea
       if outdoor and (mid == 0x001 or mid == 0x05E) and max(abs(a[2]), abs(b[2]), abs(c[2]), abs((d or c)[2])) < 1 then
         local x, z = floor((a[1] + b[1] + c[1]) / 48), floor((a[3] + b[3] + c[3]) / 48)
-        local on, south = cellAt(x, z), cellAt(x, z + 1)
-        -- A block with nothing but the road's side on it goes by the one south of it
-        if on and SEA[on.behavior or 0] and (shows(on.pair, on.mid) or south and SEA[south.behavior or 0] and shows(south.pair, south.mid)) then
+        local on, south, north = cellAt(x, z), cellAt(x, z + 1), cellAt(x, z - 1)
+        -- A block with nothing but the road's side on it goes by the one south of it, and one with a strip of sea over a roof by the one north
+        if on and SEA[on.behavior or 0] and (shows(on.pair, on.mid) or south and SEA[south.behavior or 0] and shows(south.pair, south.mid)
+          or north and SEA[north.behavior or 0] and shows(on.pair, on.mid, 8) and shows(north.pair, north.mid, 8)) then
           if mode == 2 then return end
           for _, q in ipairs({a, b, c, d}) do q[2] = .05 end
           mid, wet = 0x170, true
@@ -2356,11 +2489,87 @@ function P.build(id, module, padX, padZ, folder)
     end
     return lx, hx, ly, hy, lz, hz
   end
-  local function piece(mid, a, b, c, d, kind)
-    local ts = H.Tiles.get(l.pair)
+  local function piece(mid, a, b, c, d, kind, pair)
+    pair = pair or l.pair
+    local ts = H.Tiles.get(pair)
     local cu, cv = mid % ts.cols, floor(mid / ts.cols)
     for _, q in ipairs({a, b, c, d}) do q[4], q[5], q[6] = (cu + q[4] / 16) / ts.cols, (cv + q[5] / 16) / ts.rows, P.ROUND end
-    face(kind or 0, a, b, c, d, {tile = {l.pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows, set = true})
+    face(kind or 0, a, b, c, d, {tile = {pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows, set = true})
+  end
+  -- A boulder: 27 pixels wide, 18 deep and 17 high, with its picture as the game shows it from the front
+  if outdoor then
+    for z = z0, z1 do for x = x0, x1 do
+      local c = cellAt(x, z)
+      if c and c.stone then
+        local X, Z, y0 = x * 16 + 14.5, z * 16 + 21, c.base or 0
+        local function at(ring, turn)
+          local r, up, way = math.cos(ring * math.pi / 16.2), 17 * math.sin(ring * math.pi / 16.2), turn * math.pi / 12
+          return 13.5 * r * math.sin(way), up, 9 * r * math.cos(way)
+        end
+        for ring = 0, 7 do for turn = 0, 23 do
+          local corners, u, v = {}, 0, 0
+          for n, q in ipairs({{ring + 1, turn}, {ring + 1, turn + 1}, {ring, turn + 1}, {ring, turn}}) do
+            local i, up, k = at(q[1], q[2])
+            corners[n] = {X + i, y0 + up, Z + k, 14.8 + i * (.93 - up / 120), 21 + max(k, 0) * .96 - up * .93}
+            u, v = u + corners[n][4] / 4, v + corners[n][5] / 4
+          end
+          local right, low = u >= 16 and 1 or 0, v >= 16 and 1 or 0
+          for _, q in ipairs(corners) do q[4], q[5] = max(.05, min(15.95, q[4] - right * 16)), max(.05, min(15.95, q[5] - low * 16)) end
+          piece(c.stone[1 + right + low * 2], corners[1], corners[2], corners[3], corners[4], nil, c.pair)
+        end end
+      end
+    end end
+  end
+  -- Trainer Hill's door: an arch nearly two blocks high against the cliff, a little wider than its block, with a step inside
+  if outdoor then
+    local doors = {}
+    for z = z0 + 1, z1 - 1 do for x = x0 + 1, x1 - 1 do
+      local c, up = cellAt(x, z), cellAt(x, z - 1)
+      if c and up and c.pair == 'general__mauville' and c.pair == l.pair and c.mid == 0x397 and up.mid == 0x3AD then doors[#doors + 1] = {x, z} end
+    end end
+    for _, at in ipairs(doors) do
+      local kept = {}
+      for _, f in ipairs(faces) do
+        local lx, hx, ly, hy, lz, hz = extent(f)
+        local cx, cz = floor((lx + hx) / 32), floor((lz + hz) / 32)
+        -- The front of the block's own step lies right on the line to the next one
+        if hz - lz < .1 and abs(hz - at[2] * 16 - 16) < .1 then cz = at[2] end
+        if cx ~= at[1] or cz ~= at[2] and cz ~= at[2] - 1 then kept[#kept + 1] = f end
+      end
+      faces = kept
+      local L, N, y0 = at[1] * 16, at[2] * 16, ground(at[1] * 16 + 8, at[2] * 16 + 24) * 16
+      -- The arch stands a little out from the rock
+      local R, S = L + 16, N + 17
+      -- A part of a block standing up. The arch's own lower blocks stand on the ground, the others on top of those.
+      local function front(mid, x, u, w, v, h, z)
+        local top = y0 + 32 - v - ((mid == 0x3BF or mid == 0x3CF) and 16 or 0)
+        piece(mid, {x + u, top, z, u, v}, {x + u + w, top, z, u + w, v}, {x + u + w, top - h, z, u + w, v + h}, {x + u, top - h, z, u, v + h})
+      end
+      piece(0x07C, {L, y0 + 32, N - 16, 0, 0}, {R, y0 + 32, N - 16, 16, 0}, {R, y0 + 32, N, 16, 16}, {L, y0 + 32, N, 0, 16})
+      front(0x3AD, L, 0, 16, 0, 4, N)
+      front(0x3AD, L, 0, 16, 3, 13, S)
+      for n = 1, 5 do
+        front(0x3B7, L - 16, 16 - n, 1, 3 + n, 13 - n, S)
+        front(0x3C7, R, n - 1, 1, 3 + n, 13 - n, S)
+      end
+      front(0x3BF, L - 16, 11, 5, 0, 16, S)
+      front(0x3CF, R, 0, 5, 0, 16, S)
+      -- Behind the corners' steps, so that nothing shows between them and the slopes
+      piece(0x3AD, {L - 5, y0 + 24, S - .1, 0, 4}, {L, y0 + 29, S - .1, 1, 4}, {L, y0 + 20, S - .1, 1, 7}, {L - 5, y0 + 20, S - .1, 0, 7})
+      piece(0x3AD, {R, y0 + 29, S - .1, 0, 9}, {R + 5, y0 + 24, S - .1, 1, 9}, {R + 5, y0 + 20, S - .1, 1, 10}, {R, y0 + 20, S - .1, 0, 10})
+      -- Its top, the two slopes beside that, and its sides
+      piece(0x3AD, {L, y0 + 29, N, 0, 3}, {R, y0 + 29, N, 16, 3}, {R, y0 + 29, S, 16, 7}, {L, y0 + 29, S, 0, 7})
+      piece(0x3AD, {L - 5, y0 + 24, N, 0, 4}, {L, y0 + 29, N, 1, 4}, {L, y0 + 29, S, 1, 7}, {L - 5, y0 + 24, S, 0, 7})
+      piece(0x3AD, {R, y0 + 29, N, 0, 4}, {R + 5, y0 + 24, N, 1, 4}, {R + 5, y0 + 24, S, 1, 7}, {R, y0 + 29, S, 0, 7})
+      piece(0x3AD, {L - 5, y0 + 24, N, 0, 8}, {L - 5, y0 + 24, S, 4, 8}, {L - 5, y0, S, 4, 14}, {L - 5, y0, N, 0, 14})
+      piece(0x3AD, {R + 5, y0 + 24, S, 0, 8}, {R + 5, y0 + 24, N, 4, 8}, {R + 5, y0, N, 4, 14}, {R + 5, y0, S, 0, 14})
+      -- Inside: dark walls, and the step one stands on
+      piece(0x397, {L, y0 + 16, N, 0, 0}, {R, y0 + 16, N, 16, 0}, {R, y0 + 8, N, 16, 8}, {L, y0 + 8, N, 0, 8})
+      piece(0x397, {L, y0 + 16, S, 0, 0}, {L, y0 + 16, N, 16, 0}, {L, y0, N, 16, 8}, {L, y0, S, 0, 8})
+      piece(0x397, {R, y0 + 16, N, 0, 0}, {R, y0 + 16, S, 16, 0}, {R, y0, S, 16, 8}, {R, y0, N, 0, 8})
+      piece(0x397, {L, y0 + 8, N, 0, 11}, {R, y0 + 8, N, 16, 11}, {R, y0 + 8, S, 16, 15}, {L, y0 + 8, S, 0, 15})
+      piece(0x397, {L, y0 + 8, S, 0, 13}, {R, y0 + 8, S, 16, 13}, {R, y0, S, 16, 16}, {L, y0, S, 0, 16})
+    end
   end
   -- The wing of the Safari Zone's long house, as high as the house, with walls down its sides and across its end. The house's own roof is
   -- plain in its model, and gets the game's picture too.
