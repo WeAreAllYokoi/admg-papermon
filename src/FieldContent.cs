@@ -62,7 +62,7 @@ internal sealed class FieldContent : IWorldContent
     private volatile Healing? _healing;
     private volatile int _pulse;
     private volatile FieldView _view;
-    private volatile bool _alwaysDay;
+    private volatile bool _alwaysDay, _still;
 
     // Render thread only
     private readonly HashSet<FieldMap> _uploaded = [];
@@ -101,6 +101,7 @@ internal sealed class FieldContent : IWorldContent
     {
         _view = (FieldView)Math.Clamp(Chosen("camera"), 0, 2);
         _alwaysDay = Chosen("time-of-day") == 1;
+        _still = Chosen("reduce-motion") == 1;
     }
 
     // A setting that can't be read is at its first choice
@@ -183,13 +184,14 @@ internal sealed class FieldContent : IWorldContent
         }
     }
 
-    // With the tiles the game has now, so that moving water and flowers go on where they are
+    // With the tiles the game has now, so that moving water and flowers go on where they are. When they stand still,
+    // no map gets those
     private FieldMap Make(Region region, Field field, string signature)
     {
         var map = new FieldMap(FieldPreparation.FolderOf(_mod.CacheFolder, region), field, pair => Atlas(FieldPreparation.FolderOf(_mod.CacheFolder, region), region, pair), _models) { Signature = signature };
         string pair = field.Meta.Primary;
         byte[] tiles = _tiles;
-        if (tiles.Length > 0 && map.Loaded(pair) is { } loaded && LiveArt.Alike(loaded, tiles))
+        if (!_still && tiles.Length > 0 && map.Loaded(pair) is { } loaded && LiveArt.Alike(loaded, tiles))
         {
             map.Repaint(pair, region.Frlg ? 640 : 512, tiles, loaded);
             map.Painted = tiles;
@@ -296,6 +298,7 @@ internal sealed class FieldContent : IWorldContent
             FlashRadius = _shownSight,
             FlashAtPlayer = !_maps[key].Region.Frlg,
             View = _view,
+            Still = _still,
             Healing = _healing,
             Mosaic = leaving ? 0 : _pulse,
             Dusk = dusk,
@@ -307,7 +310,11 @@ internal sealed class FieldContent : IWorldContent
             map.Recolour(PyramidFloor.Bank, floor);
         }
 
-        Animate(map, _maps[key].Region);
+        if (!_still)
+        {
+            Animate(map, _maps[key].Region);
+        }
+
         Fall(sky, scale, viewWidth, viewHeight);
         RenderingServer.CallOnRenderThread(Callable.From(() => Draw(map, coming, frame)));
     }

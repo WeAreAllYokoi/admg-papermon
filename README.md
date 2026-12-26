@@ -37,6 +37,7 @@ not Nexhas28's.
 - The Camera setting has Papermon's three views: 3D, Original and HGSS.
 - With Expansion's day and night on, the field follows the game's clock, and windows light up in the evening. The
   Time of day setting can keep it in daylight.
+- The Reduce motion setting keeps plants, water, lava and clouds still, for players who get motion sickness.
 
 ## Setup
 
