@@ -179,6 +179,7 @@ function S.layout(l, m)
       return q and q.row[(x - q[1]) % #q.row + 1] or mid(self, x, y)
     end
     function l:collAt(x, y)
+      if mend(x, y, 'free') then return 0 end
       local q = mend(x, y, 'solid')
       return q and (q.solid == true or q.solid[inMap(self, x, y)]) and 7 or coll(self, x, y)
     end
@@ -1325,7 +1326,7 @@ function S.perches(m, g)
     if q.perch then
       for z = q[2], q[4] do for x = q[1], q[3] do
         -- The renderer draws a character's feet this far into its cell
-        local high = top(x + .5, z + .78)
+        local high = tonumber(q.perch) or top(x + .5, z + .78)
         if high then
           g.propHeights = g.propHeights or {}
           g.propHeights[g.key(x, z)] = high

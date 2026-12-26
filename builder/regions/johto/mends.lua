@@ -4,7 +4,8 @@
 -- the left, `thing` for a row like those of `things.lua` (`of` limits it to one block), or `level` for how high rock lies that would
 -- be piled up on its neighbours, `ground` for how high ground lies that nobody can reach,
 -- `open` for cliff that stays as the map leaves it (S.closed),
--- or `perch` for a roof's cells that a Pokemon stands on
+-- `free` for ground that the map blocks,
+-- or `perch` for a roof's cells that a Pokemon stands on: true, or how high it stands where the roof starts further south
 local ledge = {high = 6}
 -- The sides of Mt. Silver's summit
 local sides = {}
@@ -36,6 +37,8 @@ return {
     {23, 89, 31, 93, solid = true}, {42, 90, 48, 95, solid = true},
     {65, 43, 65, 43, row = {649}}, {64, 44, 66, 44, row = {641}}, {63, 45, 63, 45, row = {641}}, {65, 81, 65, 81, row = {641}},
     {64, 82, 64, 82, row = {641}}, {63, 48, 63, 48, row = {967}}},
+  -- Plain ground, and the edge of a ledge
+  JO_SLOWPOKE_WELL_B1F = {{15, 12, 15, 12, free = true, ground = 0}, {17, 10, 17, 10, free = true, ground = .375}, {19, 14, 20, 15, ground = .375}, {12, 13, 13, 13, ground = .375}},
   -- Rock that has to be as high as what goes on beside it
   JO_MT_MORTAR_2F = {{17, 5, 19, 5, level = .375}},
   JO_WHIRL_ISLANDS_LUGIA_CHAMBER = {{21, 36, 21, 37, level = 0}},
@@ -66,6 +69,9 @@ return {
   JO_CLIFF_EDGE_GATE = gate,
   -- Rock beside the lava, level with the rim in front of it
   JO_BLACKTHORN_CITY_GYM = {{9, 33, 16, 45, of = 'blackthorngym 145', thing = {high = 1}}},
+  JO_VICTORY_ROAD_KANTO_1F = {{15, 22, 17, 25, level = 0}, {8, 8, 8, 8, row = {650}}, {0, 8, 8, 24, level = 0}},
+  -- Stones in front of a ridge and the rock south of them, on the higher ground
+  JO_VICTORY_ROAD_KANTO_B2F = {{13, 28, 15, 28, ground = 1.125}, {11, 28, 12, 30, ground = 1.125}, {12, 29, 12, 31, level = 1.125}, {13, 29, 13, 29, level = 1.125}},
   JO_ICE_PATH_1F = {{10, 11, 10, 14, level = 0}},
   JO_ICE_PATH_B1F = {{28, 45, 31, 45, level = 0}, {24, 29, 26, 30, ground = 0}},
   -- The bank under a bridge, whose blocks are all left corners
@@ -83,11 +89,11 @@ return {
   JO_AZALEA_TOWN = {{22, 21, 22, 21, perch = true}},
   JO_BELLCHIME_TRAIL = {{37, 39, 37, 39, perch = true}, {54, 56, 54, 56, perch = true}},
   JO_ECRUTEAK_CITY = {{23, 38, 23, 38, perch = true}, {41, 38, 41, 38, perch = true}, {40, 20, 41, 20, perch = true}, {20, 9, 24, 11, perch = true}},
-  JO_GOLDENROD_CITY = {{28, 33, 29, 33, perch = true}, {41, 10, 41, 10, perch = true}, {22, 27, 23, 27, perch = true}, {44, 32, 45, 32, perch = true}},
+  JO_GOLDENROD_CITY = {{28, 33, 29, 33, perch = true}, {41, 10, 41, 10, perch = true}, {22, 27, 23, 27, perch = true}, {44, 32, 45, 32, perch = true}, {42, 19, 43, 19, perch = 1.35}},
   JO_MAHOGANYTOWN = {{8, 16, 8, 16, perch = true}},
   JO_MT_SILVER_OUTSIDE = {{24, 11, 24, 11, perch = true}},
-  JO_NATIONAL_PARK_NORMAL = {{13, 51, 14, 51, perch = true}},
-  JO_OLIVINE_CITY = {{9, 24, 9, 24, perch = true}},
+  JO_NATIONAL_PARK_NORMAL = {{13, 51, 14, 51, perch = true}, {42, 16, 42, 16, perch = 1.3}},
+  JO_OLIVINE_CITY = {{9, 24, 9, 24, perch = true}, {11, 11, 11, 11, perch = 2.75}},
   JO_ROUTE26NORTH = {{11, 2, 11, 2, perch = true}},
   JO_ROUTE31 = {{3, 8, 3, 8, perch = true}},
   JO_VIOLET_CITY = {{22, 33, 22, 33, perch = true}, {38, 32, 38, 32, perch = true}, {41, 34, 41, 34, perch = true}},
