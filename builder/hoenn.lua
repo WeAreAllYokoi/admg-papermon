@@ -120,6 +120,11 @@ end
 local COAST = {[0x17A] = true, [0x17B] = true, [0x17C] = true, [0x182] = true, [0x184] = true}
 -- The game's own mark for a puddle
 local PUDDLE = 0x16
+-- The north edge of a shoal, and two of its corners: half sea, half wet sand. The voxel mod takes them for ground, and the other edges for water.
+-- The second three lie in the current of Routes 132 to 134.
+local SHOAL, CURRENT = {[0x1AE] = true, [0x19B] = true, [0x19C] = true}, {[0x246] = true, [0x23E] = true, [0x23F] = true}
+local function shoal(c) return SHOAL[c.mid] and c.pair:sub(1, 9) == 'general__' or CURRENT[c.mid] and c.pair == 'general__pacifidlog' end
+local function shallow(c) return c.behavior == PUDDLE or shoal(c) end
 -- The sea, and the sea under a bridge, by the game's own marks
 local SEA = {[0x15] = true, [0x70] = true}
 -- The blocks with a rock in the water
@@ -428,16 +433,34 @@ local function voxels(folder)
     ['lib/Gen3CyclingRoad.lua'] = function(t)
       return swap(t, 'if open(0,1) then railing(', "if open(0,1) and (cells[c.cx..':'..(c.cy+1)] or c).mid~=0x2D4 then railing(")
     end,
+    -- The red rock of Route 112 is that map's own. The rock on the maps beside it isn't red, and Route 112's stays red when seen from there.
+    ['lib/Gen3Rock.lua'] = function(t)
+      return swap(t, ' local fu=uvFor(c.ts,R.cleanFace) or own\n local finfo=tile(c.ts,R.cleanFace) or ownInfo\n',
+        " local front=M.FACE_TILE[c.homeMap or ''] or c.homeMap and c.homeMap~=mass.mapId and M.FACE_TILE[mass.mapId or ''] and 0x079 or R.cleanFace\n"
+        .. ' local fu=uvFor(c.ts,front) or own\n local finfo=tile(c.ts,front) or ownInfo\n')
+    end,
+    -- A rock in the sea with walls of its own is no boulder, and isn't turned into a round one
+    ['lib/Gen3Mass.lua'] = function(t)
+      return swap(t, ' if not M.DOME then return end\n', [[
+ if not M.DOME then return end
+ if mass.seaBoulders then for _,m in ipairs(mass.members or {})do
+  if m.mid==0x17A or m.mid==0x17C or m.mid==0x079 or m.mid==0x0A9 then return end end end
+]])
+    end,
     -- A boulder two blocks wide is taken off the ground, so that this is level there. It's put back as a round stone further on.
     ['lib/Gen3Blocks.lua'] = function(t)
+      t = swap(t, "local forced=Rock.FACE_TILE[Rock.mapId or '']", "local forced=Rock.FACE_TILE[c.homeMap or Rock.mapId or '']")
       return swap(t, " local seen={}\n for _,c in pairs(cells)do if not seen[c] and stone(c) then", [[
- -- The same picture on rock, on sand, on grass, in the desert and in green on Route 114, and the block for the ground of each
- local found,FOUR={},{{[0x093]=0x071,[0x0A3]=0x121,[0x083]=0x001},{[0x094]=0x071,[0x0A4]=0x121,[0x084]=0x001},
-  {[0x09B]=0x071,[0x0AB]=0x121,[0x08B]=0x001},{[0x09C]=0x071,[0x0AC]=0x121,[0x08C]=0x001}}
- local OTHER={general__mauville={0x24B,0x24C,0x090,0x092,ground=0x251},general__fallarbor={0x238,0x23A,0x248,0x24A,ground=0x001}}
+ -- The same picture on rock, on sand, on grass, on wet sand, in the desert and in green, and the block for the ground of each
+ local found,FOUR={},{{[0x093]=0x071,[0x0A3]=0x121,[0x083]=0x001,[0x068]=0x001,[0x15E]=0x19E},{[0x094]=0x071,[0x0A4]=0x121,[0x084]=0x001,[0x06A]=0x001,[0x082]=0x121,[0x15F]=0x19E},
+  {[0x09B]=0x071,[0x0AB]=0x121,[0x08B]=0x001,[0x16E]=0x19E},{[0x09C]=0x071,[0x0AC]=0x121,[0x08C]=0x001,[0x16F]=0x19E}}
+ local OTHER={general__mauville={[0x24B]={0x24B,0x24C,0x090,0x092,ground=0x251},[0x21B]={0x21B,0x21D,0x22B,0x22D,ground=0x221}},
+  general__lavaridge={[0x26B]={0x26B,0x26D,0x273,0x275,ground=0x001}},
+  general__fallarbor={[0x238]={0x238,0x23A,0x248,0x24A,ground=0x001},[0x253]={0x253,0x254,0x25B,0x25C,ground=0x241},
+   [0x201]={0x201,0x203,0x211,0x213,ground=0x218}}}
  for _,c in pairs(cells)do
-  local other=OTHER[c.pair]
-  if other and other[1]~=c.mid then other=nil end
+  -- Four corner blocks of raised rock with nothing between them are a boulder too
+  local other=(OTHER[c.pair] or {})[c.mid] or c.mid==0x06B and {0x06B,0x06D,0x07B,0x07D,ground=0x071}
   if (other or FOUR[1][c.mid]) and c.pair:sub(1,9)=='general__' and c.floor and c.collision==7 then
    local four,whole={c,cells[key(c.cx+1,c.cy)],cells[key(c.cx,c.cy+1)],cells[key(c.cx+1,c.cy+1)]},true
    for n=1,4 do local q=four[n]
@@ -445,12 +468,45 @@ local function voxels(folder)
    if whole then four.ground=other and other.ground;found[#found+1]=four end
   end
  end
+ -- The far edge of a rock in the sea is flat rock. The voxel mod takes it for a boulder in the water, and makes a disc of it.
+ for _,c in pairs(cells)do if (c.mid==0x17B or c.mid==0x33C and (c.pair=='general__mossdeep' or c.pair=='general__pacifidlog') or c.mid==0x0B4)
+  and c.pair:sub(1,9)=='general__' and c.floor and (c.floor.height or 0)>0 and c.collision==7 and not c.arrow
+  and ((cells[key(c.cx,c.cy+1)] or {}).shape or {kind='water'}).kind~='water' then
+  c.shape={kind='flat',reviewedSurface=true};c.mid=0x071;c.object,c.objectTop,c.objectOwner=nil,nil,nil
+  for i=-1,1 do for j=-1,1 do local n=cells[key(c.cx+i,c.cy+j)]
+   if n and (n.mid==0x172 or n.mid==0x174 or n.mid==0x33B or n.mid==0x33D) then n.object,n.objectTop,n.objectOwner=nil,nil,nil end end end
+ end end
+ -- One in the sea that lies across the border of two maps, where the voxel mod draws two halves: with different tilesets, or Mossdeep's own kind
+ for _,c in pairs(cells)do local own=c.mid==0x33B and c.pair=='general__mossdeep'
+ if (c.mid==0x175 or own) and c.floor then
+  local four,whole,split={c,cells[key(c.cx+1,c.cy)],cells[key(c.cx,c.cy+1)],cells[key(c.cx+1,c.cy+1)]},true,false
+  for n,mid in ipairs(own and {0x33B,0x33D,0x17D,0x17E} or {0x175,0x176,0x17D,0x17E})do local q=four[n]
+   whole=whole and q and q.mid==mid and q.floor and (q.base or 0)==(c.base or 0);split=split or q and (q.pair~=c.pair or own and q.homeMap~=c.homeMap) end
+  if whole and split then
+   for i=-1,2 do for j=-1,2 do local n=cells[key(c.cx+i,c.cy+j)]
+    if n and (n.mid==0x170 or own and n.mid==0x214) and n.shape and n.shape.kind=='water' then four.water=n.shape end end end
+   if four.water then four.ground=0x170;found[#found+1]=four end
+  end
+ end end
+ -- One on wet sand can be three blocks long, with two peaks, one behind the other
+ for _,c in pairs(cells)do if c.mid==0x166 and c.pair:sub(1,9)=='general__' then
+  local six={cells[key(c.cx,c.cy-1)],cells[key(c.cx+1,c.cy-1)],c,cells[key(c.cx+1,c.cy)],cells[key(c.cx,c.cy+1)],cells[key(c.cx+1,c.cy+1)]}
+  local whole=true
+  for n,mid in ipairs({0x15E,0x15F,0x166,0x167,0x16E,0x16F})do local q=six[n];whole=whole and q and q.mid==mid and q.pair==c.pair end
+  if whole then six.long=true;found[#found+1]=six end
+ end end
+ -- The small rocks on wet sand have a line of white foam round them, and the voxel mod takes their colour from that
+ for _,c in pairs(cells)do if c.mid==0x194 and c.pair:sub(1,9)=='general__' then
+  c.stone={0x194};c.mid=0x19E;c.shape={kind='flat',reviewedSurface=true};c.object,c.objectTop,c.objectOwner=nil,nil,nil
+ end end
  for _,four in ipairs(found)do
   four[1].stone={four[1].mid,four[2].mid,four[3].mid,four[4].mid}
+  if four.long then four[3].stone,four.ground={four[3].mid,four[4].mid,four[5].mid,four[6].mid},0x19E end
   for n,q in ipairs(four)do
-   local f={};for k,v in pairs(q.floor)do f[k]=v end;f.object=nil;q.floor=f;q.object,q.objectTop,q.objectOwner=nil,nil,nil
+   local f={};for k,v in pairs(q.floor or {})do f[k]=v end;f.object=nil;q.floor=f;q.object,q.objectTop,q.objectOwner=nil,nil,nil
    q.mid=four.ground or FOUR[n][q.mid]
-   if q.mid~=0x071 then q.shape={kind='flat',reviewedSurface=true} end
+   if four.water then q.shape=four.water
+   elseif q.mid~=0x071 and q.mid~=0x241 then q.shape={kind='flat',reviewedSurface=true} end
   end
  end
  local seen={}
@@ -1033,6 +1089,451 @@ for _, room in ipairs({'ROOM_NORMAL', 'ROOM_WILD_MONS', 'THREE_PATH_ROOM', 'LOBB
 -- How high the stairs in the Elite Four's halls are at a row of the picture: 24 pixels at the platform, none at the way in
 local function SLOPE(z, deep) return 24 * (1 - max(0, min(1, (z - 80) / (deep - 80)))) end
 local voxel, own, cover, seats
+-- Blocks with open sea in them: the small rocks and the boulders in the water, and the far corners of bigger rocks
+local AT_SEA = {}
+for _, mid in ipairs({0x150, 0x151, 0x158, 0x159, 0x172, 0x174, 0x175, 0x176, 0x17D, 0x17E}) do AT_SEA[mid] = true end
+-- Whole stretches of rock whose heights in the voxel mod's height map are a jumble: where they start, and each cell in the map's own words. A dot
+-- leaves a cell as it is. Worked out from the blocks, which show where a wall goes up.
+local TERRACES = {
+  EM_LILYCOVE_CITY = {
+    {73, 29, [[
+      . 1 .
+      E0:1 1 W0:1
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
+  },
+  EM_MOSSDEEP_CITY = {
+    {4, 0, [[
+      E0:1 1 1 NEo1:2 N1:2 N1:2 NWo1:2 1 1 1 W0:1
+      NEo0:1 N0:1 NEi0:1 1 1 1 1 1 NWi0:1 N0:1 NWo0:1
+      . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
+    {73, 35, [[
+      . . . . .
+      . . 1 W0:1 .
+      . E0:1 1 W0:1 .
+      . 1 1 1 .
+      E0:1 1 2 2 W0:1]]},
+  },
+  EM_ROUTE105 = {
+    {29, 7, [[
+      . . . . . .
+      . . 1 W0:1 . .
+      . E0:1 1 W0:1 . .
+      . E0:1 1 W0:1 . .
+      . E0:1 1 W0:1 . .
+      . E0:1 1 W0:1 . .
+      . 1 1 W0:1 . .
+      E0:1 1 NWi0:1 NWo0:1 . .
+      E0:1 1 W0:1 . . .
+      E0:1 1 W0:1 . 1 W0:1
+      E0:1 NWi0:1 NWo0:1 E0:1 1 W0:1
+      E0:1 W0:1 . NEo0:1 N0:1 NWo0:1
+      E0:1 W0:1 . . . .
+      NEo0:1 NWo0:1 . . . .]]},
+    {30, 60, [[
+      . . 1 .
+      . E0:1 1 W0:1
+      . 1 1 W0:1
+      E0:1 1 1 W0:1
+      E0:1 E1:2 W1:2 W0:1
+      E0:1 E1:2 W1:2 W0:1
+      E0:1 E1:2 W1:2 W0:1
+      E0:1 1 1 W0:1
+      E0:1 1 NWi0:1 NWo0:1
+      E0:1 1 W0:1 .
+      E0:1 NWi0:1 NWo0:1 .
+      E0:1 W0:1 . .
+      E0:1 W0:1 . .
+      NEo0:1 NWo0:1 . .]]},
+  },
+  EM_ROUTE107 = {
+    {29, 14, [[
+      . 1 . .
+      E0:1 1 1 .
+      NEo0:1 NEi0:1 1 W0:1
+      . NEo0:1 NEi0:1 W0:1
+      . . NEo0:1 NWo0:1]]},
+    {47, 13, [[
+      . 1 1 .
+      E0:1 1 1 W0:1
+      NEo0:1 N0:1 N0:1 NWo0:1]]},
+  },
+  EM_ROUTE109 = {
+    {3, 27, [[
+      . . 1 .
+      . 1 1 W0:1
+      E0:1 1 1 W0:1
+      E0:1 1 NWi0:1 NWo0:1
+      NEo0:1 N0:1 NWo0:1 .]]},
+    {32, 54, [[
+      . . 1 .
+      . 1 1 W0:1
+      E0:1 1 NWi0:1 NWo0:1
+      NEo0:1 N0:1 NWo0:1 .]]},
+    {36, 22, [[
+      . . 1 .
+      . 1 1 W0:1
+      E0:1 1 NWi0:1 NWo0:1
+      E0:1 1 W0:1 .
+      NEo0:1 N0:1 NWo0:1 .]]},
+  },
+  EM_ROUTE124 = {
+    {2, 1, [[
+      . . . 1 . . . . . . . .
+      . 1 1 1 W0:1 . . . . . . .
+      E0:1 2 2 2 W0:1 . . . . . . .
+      E0:1 E1:2 2 W1:2 W0:1 . . . . . . .
+      E0:1 E1:2 2 W1:2 1 . . . . . . .
+      E0:1 E1:2 2 2 2 W0:1 . . . . . .
+      E0:1 E1:2 2 2 W1:2 W0:1 . . . . . .
+      E0:1 NEo1:2 NEi1:2 2 W1:2 W0:1 . . . . . .
+      NEo0:1 NEi0:1 E1:2 2 W1:2 1 . . . . . .
+      . E0:1 NEo1:2 NEi1:2 W1:2 1 W0:1 . . . . .
+      . NEo0:1 NEi0:1 NEo1:2 NWo1:2 1 1 . . . . .
+      . . NEo0:1 NEi0:1 1 1 1 W0:1 . 1 . .
+      . . . NEo0:1 NEi0:1 1 1 W0:1 E0:1 1 1 .
+      . . . . E0:1 1 NWi0:1 NWo0:1 E0:1 1 1 W0:1
+      . . . . NEo0:1 N0:1 NWo0:1 . NEo0:1 N0:1 N0:1 NWo0:1]]},
+    {5, 33, [[
+      . 1 1 . . . . . . . . . .
+      E0:1 1 1 1 1 1 . . . . . . .
+      E0:1 1 1 1 1 1 W0:1 . . . . . .
+      NEo0:1 N0:1 NEi0:1 1 1 1 1 1 1 1 1 1 W0:1
+      . . NEo0:1 NEi0:1 1 1 1 1 1 1 1 1 W0:1
+      . . . NEo0:1 NEi0:1 1 1 1 1 1 1 NWi0:1 NWo0:1
+      . . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 .]]},
+    {14, 49, [[
+      . 1 . .
+      E0:1 1 1 .
+      E0:1 1 1 W0:1
+      NEo0:1 NEi0:1 1 W0:1
+      . NEo0:1 N0:1 NWo0:1]]},
+    {26, 7, [[
+      1 1 1 1
+      E0:1 1 1 W0:1
+      E0:1 1 1 W0:1
+      NEo0:1 NEi0:1 1 W0:1
+      . NEo0:1 N0:1 NWo0:1]]},
+    {31, 2, [[
+      . . . 1 1 1 . . . .
+      . . 1 1 1 1 1 . . .
+      . 1 2 2 2 2 1 W0:1 . .
+      E0:1 1 E1:2 2 2 2 2 W0:1 . .
+      E0:1 2 2 3 3 3 W1:2 1 . .
+      E0:1 E1:2 3 3 3 W2:3 2 2 W0:1 .
+      E0:1 E1:2 E2:3 3 3 W2:3 2 W1:2 1 .
+      E0:1 E1:2 E2:3 3 3 W2:3 2 W1:2 1 W0:1
+      E0:1 E1:2 NEo2:3 N2:3 N2:3 NWo2:3 NWi1:2 NWo1:2 1 W0:1
+      E0:1 NEo1:2 NEi1:2 2 2 NWi1:2 NWo1:2 1 1 W0:1
+      E0:1 1 NEo1:2 N1:2 N1:2 NWo1:2 1 1 1 W0:1
+      NEo0:1 N0:1 NEi0:1 1 1 1 1 1 1 W0:1
+      . . NEo0:1 NEi0:1 1 1 1 NWi0:1 N0:1 NWo0:1
+      . . . NEo0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
+    {32, 72, [[
+      . 1 1 1 .
+      E0:1 1 1 1 W0:1
+      NEo0:1 NEi0:1 1 1 W0:1
+      . NEo0:1 N0:1 N0:1 NWo0:1]]},
+    {40, 60, [[
+      . 1 1 . . .
+      E0:1 1 1 W0:1 . .
+      E0:1 1 1 1 . .
+      E0:1 2 2 2 W0:1 .
+      E0:1 E1:2 2 W1:2 W0:1 .
+      E0:1 E1:2 2 W1:2 1 .
+      E0:1 NEo1:2 NEi1:2 W1:2 1 W0:1
+      NEo0:1 NEi0:1 E1:2 W1:2 1 W0:1
+      . E0:1 NEo1:2 NWo1:2 NWi0:1 NWo0:1
+      . NEo0:1 N0:1 N0:1 NWo0:1 .]]},
+    {42, 15, [[
+      . . . . . . . 1 1 1 . . . . .
+      . . . . . . 1 2 2 2 1 1 . . .
+      . . . . 1 1 2 2 2 2 2 2 1 1 .
+      . 1 . E0:1 1 1 E1:2 2 2 2 2 W1:2 1 1 W0:1
+      E0:1 1 W0:1 E0:1 1 1 NEo1:2 NEi1:2 2 2 NWi1:2 NWo1:2 1 1 W0:1
+      NEo0:1 N0:1 NWo0:1 NEo0:1 N0:1 NEi0:1 1 NEo1:2 N1:2 N1:2 NWo1:2 1 1 1 W0:1
+      . . . . . NEo0:1 N0:1 NEi0:1 1 1 1 1 NWi0:1 N0:1 NWo0:1
+      . . . . . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
+    {51, 7, [[
+      1 1 1 1 1
+      E0:1 2 2 2 W0:1
+      E0:1 E1:2 2 W1:2 W0:1
+      E0:1 NEo1:2 NEi1:2 W1:2 W0:1
+      NEo0:1 NEi0:1 NEo1:2 NWo1:2 W0:1
+      . NEo0:1 NEi0:1 1 W0:1
+      . . NEo0:1 N0:1 NWo0:1]]},
+    {53, 2, [[
+      . 1 1 1 .
+      E0:1 1 1 1 W0:1
+      NEo0:1 N0:1 NEi0:1 1 W0:1
+      . . NEo0:1 N0:1 NWo0:1]]},
+    {65, 18, [[
+      . . . . . . 1 . . . . . . . .
+      . . . . . 1 1 W0:1 . . . . . . .
+      . . . . E0:1 1 1 1 . . . . . . .
+      . . . . E0:1 1 1 1 1 1 . . . . .
+      . . . . E0:1 1 1 1 1 1 W0:1 . . . .
+      . . . . 1 1 2 2 2 1 1 . . . .
+      . . . E0:1 1 2 2 2 2 2 2 1 . . .
+      . 1 1 1 1 E1:2 2 2 2 2 W1:2 1 1 1 1
+      E0:1 1 1 2 2 2 2 2 2 2 2 2 2 1 1
+      E0:1 1 1 E1:2 2 2 2 2 2 2 2 2 2 2 1
+      NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 2 2 2 2 2 2 W1:2 1
+      . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2 2 2 2 2
+      . . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 2 2 2 2 2 W1:2
+      . . . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2 2 W1:2
+      . . . . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 2 2 2 W1:2
+      . . . . . . E0:1 E1:2 2 2 2 2 2 2 W1:2
+      . . . . . . E0:1 E1:2 2 2 2 2 2 2 W1:2
+      . . . . . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 W1:2
+      . . . . . . NEo0:1 N0:1 NEi0:1 NEo1:2 N1:2 NEi1:2 2 NWi1:2 NWo1:2
+      . . . . . . . . NEo0:1 N0:1 NEi0:1 E1:2 2 W1:2 NWi0:1
+      . . . . . . . . . . E0:1 E1:2 2 W1:2 W0:1
+      . . . . . . . . . . E0:1 E1:2 2 W1:2 W0:1
+      . . . . . . . . . . E0:1 NEo1:2 N1:2 NWo1:2 W0:1
+      . . . . . . . . . . NEo0:1 N0:1 N0:1 N0:1 NWo0:1]]},
+    {68, 73, [[
+      . . . . . . 1 1 1 1 1 .
+      . . . 1 1 1 1 1 1 1 1 1
+      . . E0:1 1 1 1 1 1 1 1 1 1
+      . . E0:1 1 1 1 1 1 1 1 1 1
+      . . 1 1 2 2 2 2 2 2 2 2
+      . E0:1 1 2 2 2 2 2 2 2 2 2
+      . 1 1 E1:2 2 2 2 2 2 2 2 2]]},
+  },
+  EM_ROUTE125 = {
+    {0, 25, [[
+      1 .
+      1 W0:1
+      1 W0:1
+      1 W0:1
+      1 W0:1
+      1 W0:1
+      1 W0:1
+      1 W0:1
+      NWi0:1 NWo0:1
+      NWo0:1 .]]},
+    {16, 0, [[
+      . . . . . . 1 1 1 1 1 1 1 1 1 1 1 1 1 1 . . .
+      . . . . . . E0:1 1 2 2 2 2 2 2 2 2 2 2 1 W0:1 . . .
+      . . . . . . E0:1 1 E1:2 2 2 2 2 2 2 2 2 2 2 W0:1 . . .
+      . . . 1 1 1 1 1 E1:2 2 2 2 2 2 2 2 2 2 W1:2 1 1 1 1
+      . . . E0:1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1 1 W0:1
+      . . . E0:1 E1:2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 2 2 2 W0:1
+      . . . 1 E1:2 E2:3 3 4 4 4 4 4 4 4 3 3 3 3 W2:3 2 2 W1:2 W0:1
+      . . E0:1 2 2 E2:3 3 E3:4 4 4 4 4 4 4 4 4 4 3 3 3 2 W1:2 W0:1
+      . . E0:1 E1:2 2 E2:3 3 E3:4 4 4 4 4 4 4 4 4 W3:4 3 3 W2:3 2 W1:2 W0:1
+      . . E0:1 E1:2 2 E2:3 3 E3:4 4 4 4 4 4 4 4 4 W3:4 3 3 W2:3 NWi1:2 NWo1:2 W0:1
+      . . 1 E1:2 3 3 3 E3:4 4 4 4 4 4 4 4 4 W3:4 3 3 W2:3 W1:2 NWi0:1 NWo0:1
+      . E0:1 2 2 E2:3 4 4 4 4 4 4 4 4 4 4 4 W3:4 3 3 W2:3 W1:2 W0:1 .
+      . 1 E1:2 2 E2:3 E3:4 4 4 4 4 4 4 4 4 4 NWi3:4 NWo3:4 NWi2:3 N2:3 NWo2:3 W1:2 W0:1 .
+      E0:1 2 2 2 E2:3 E3:4 4 4 4 4 4 4 4 4 4 W3:4 3 W2:3 NWi1:2 N1:2 NWo1:2 W0:1 .
+      E0:1 E1:2 2 3 3 E3:4 4 4 4 4 4 4 4 4 4 W3:4 3 W2:3 W1:2 1 1 W0:1 .
+      E0:1 E1:2 2 E2:3 3 NEo3:4 N3:4 N3:4 NEi3:4 4 4 4 4 4 4 W3:4 3 W2:3 W1:2 1 1 W0:1 .
+      E0:1 NEo1:2 NEi1:2 NEo2:3 N2:3 N2:3 NEi2:3 3 NEo3:4 N3:4 N3:4 NEi3:4 4 4 4 W3:4 NWi2:3 NWo2:3 W1:2 1 NWi0:1 NWo0:1 .
+      E0:1 1 NEo1:2 N1:2 NEi1:2 2 NEo2:3 N2:3 N2:3 N2:3 NEi2:3 E3:4 4 4 4 W3:4 W2:3 2 W1:2 1 W0:1 . .
+      NEo0:1 N0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 N1:2 N1:2 NEi1:2 E2:3 NEo3:4 NEi3:4 4 NWi3:4 NWo3:4 W2:3 2 W1:2 NWi0:1 NWo0:1 . .
+      . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 NEi0:1 E1:2 NEo2:3 NEi2:3 NEo3:4 N3:4 NWo3:4 NWi2:3 NWo2:3 NWi1:2 NWo1:2 W0:1 . . .
+      . . . . . . . . E0:1 E1:2 2 NEo2:3 N2:3 N2:3 N2:3 NWo2:3 NWi1:2 NWo1:2 1 W0:1 . . .
+      . . . . . . . . E0:1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 1 1 W0:1 . . .
+      . . . . . . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . . .]]},
+    {42, 4, [[
+      . 1 1 .
+      E0:1 1 1 W0:1
+      NEo0:1 N0:1 N0:1 NWo0:1]]},
+    {57, 17, [[
+      . 1 1 . . .
+      E0:1 1 1 W0:1 . .
+      E0:1 1 1 1 . .
+      E0:1 2 2 2 W0:1 .
+      E0:1 E1:2 2 W1:2 W0:1 .
+      E0:1 E1:2 2 W1:2 1 .
+      E0:1 NEo1:2 NEi1:2 W1:2 1 W0:1
+      NEo0:1 NEi0:1 E1:2 W1:2 1 W0:1
+      . E0:1 NEo1:2 NWo1:2 NWi0:1 NWo0:1
+      . NEo0:1 N0:1 N0:1 NWo0:1 .]]},
+    {60, 8, [[
+      . 1 1 1 .
+      E0:1 2 2 2 W0:1
+      E0:1 NEo1:2 NEi1:2 W1:2 W0:1
+      NEo0:1 NEi0:1 NEo1:2 NWo1:2 W0:1
+      . NEo0:1 N0:1 N0:1 NWo0:1]]},
+  },
+  EM_ROUTE128 = {
+    {10, 0, [[
+      E0:1 NEo1:2 N1:2 NEi1:2 2 W1:2 1 1 .
+      NEo0:1 NEi0:1 1 E1:2 2 W1:2 1 1 W0:1
+      . E0:1 1 E1:2 2 2 2 1 W0:1
+      . E0:1 1 NEo1:2 NEi1:2 2 W1:2 1 W0:1
+      . NEo0:1 NEi0:1 1 E1:2 2 W1:2 1 W0:1
+      . . E0:1 1 NEo1:2 NEi1:2 W1:2 1 W0:1
+      . . NEo0:1 NEi0:1 1 E1:2 W1:2 NWi0:1 NWo0:1
+      . . . NEo0:1 NEi0:1 NEo1:2 NWo1:2 W0:1 .
+      . . . . NEo0:1 NEi0:1 1 W0:1 .
+      . . . . . E0:1 1 W0:1 .
+      . . . . . E0:1 1 W0:1 .
+      . . . . . E0:1 NWi0:1 NWo0:1 .
+      . . . . . NEo0:1 NWo0:1 . .]]},
+    {24, 5, [[
+      . 1 1 .
+      E0:1 1 1 W0:1
+      NEo0:1 NEi0:1 1 W0:1
+      . NEo0:1 N0:1 NWo0:1]]},
+    {43, 0, [[
+      . E0:1 NEo1:2 NEi1:2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2 2 2 W1:2 NWi0:1 NWo0:1
+      . E0:1 1 NEo1:2 N1:2 N1:2 NEi1:2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 2 2 2 2 NWi1:2 NWo1:2 W0:1 .
+      . NEo0:1 NEi0:1 1 1 1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 NWi1:2 N1:2 N1:2 NWo1:2 NWi0:1 NWo0:1 .
+      . . NEo0:1 N0:1 N0:1 NEi0:1 1 1 NEo1:2 N1:2 N1:2 NEi1:2 2 2 2 2 2 2 2 2 2 2 NWi1:2 NWo1:2 NWi0:1 N0:1 N0:1 NWo0:1 . .
+      . . . . . NEo0:1 N0:1 NEi0:1 1 1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 NWi0:1 NWo0:1 . . . . .
+      . . . . . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . . . . . .]]},
+    {62, 30, [[
+      . . . . . . . 1 1 1 1 1 .
+      . . . . . 1 1 2 2 2 2 2 W0:1
+      . . . . 1 2 2 2 NWi1:2 N1:2 N1:2 NWo1:2 W0:1
+      . 1 1 1 2 2 NWi1:2 N1:2 NWo1:2 NWi0:1 N0:1 N0:1 NWo0:1
+      E0:1 2 2 2 2 NWi1:2 NWo1:2 NWi0:1 N0:1 NWo0:1 . . .
+      E0:1 NEo1:2 N1:2 N1:2 N1:2 NWo1:2 NWi0:1 NWo0:1 . . . . .
+      NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . . . . . .]]},
+    {74, 9, [[
+      . . . 1 1 . . . . .
+      . 1 1 1 1 1 . . . .
+      NEo0:1 N0:1 NEi0:1 1 1 1 1 1 1 .
+      . . NEo0:1 N0:1 NEi0:1 1 1 1 1 W0:1
+      . . . . NEo0:1 N0:1 N0:1 NEi0:1 1 W0:1
+      . . . . . . . NEo0:1 N0:1 NWo0:1]]},
+  },
+  EM_ROUTE129 = {
+    {9, 8, [[
+      . . . . 1 1 1 1 1 1 1 1 . . . .
+      . 1 1 1 1 2 2 2 2 2 1 1 1 . . .
+      E0:1 1 1 1 2 2 2 2 2 2 2 2 1 1 1 .
+      NEo0:1 NEi0:1 1 1 NEo1:2 NEi1:2 2 2 2 2 NWi1:2 NWo1:2 1 NWi0:1 N0:1 NWo0:1
+      . NEo0:1 N0:1 NEi0:1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 1 NWi0:1 NWo0:1 . .
+      . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . . .]]},
+  },
+  EM_ROUTE130 = {
+    {0, 28, [[
+      . 1 1 .
+      1 1 1 W0:1
+      1 1 NWi0:1 NWo0:1
+      N0:1 N0:1 NWo0:1 .]]},
+    {3, 7, [[
+      . . . 1 1 1 1 1 1 . .
+      . . 1 1 2 2 2 2 1 1 .
+      . 1 1 2 2 2 2 W1:2 1 1 W0:1
+      NEo0:1 NEi0:1 1 NEo1:2 N1:2 N1:2 N1:2 NWo1:2 1 NWi0:1 NWo0:1
+      . NEo0:1 N0:1 NEi0:1 1 1 1 NWi0:1 N0:1 NWo0:1 .
+      . . . NEo0:1 N0:1 N0:1 N0:1 NWo0:1 . . .]]},
+    {15, 11, [[
+      . 1 1 .
+      E0:1 1 1 W0:1
+      NEo0:1 N0:1 N0:1 NWo0:1]]},
+    {24, 32, [[
+      . 1 1 1 . . . .
+      E0:1 1 1 1 1 1 . .
+      NEo0:1 N0:1 N0:1 NEi0:1 1 1 1 .
+      . . . NEo0:1 N0:1 N0:1 N0:1 NWo0:1]]},
+    {31, 14, [[
+      . . . 1 . . . .
+      . 1 1 1 1 1 . .
+      NEo0:1 NEi0:1 1 1 1 1 1 .
+      . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1]]},
+    {42, 35, [[
+      . 1 1 . .
+      NEo0:1 NEi0:1 1 1 .
+      . NEo0:1 N0:1 N0:1 NWo0:1]]},
+    {44, 17, [[
+      . . . . 1 1 . .
+      . 1 1 1 1 1 1 .
+      E0:1 1 1 1 1 1 1 W0:1
+      NEo0:1 N0:1 N0:1 NEi0:1 1 1 NWi0:1 NWo0:1
+      . . . NEo0:1 N0:1 N0:1 NWo0:1 .]]},
+    {50, 34, [[
+      . . . . . . 1 1 1 . .
+      . . . . 1 1 1 1 1 1 .
+      . 1 1 1 2 2 2 1 1 1 W0:1
+      NEo0:1 NEi0:1 1 1 NEo1:2 N1:2 NWo1:2 1 1 NWi0:1 NWo0:1
+      . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 .]]},
+    {55, 14, [[
+      . . . 1 1 .
+      . 1 1 1 1 W0:1
+      E0:1 1 1 1 NWi0:1 NWo0:1
+      NEo0:1 N0:1 N0:1 N0:1 NWo0:1 .]]},
+    {62, 32, [[
+      . 1 1 1 . .
+      NEo0:1 NEi0:1 1 1 1 .
+      . NEo0:1 NEi0:1 NWi0:1 N0:1 NWo0:1
+      . . NEo0:1 NWo0:1 . .]]},
+    {64, 8, [[
+      . . . . 1 1 1 1 1 1 1 . . .
+      . 1 1 1 1 2 2 2 2 2 1 1 . .
+      E0:1 1 1 1 2 2 3 3 3 2 2 1 1 .
+      E0:1 1 1 1 E1:2 2 NEo2:3 N2:3 NWo2:3 2 W1:2 1 1 W0:1
+      NEo0:1 NEi0:1 1 1 NEo1:2 NEi1:2 2 2 2 NWi1:2 NWo1:2 1 NWi0:1 NWo0:1
+      . NEo0:1 N0:1 NEi0:1 1 NEo1:2 N1:2 N1:2 N1:2 NWo1:2 1 NWi0:1 NWo0:1 .
+      . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
+    {66, 27, [[
+      . . . . . . 1 1 1 . . . .
+      . . . . 1 1 1 1 1 1 . . .
+      . 1 1 1 1 1 1 1 1 1 1 . .
+      NEo0:1 NEi0:1 1 1 1 1 1 1 1 1 1 1 .
+      . NEo0:1 N0:1 NEi0:1 1 1 1 1 1 1 NWi0:1 N0:1 NWo0:1
+      . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
+  },
+  EM_ROUTE131 = {
+    {16, 29, [[
+      . . . .
+      E0:1 1 . .
+      NEo0:1 NEi0:1 1 .
+      . NEo0:1 N0:1 NWo0:1]]},
+    {20, 15, [[
+      . 1 . . .
+      E0:1 1 1 1 .
+      NEo0:1 N0:1 N0:1 N0:1 NWo0:1]]},
+    {20, 34, [[
+      . . . 1 1 .
+      . 1 1 1 1 W0:1
+      E0:1 1 1 1 NWi0:1 NWo0:1
+      NEo0:1 N0:1 N0:1 N0:1 NWo0:1 .]]},
+    {27, 32, [[
+      . 1 1 . . . .
+      E0:1 1 1 1 1 . .
+      NEo0:1 NEi0:1 1 1 1 1 .
+      . NEo0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1]]},
+    {42, 16, [[
+      . . . 1 .
+      . 1 1 1 W0:1
+      E0:1 1 1 1 W0:1
+      NEo0:1 N0:1 N0:1 N0:1 NWo0:1]]},
+    {42, 33, [[
+      . . 1 1 . . . . . . . . .
+      . 1 1 1 1 1 1 . . 1 1 1 .
+      NEo0:1 N0:1 N0:1 N0:1 NEi0:1 1 1 1 1 1 1 NWi0:1 NWo0:1
+      . . . . NEo0:1 N0:1 NEi0:1 1 1 1 NWi0:1 NWo0:1 .
+      . . . . . . NEo0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
+    {50, 11, [[
+      . . 1 1 . .
+      . 1 1 1 1 .
+      NEo0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1]]},
+  },
+  EM_ROUTE132 = {
+    {62, 0, [[
+      . 1 1 .
+      E0:1 1 1 W0:1
+      NEo0:1 N0:1 N0:1 NWo0:1]]},
+    {72, 28, [[
+      . 1 1 .
+      E0:1 1 1 W0:1
+      NEo0:1 N0:1 N0:1 NWo0:1]]},
+  },
+  EM_ROUTE134 = {
+    {3, 4, [[
+      . . 1 .
+      . 1 1 W0:1
+      E0:1 1 NWi0:1 NWo0:1
+      NEo0:1 N0:1 NWo0:1 .]]},
+  },
+}
 -- Places where the voxel mod's height map isn't what the game draws: a cell and how high it is, in the map's own words (a level, or the way a
 -- slope rises, from and to)
 local LEVELS = {
@@ -1052,23 +1553,53 @@ local LEVELS = {
   EM_ROUTE111 = {{16, 98, '2'}, {17, 99, '2'}, {16, 100, '2'}, {17, 100, '2'}, {16, 101, '2'}, {17, 101, '2'}},
   -- Two short walls are as high as the rock beside them, and the ground under a boulder is level
   EM_ROUTE114 = {{16, 53, '1'}, {16, 54, '1'}, {18, 55, '1'}, {18, 56, '1'}, {18, 57, '1'},
+    {7, 52, '1'}, {8, 52, '1'}, {7, 53, '1'}, {8, 53, '1'},
+    {26, 63, '2'}, {27, 63, '2'}, {26, 64, '2'}, {27, 64, '2'},
+    {6, 67, '3'}, {7, 67, '3'}, {6, 68, '3'}, {7, 68, '3'},
     {22, 38, '0'}, {23, 38, '0'}, {22, 39, '0'}, {23, 39, '0'},
     {23, 40, '0'}, {24, 40, '0'}, {23, 41, '0'}, {24, 41, '0'},
     {20, 49, '0'}, {21, 49, '0'}, {20, 50, '0'}, {21, 50, '0'}},
-  EM_ROUTE124 = {{71, 75, '1'}, {72, 75, '1'}, {71, 76, '1'}, {72, 76, '1'},
+  EM_ROUTE112 = {{25, 8, '1'}, {26, 8, '1'}, {25, 9, '1'}, {26, 9, '1'},
+    {26, 13, '1'}, {27, 13, '1'}, {26, 14, '1'}, {27, 14, '1'}},
+  EM_ROUTE113 = {{47, 12, '0'}, {48, 12, '0'}, {47, 13, '0'}, {48, 13, '0'},
+    {57, 13, '0'}, {58, 13, '0'}, {57, 14, '0'}, {58, 14, '0'}},
+  EM_MT_PYRE_EXTERIOR = {{15, 3, '20'}, {16, 3, '20'}, {15, 4, '20'}, {16, 4, '20'},
+    {23, 3, '20'}, {24, 3, '20'}, {23, 4, '20'}, {24, 4, '20'},
+    {15, 6, '20'}, {16, 6, '20'}, {15, 7, '20'}, {16, 7, '20'},
+    {23, 6, '20'}, {24, 6, '20'}, {23, 7, '20'}, {24, 7, '20'}},
+  EM_ROUTE125 = {{45, 15, '0'}, {46, 15, '0'}, {45, 16, '0'}, {46, 16, '0'},
+    {43, 17, '0'}, {44, 17, '0'}, {43, 18, '0'}, {44, 18, '0'},
+    {47, 17, '0'}, {48, 17, '0'}, {47, 18, '0'}, {48, 18, '0'},
+    {46, 27, '0'}, {47, 27, '0'}, {46, 28, '0'}, {47, 28, '0'}},
+  EM_ROUTE108 = {{25, 1, '0'}, {26, 1, '0'}, {25, 2, '0'}, {26, 2, '0'},
+    {29, 1, '0'}, {30, 1, '0'}, {29, 2, '0'}, {30, 2, '0'},
+    {20, 2, '0'}, {21, 2, '0'}, {20, 3, '0'}, {21, 3, '0'},
+    {3, 3, '0'}, {4, 3, '0'}, {3, 4, '0'}, {4, 4, '0'},
+    {25, 3, '0'}, {26, 3, '0'}, {25, 4, '0'}, {26, 4, '0'},
+    {39, 3, '0'}, {40, 3, '0'}, {39, 4, '0'}, {40, 4, '0'},
+    {10, 4, '0'}, {11, 4, '0'}, {10, 5, '0'}, {11, 5, '0'},
+    {52, 15, '0'}, {53, 15, '0'}, {52, 16, '0'}, {53, 16, '0'},
+    {15, 16, '0'}, {16, 16, '0'}, {15, 17, '0'}, {16, 17, '0'}},
+  EM_ROUTE124 = {{65, 2, '1'}, {66, 2, '1'}, {65, 3, '1'}, {66, 3, '1'},
+    {38, 11, '1'}, {39, 11, '1'}, {38, 12, '1'}, {39, 12, '1'},
+    {46, 18, '1'}, {47, 18, '1'}, {46, 19, '1'}, {47, 19, '1'},
+    {50, 18, '2'}, {51, 18, '2'}, {50, 19, '2'}, {51, 19, '2'},
+    {54, 18, '1'}, {55, 18, '1'}, {54, 19, '1'}, {55, 19, '1'},
+    {6, 34, '1'}, {7, 34, '1'}, {6, 35, '1'}, {7, 35, '1'},
+    {10, 37, '1'}, {11, 37, '1'}, {10, 38, '1'}, {11, 38, '1'},
+    {71, 75, '1'}, {72, 75, '1'}, {71, 76, '1'}, {72, 76, '1'},
     {75, 75, '1'}, {76, 75, '1'}, {75, 76, '1'}, {76, 76, '1'},
     {76, 78, '2'}, {77, 78, '2'}, {76, 79, '2'}, {77, 79, '2'}},
-  EM_ROUTE125 = {{25, 3, '2'}, {26, 3, '2'}, {25, 4, '2'}, {26, 4, '2'}, {35, 14, '1'}, {36, 14, '1'}, {35, 15, '1'}, {36, 15, '1'},
-    {27, 2, '2'}, {28, 2, '2'}, {27, 3, '2'}, {28, 3, '2'},
-    {32, 3, '3'}, {33, 3, '3'}, {32, 4, '3'}, {33, 4, '3'},
-    {24, 8, '4'}, {25, 8, '4'}, {24, 9, '4'}, {25, 9, '4'},
-    {33, 9, '3'}, {34, 9, '3'}, {33, 10, '3'}, {34, 10, '3'},
-    {23, 12, '4'}, {24, 12, '4'}, {23, 13, '4'}, {24, 13, '4'},
-    {29, 13, '4'}, {30, 13, '4'}, {29, 14, '4'}, {30, 14, '4'},
-    {28, 16, '4'}, {29, 16, '4'}, {28, 17, '4'}, {29, 17, '4'}},
   EM_MOSSDEEP_CITY = {{6, 38, '1'}, {7, 38, '1'}, {6, 39, '1'}, {7, 39, '1'}},
+  EM_ROUTE128 = {{79, 14, '0'}, {80, 14, '0'}, {79, 15, '0'}, {80, 15, '0'},
+    {68, 28, '0'}, {69, 28, '0'}, {68, 29, '0'}, {69, 29, '0'},
+    {73, 28, '0'}, {74, 28, '0'}, {73, 29, '0'}, {74, 29, '0'},
+    {30, 31, '0'}, {31, 31, '0'}, {30, 32, '0'}, {31, 32, '0'},
+    {60, 33, '0'}, {61, 33, '0'}, {60, 34, '0'}, {61, 34, '0'}},
+  EM_ROUTE134 = {{41, 16, '0'}, {42, 16, '0'}, {41, 17, '0'}, {42, 17, '0'}},
   -- The rock between two higher ones is one height, and the rock under a boulder is level
-  EM_ROUTE127 = {{0, 17, '2'}, {1, 17, '2'}, {0, 18, '2'}, {1, 18, '2'},
+  EM_ROUTE127 = {{21, 71, '1'}, {22, 71, '1'}, {21, 72, '1'}, {22, 72, '1'},
+    {0, 17, '2'}, {1, 17, '2'}, {0, 18, '2'}, {1, 18, '2'},
     {9, 1, '1'}, {10, 1, '1'}, {9, 2, '1'}, {10, 2, '1'}, {38, 13, '1'}, {39, 13, '1'}, {38, 14, '1'}, {39, 14, '1'},
     {11, 70, 'W0:1'}, {12, 70, 'E0:1'}, {11, 71, 'W0:1'}, {12, 71, 'E0:1'}, {11, 72, 'W0:1'}, {12, 72, 'E0:1'}},
   -- The left corner of the room is as high as the rest of its rim
@@ -1108,6 +1639,52 @@ function P.levels()
       end
     end
     frontier[3] = table.concat(tokens, ' ')
+  end
+  for id, stretches in pairs(TERRACES) do
+    local map, tokens = maps[id], {}
+    if map then
+      for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+      for _, stretch in ipairs(stretches) do
+        local z = stretch[2]
+        for row in stretch[3]:gmatch('[^\n]+') do
+          local x = stretch[1]
+          for token in row:gmatch('%S+') do
+            if token ~= '.' then tokens[z * map[1] + x + 1] = token end
+            x = x + 1
+          end
+          z = z + 1
+        end
+      end
+      map[3] = table.concat(tokens, ' ')
+    end
+  end
+  -- The far edge of a rock's top is as high as the top in front of it. In some places the height map has a slope up from there, to a step the
+  -- game doesn't have.
+  for id, map in pairs(maps) do
+    local raw = H.raw()[id]
+    if raw and raw.pair:sub(1, 9) == 'general__' then
+      local w, tokens, changed = map[1], {}, false
+      for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+      local function midAt(x, z) return x >= 0 and x < raw.width and z >= 0 and bit.band(raw.blocks[z * raw.width + x + 1] or 0, 0x3FF) or 0 end
+      for i, token in ipairs(tokens) do
+        local x, z = (i - 1) % w, floor((i - 1) / w)
+        local mid = midAt(x, z)
+        -- What stands in the sea is at sea level. In some places the height map has it higher, and the water on it with it.
+        if (AT_SEA[mid] or raw.pair == 'general__mossdeep' and (mid == 0x33B or mid == 0x33D)) and (tonumber((token:gsub('^o', ''))) or 0) > 0 then
+          for _, at in ipairs({{0, -1}, {-1, 0}, {1, 0}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}}) do
+            local beside, level = midAt(x + at[1], z + at[2]), tokens[i + at[1] + at[2] * w]
+            if beside == 0x170 and level == '0' or AT_SEA[beside] and level == 'o0' then tokens[i], changed = 'o0', true break end
+          end
+        end
+        local low = mid >= 0x068 and mid <= 0x06D and token:match('^[NEW]([%d.]+):')
+        if low and tokens[i + w] == low then
+          local behind = tokens[i - w]
+          behind = behind and tonumber((behind:gsub('^o', '')))
+          if not tokens[i - w] or behind and behind <= tonumber(low) then tokens[i], changed = low, true end
+        end
+      end
+      if changed then map[3] = table.concat(tokens, ' ') end
+    end
   end
   -- Where a ridge on the sea floor ends or steps sideways, the height map can have a slope with level ground of one height on all sides. The
   -- game draws only the ridge's dark edge there, so it's level. The height map has nothing south of its last row.
@@ -1313,7 +1890,7 @@ function P.build(id, module, padX, padZ, folder)
       if coll == nil then coll = 1 end
       local kind = c.shape and c.shape.kind
       -- A puddle ripples and reflects like any water, though one walks through it
-      local wet = (kind == 'water' or outdoor and c.behavior == PUDDLE) and not sunken
+      local wet = (kind == 'water' or outdoor and shallow(c)) and not sunken
       local solid = not OPEN[coll]
       g.sources[c.pair] = H.Tiles.get(c.pair)
       g.cells[g.key(x, z)] = {mid = c.mid, pair = c.pair, void = not inside and not outdoor, coll = solid and 7 or 0, beh = c.behavior or 0, elev = 0,
@@ -1556,7 +2133,7 @@ function P.build(id, module, padX, padZ, folder)
   -- The same on Routes 113 and 114: the green rock, and red rock on ash
   local GREEN_TOP = {[0x201] = 0x071, [0x202] = 0x071, [0x203] = 0x071, [0x220] = 0x241, [0x221] = 0x241, [0x222] = 0x241, [0x238] = 0x241, [0x239] = 0x241, [0x23A] = 0x241}
   local GREEN_WALL = {[0x209] = 0x073, [0x20B] = 0x075, [0x211] = 0x07B, [0x213] = 0x07D, [0x228] = 0x243, [0x240] = 0x243, [0x258] = 0x243, [0x22A] = 0x245,
-    [0x242] = 0x245, [0x25A] = 0x245, [0x230] = 0x24B, [0x248] = 0x24B, [0x260] = 0x24B, [0x232] = 0x24D, [0x24A] = 0x24D, [0x25C] = 0x24D}
+    [0x242] = 0x245, [0x25A] = 0x245, [0x230] = 0x24B, [0x248] = 0x24B, [0x260] = 0x24B, [0x232] = 0x24D, [0x24A] = 0x24D, [0x262] = 0x24D}
   local function rim(pair, mid, a, b, c, d)
     local green = pair == 'general__fallarbor' and mid >= 0x200
     local top, wall = RIM_TOP[mid] and 0x071, RIM_WALL[mid]
@@ -1617,9 +2194,15 @@ function P.build(id, module, padX, padZ, folder)
           for _, q in ipairs({a, b, c, d}) do q[2] = 0 end
         end
       end
-      if outdoor and mode ~= 2 and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
+      if outdoor and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
         local on = cellAt(floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32))
-        wet = on and on.behavior == PUDDLE and on.mid == mid
+        if on and on.mid == mid and shoal(on) then
+          -- Both layers of a shoal's edge are drawn as one, as the voxel mod does with water
+          if mode == 2 then return end
+          wet, layer = true, 'water'
+        else
+          wet = mode ~= 2 and on and on.mid == mid and shallow(on)
+        end
       end
       -- The sea floor's level blocks look as in the game. The voxel mod gives a ledge's thin lip a ridge's dark picture
       if sunken and mode == 0 and max(a[2], b[2], c[2], (d or c)[2]) - min(a[2], b[2], c[2], (d or c)[2]) < .1 then
@@ -2496,12 +3079,15 @@ function P.build(id, module, padX, padZ, folder)
     for _, q in ipairs({a, b, c, d}) do q[4], q[5], q[6] = (cu + q[4] / 16) / ts.cols, (cv + q[5] / 16) / ts.rows, P.ROUND end
     face(kind or 0, a, b, c, d, {tile = {pair, mid, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows, set = true})
   end
-  -- A boulder: 27 pixels wide, 18 deep and 17 high, with its picture as the game shows it from the front
+  -- A boulder: 27 pixels wide, 18 deep and 17 high, with its picture as the game shows it from the front. A small rock is half that, and its
+  -- picture is taken from inside the foam round it.
   if outdoor then
     for z = z0, z1 do for x = x0, x1 do
       local c = cellAt(x, z)
       if c and c.stone then
-        local X, Z, y0 = x * 16 + 14.5, z * 16 + 21, c.base or 0
+        local small = #c.stone == 1
+        local size, inner = small and .5 or 1, small and .84 or 1
+        local X, Z, y0 = x * 16 + (small and 8 or 14.5), z * 16 + 21 * size, c.base or 0
         local function at(ring, turn)
           local r, up, way = math.cos(ring * math.pi / 16.2), 17 * math.sin(ring * math.pi / 16.2), turn * math.pi / 12
           return 13.5 * r * math.sin(way), up, 9 * r * math.cos(way)
@@ -2510,7 +3096,8 @@ function P.build(id, module, padX, padZ, folder)
           local corners, u, v = {}, 0, 0
           for n, q in ipairs({{ring + 1, turn}, {ring + 1, turn + 1}, {ring, turn + 1}, {ring, turn}}) do
             local i, up, k = at(q[1], q[2])
-            corners[n] = {X + i, y0 + up, Z + k, 14.8 + i * (.93 - up / 120), 21 + max(k, 0) * .96 - up * .93}
+            corners[n] = {X + i * size, y0 + up * size, Z + k * size, ((small and 16 or 14.8) + i * (.93 - up / 120) * inner) * size,
+              ((small and 19 or 21) + (max(k, 0) * .96 - up * .93) * inner) * size}
             u, v = u + corners[n][4] / 4, v + corners[n][5] / 4
           end
           local right, low = u >= 16 and 1 or 0, v >= 16 and 1 or 0
