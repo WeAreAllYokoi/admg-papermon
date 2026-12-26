@@ -1,6 +1,7 @@
 # Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 """python -m unittest discover tools/bake: builds a small made-up island with one hill and checks what comes out."""
 
+import itertools
 import json
 import pathlib
 import tempfile
@@ -15,7 +16,7 @@ import field
 import wild
 from buildings import House
 from ground import Ground
-from mesh import Mesh
+from mesh import SOLID, Mesh
 from rims import raise_rim
 from scene import Scene
 from sheet import GLASS, LAMP, MOLTEN, SEAS, THINGS, TILE, Sheet
@@ -123,6 +124,59 @@ class BakeTest(unittest.TestCase):
         terrain = Terrain(self.scene())
         self.assertAlmostEqual(terrain.at(15.5, 10.5) - terrain.at(15.5, 20.5), 1, places=3)
         self.assertEqual(terrain.at(0.5, 0.5), 0)
+
+    def test_hill_has_round_corners(self):
+        """Past the curve of a corner lies the lower ground, while the middle of its square stays with the hill."""
+        terrain = Terrain(self.scene())
+        ends = [(HILL[0][0], HILL[0][-1]), (HILL[1][0], HILL[1][-1])]
+        for i, j in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            with self.subTest(corner=(i, j)):
+                x, y = ends[0][i], ends[1][j]
+                self.assertAlmostEqual(terrain.point(x, y, 3 if i else 1, 3 if j else 1), 0, places=3)
+                self.assertGreater(terrain.point(x, y, 2, 2), 0.4)
+                self.assertGreater(terrain.point(x, y, 1 if i else 3, 1 if j else 3), 0.8)
+                self.assertEqual(terrain.outside[x, y], (x + i * 2 - 1, y + j * 2 - 1))
+
+    def test_corner_shows_ground_that_meets_there(self):
+        """Past a corner's curve lies what's drawn under the cliff, but never grass with no grass beside it."""
+        for kinds, shown in ((("sand", "grass", "sand"), "Grass"), (("water", "water", "sand"), "Sand")):
+
+            def two_kinds(plan, marks, _height, kinds=kinds):
+                around = (9, 7), (10, 7), (9, 8)  # the lower squares round the hill's first corner, which is on grass
+                for (x, y), kind in zip(around, kinds, strict=True):
+                    marks["ground"][y][x] = kind
+                plan["layers"].insert(2, dict(name="Sand", cells=[cell(*q, 3) for q in around]))
+
+            with self.subTest(kinds=kinds):
+                scene = self.scene(change=two_kinds)
+                ground = Ground(scene, Terrain(scene), Sheet(), (0, 0, WIDE, DEEP))
+                plain = ground.sheet.square(scene, (ground.plain[shown],))
+                self.assertEqual(ground._below(10, 8)[1:], tuple(plain))
+
+    def test_rock_stops_where_the_ground_is_level(self):
+        """Past a corner's curve all of the ground is level, or the curve would have teeth, and no rock lies flat."""
+
+        def ledge(_plan, marks, height):
+            marks["exact"], marks["ground"] = True, [["grass"] * WIDE for _ in range(DEEP)]
+            height[:] = [[1.7] * WIDE for _ in range(DEEP)]
+            for y, x in itertools.product(range(8, 16), range(10, 20)):  # a hill's corner at 10, 8 with a pit behind it
+                height[y][x] = 0 if x > 10 and y > 8 else 3.4
+
+        corners = list(itertools.product((HILL[0][0], HILL[0][-1]), (HILL[1][0], HILL[1][-1])))
+        for change, foot, places in ((nothing, 0, corners), (ledge, 1.7, corners[:1])):
+            blocks = self.built(self.scene(change=change), "ISLE")
+            v = np.frombuffer(blocks["VERT"], "f4").reshape(-1, 16)
+            faces = v[np.frombuffer(blocks["INDX"], "u4").reshape(-1, 3)]
+            points, rock = faces[:, :, :3], faces[:, 0, 8] == SOLID
+            flat = np.ptp(points[:, :, 1], axis=1) <= 0.02
+            if change is nothing:
+                self.assertFalse((flat & rock).any())
+            low = flat & ~rock & (abs(points[:, 0, 1] - foot) <= 0.02)
+            for place in places:
+                with self.subTest(change=change.__name__, corner=place):
+                    a, b, c = np.moveaxis(points[low & (np.floor(points.mean(1)[:, (0, 2)]) == place).all(1)], 1, 0)
+                    sides = np.cross(b - a, c - a)
+                    self.assertAlmostEqual(abs(sides[:, 1]).sum() / 2, 4.5 / 16, places=3)  # of its small faces
 
     def test_file_has_what_the_mod_reads(self):
         blocks = self.built(self.scene(thing("Boulder", "rock", 25, 20)), "ISLE")
@@ -518,6 +572,17 @@ class BakeTest(unittest.TestCase):
                 picture[8:16, 8:16, :3] = hanging.get(name, (220, 60, 60))
                 _, ((corners, _),) = make[name](picture)
                 self.assertEqual(set(corners[:, 8].astype(int).tolist()), expected)
+
+    def test_beach_finds_leave_the_sand_behind(self):
+        """A shell wears its own colours, not the sand round it, and one in other colours is worn whole."""
+        sand, green, grey = (184, 176, 152, 255), (144, 216, 200, 255), (90, 90, 90, 255)
+        make = wild.makers(None)["Green shell"]
+        for shell in (green, grey):
+            picture = np.zeros((16, 16, 4), "u1")
+            picture[2:14, 2:14], picture[4:11, 4:12] = sand, shell
+            worn = make(picture)[0]
+            self.assertEqual(tuple(worn[7, 8]), shell)
+            self.assertEqual(tuple(worn[12, 8]) == sand, shell == grey)
 
     def test_tree_without_a_trunk_is_named(self):
         def clear(plan, _marks, _height):

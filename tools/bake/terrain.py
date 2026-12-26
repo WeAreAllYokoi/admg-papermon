@@ -31,6 +31,7 @@ FRONT = {"front-left", "front", "front-right", None}
 UP = {"up": (0, -1), "left": (-1, 0), "right": (1, 0)}  # the next square up a flight of stairs
 SIDES = ((1, 0), (-1, 0), (0, 1), (0, -1))
 POINTS = 4  # a square beside a drop is cut into this many by as many
+ROUND = 3.5  # a corner is low ground this many points or more from the middle of its curve
 LEAN = (0, 1, 1.42, 2, 2.6), (1, 0.3, 0.2, 0.07, 0)  # how far a cliff has dropped, by the distance from its foot
 FIRM, LOOSE, STEP = 100, 0.05, 10  # how strongly the sea, a height as given and a kept step hold
 
@@ -93,6 +94,10 @@ class Terrain:
         self._raise_ponds()
         self.corners = [[self._corners(x, y) for x in range(self.wide)] for y in range(self.deep)]
         self.fine, self.crest = {}, {}
+        self.outside = {}  # of a square with a rounded corner: the lower square its corner belongs to
+        self.streams = {
+            (f["x"] + i, f["y"] + j) for f in scene.marks["falls"] for i in range(f["w"]) for j in range(f["h"])
+        }
         self._cut_cliffs()
         self.flights = {q: self._flight(*q) for q in self.stairs}
 
@@ -271,7 +276,7 @@ class Terrain:
             around = [(x + a, y + b) for b, a in itertools.product((-1, 0, 1), (-1, 0, 1))]
             low = [(a, b) for a, b in around if self.height[b, a] < h - 0.6]
             if low and (x, y) not in self.ramps:
-                self._cut(x, y, self._foot(x, y, low))
+                self._cut(x, y, self._foot(x, y, low) | self._corner(x, y, low))
 
     def _foot(self, x, y, low):
         """The points on the edge of the lower ground round a square, and its height there."""
@@ -282,6 +287,23 @@ class Terrain:
             if near and (i in (0, POINTS) or j in (0, POINTS)):
                 foot[p] = min(foot.get(p, 99), self.point(a, b, i, j))
         return foot
+
+    def _corner(self, x, y, low):
+        """The points of a hill's outer corner that lie past its curve, and the height of the ground there."""
+        sides = [(a, b) for a, b in SIDES if (x + a, y + b) in low]
+        if len(sides) != 2 or (sides[0][0] and sides[1][0]) or (sides[0][1] and sides[1][1]):
+            return {}
+        a, b = sides[0][0] or sides[1][0], sides[0][1] or sides[1][1]
+        beside = [(x + a, y), (x, y + b), (x + a, y + b)]
+        level = [self.height[q[1], q[0]] for q in beside]
+        rough = {(x, y), *beside} & (self.streams | self.ramps.keys() | self.stairs.keys())
+        if rough or max(level) - min(level) > 0.02:
+            return {}
+        self.outside[x, y] = beside[2]
+        middle = POINTS if a < 0 else 0, POINTS if b < 0 else 0
+        inner = itertools.product(range(1, POINTS), range(1, POINTS))
+        past = [(i, j) for i, j in inner if math.hypot(i - middle[0], j - middle[1]) >= ROUND]
+        return {(x * POINTS + i, y * POINTS + j): level[2] for i, j in past}
 
     def _cut(self, x, y, foot):
         rows, crest = [], []

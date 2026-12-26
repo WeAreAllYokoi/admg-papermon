@@ -46,6 +46,7 @@ SHOWN = {
     "dry earth": "Dry earth",
     "tan earth": "Tan earth",
 }  # which layer draws a kind of ground
+KINDS = {"Grass": "grass", **{layer: kind for kind, layer in SHOWN.items()}}  # and which kind a layer draws
 NOT_GROUND = {"Cliffs", "Shadows"}  # used elsewhere, and left out: the light casts its own shadows
 FEET = 0.5, 0.78  # where in its square a character at rest has its feet, as the renderer places it
 CORNERS = (0, 0), (1, 0), (1, 1), (0, 1)
@@ -270,14 +271,46 @@ class Ground:
             uv = [((u + (p[0] - x) * TILE) / SIZE[0], (v + (p[2] - y) * TILE) / SIZE[1]) for p in points]
             self.mesh.add(points, (0, 1, 0), kind, WHITE, uv, part(u, v))
             return
-        u, v = self.behind.get((x, y), (u, v))
+        if points[0][1] < self.terrain.height[y, x] - 0.3 and (x, y) in self.terrain.outside:
+            kind, u, v = self._below(x, y)
+        else:
+            u, v = self.behind.get((x, y), (u, v))
+            kind = GROUND if kind in (WATER, DEEP) else kind
         uv = [((u + (p[0] - x) * TILE) / SIZE[0], (v + (p[2] - y) * TILE) / SIZE[1]) for p in points]
-        self.mesh.add(points, (0, 1, 0), GROUND if kind in (WATER, DEEP) else kind, WHITE, uv, part(u, v))
+        self.mesh.add(points, (0, 1, 0), kind, WHITE, uv, part(u, v))
+
+    def _below(self, x, y):
+        """
+        What lies at the foot of a square's rounded corner: plain ground if there's a tile for it, or else the lower
+        square as it's drawn.
+        """
+        a, b = self.terrain.outside[x, y]
+        around = {q: self.scene.ground[q[1]][q[0]] for q in ((a, b), (a, y), (x, b))}
+        # Where several kinds of ground meet, it's the one that's drawn under the cliff
+        drawn = [n for n in self.order if (x, y) in self.scene.layers[n] and KINDS.get(n) in around.values()]
+        keys = [self.plain[n] for n in drawn[-1:]] or [
+            self.plain.get("Grass") if kind == "grass" else self._plain_ground(*q) for q, kind in around.items()
+        ]
+        if key := next(filter(None, keys), None):
+            return GROUND, *self.sheet.square(self.scene, (key,))
+        return self.look.get((a, b)) or self._look(a, b)
 
     def _lay_rock(self, x, y, points, crest, smooth):
         strip, tall = self.rock(x, y), [p[1] for p in points]
         along = 2 if abs(tall[1] + tall[2] - tall[0] - tall[3]) > abs(tall[2] + tall[3] - tall[0] - tall[1]) else 0
         start = y if along else x
+        if abs(tall[0] - tall[2]) > abs(tall[1] - tall[3]):
+            # A face is cut in two from its first corner: turned, the cut follows the slope's edge and leaves no teeth
+            points, crest = points[1:] + points[:1], crest[1:] + crest[:1]
+        level = [half for half in ((0, 1, 2), (0, 2, 3)) if np.ptp([points[k][1] for k in half]) <= 0.02]
+        ends = [np.min(self.terrain.fine[x, y]), np.max(self.terrain.fine[x, y])]
+        if low := self.terrain.outside.get((x, y)):  # a corner's foot can stand on a ledge, above the square's lowest
+            ends.append(self.terrain.height[low[1], low[0]])
+        if level and min(abs(points[level[0][0]][1] - end) for end in ends) <= 0.05:
+            # half of it is the ground at the slope's foot or on its top
+            self._lay_level(x, y, [points[k] for k in level[0]])
+            slope = (0, 2, 3) if level[0] == (0, 1, 2) else (0, 1, 2)
+            points, crest = [points[k] for k in slope], [crest[k] for k in slope]
         uv = [
             ((strip + (p[along] - start) * TILE) / SIZE[0], min(e * TILE, ROCK * TILE - 1) / SIZE[1])
             for p, e in zip(points, crest, strict=True)
@@ -292,8 +325,10 @@ class Ground:
             # a back edge is only seen from above: the line drawn along its rim tells the levels apart
             rim = np.clip((-facing[2] - 0.3) / 0.3, 0, 1) * np.clip(1.6 - e / 0.5, 0, 1)
             corner[9:12] *= 1 - 0.6 * rim
-            # the blue light in the shade would turn brown rock grey
-            shade = np.clip(facing[0] / 0.6, 0, 1) * self.warm[strip]
+            # The blue light in the shade would turn brown rock grey. East and north sides are always in the shade, and
+            # the others are when something stands before them
+            steep = np.clip(np.hypot(facing[0], facing[2]) / 0.6, 0, 1)
+            shade = max(np.clip(facing[0] / 0.6, 0, 1), 0.5 * steep) * self.warm[strip]
             corner[9:12] *= 1 + shade * np.array((0.45, 0.08, -0.45))
 
     def _raise_rim(self, pool):
