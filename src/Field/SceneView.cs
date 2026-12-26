@@ -7,6 +7,9 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
     (float X, float Z) Shadow, (float X, float Z) Slope, float Extent, float Moment, float Width, float Height,
     float South)
 {
+    // Any moment does for scenery that stands still, as long as it's always the same one
+    private const float StillAt = 100;
+
     public bool Indoors => (Map.MapType == 8 && !Map.Outdoor) || Map.MapType == 9;
 
     public void Project(Pass pass, Target target, float scale)
@@ -44,6 +47,6 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
         // The shadow's grid stays put in the world as the camera moves over it
         float Snap(float at, int origin) => MathF.Floor((at + origin) / texel + .5f) * texel - origin;
         return new SceneView(meta, camera, (x, z), focus, (Snap(x, meta.OriginX), Snap(z, meta.OriginZ)), slope, extent,
-            (float)(frame.Time % 7200), width, height, south);
+            frame.Still ? StillAt : (float)(frame.Time % 7200), width, height, south);
     }
 }

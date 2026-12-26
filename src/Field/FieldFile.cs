@@ -180,6 +180,32 @@ internal sealed class Field
 
     public FieldMeta Meta { get; }
 
+    /// <summary>
+    /// Whether water at any height mirrors what's round it. Papermon mirrors at the ground's height only, and in Kanto that stays so.
+    /// </summary>
+    public bool MirrorsAnywhere => !Meta.Map.StartsWith("FR_", StringComparison.Ordinal);
+
+    /// <summary>The middle of each cell with level water on it, and the water's height. Only a map whose shapes are still loaded can say.</summary>
+    public (float X, float Z, float Y)[] Waters()
+    {
+        const int Size = 16, Kind = 8, Water = 2;
+        var corners = File.Values<float>("VERT");
+        var faces = File.Values<uint>("INDX");
+        var found = new Dictionary<long, (float X, float Z, float Y)>();
+        for (int i = 0; i + 2 < faces.Length; i += 3)
+        {
+            int a = (int)faces[i] * Size, b = (int)faces[i + 1] * Size, c = (int)faces[i + 2] * Size;
+            float y = corners[a + 1];
+            if (corners[a + Kind] == Water && MathF.Abs(corners[b + 1] - y) < .02f && MathF.Abs(corners[c + 1] - y) < .02f)
+            {
+                int x = (int)MathF.Floor((corners[a] + corners[b] + corners[c]) / 3), z = (int)MathF.Floor((corners[a + 2] + corners[b + 2] + corners[c + 2]) / 3);
+                found[Key(x, z)] = (x + .5f, z + .5f, y);
+            }
+        }
+
+        return [.. found.Values];
+    }
+
     private static long Key(int x, int z) => ((long)z << 32) ^ (uint)x;
 
     public CellFlags Cell(int x, int z) =>

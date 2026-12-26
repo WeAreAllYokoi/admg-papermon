@@ -21,13 +21,15 @@ Thanks also to Petya Bouianov, whose Emerald voxel mod gives Hoenn its buildings
 (https://github.com/PokemonHnS-Development/pokehns-expansion), whose Johto this is.
 
 Papermon's files are kept here unchanged. Some are adjusted as they're loaded: the circle of light in dark caves, the colours of Hoenn's
-flowers and chairs, and what Johto's own blocks need. The mod adds what Papermon needs to run in ADMG-101: a renderer for the game window, a
-one-time setup that builds every map from the player's own game, Hoenn and Johto. Any mistakes in that are ours, not Nexhas28's.
+flowers and chairs, what Johto's own blocks need, and the light, which can also draw lava and move more plants. The mod adds what Papermon
+needs to run in ADMG-101: a renderer for the game window, a one-time setup that builds every map from the player's own game, Hoenn and
+Johto. Any mistakes in that are ours, not Nexhas28's.
 
 ## What it does
 
 - Kanto is drawn as Papermon draws it: buildings, trees, water with reflections, shadows, indoor light, and 3D item balls, boulders,
-  signs and ships.
+  signs and ships. Only its trees move differently: in every region they stand still, and a soft breeze passes through
+  every 12 seconds.
 - Hoenn has the same light, water, trees, grass, bushes, grassy ledges and potted plants. Its buildings, rooms and heights come from the Emerald voxel mod by
   Petya Bouianov.
 - Johto has the same light, water, trees and grass, in its own colours, and autumn and cherry trees. Papermon's models are used wherever they
@@ -39,6 +41,7 @@ one-time setup that builds every map from the player's own game, Hoenn and Johto
 - The Camera setting has Papermon's three views: 3D, Original and HGSS.
 - With Expansion's day and night on, the field follows the game's clock, and windows light up in the evening. The
   Time of day setting can keep it in daylight.
+- The Reduce motion setting keeps plants, water, lava and clouds still, for players who get motion sickness.
 
 ## Setup
 
@@ -53,6 +56,7 @@ running game, which stays in 2D until each region is ready.
 | `src` | The mod: setup, what it reads from the game, and `Field`, the renderer |
 | `builder` | What runs Papermon's builders with no window, and Hoenn's and Johto's maps |
 | `viewer` | Draws chosen views outside the game, for comparing pictures, and checks that every built map loads |
+| `tools/bake` | Builds maps drawn in Godot in 3D |
 | `third_party` | Papermon, the Emerald voxel mod and LÖVE, each with its license |
 
 ## Building

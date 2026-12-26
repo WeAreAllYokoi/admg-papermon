@@ -50,6 +50,7 @@ internal sealed class FieldMap : IDisposable
         Field = field;
         _models = models;
         _sheet = Sheet(atlas);
+        Waters = field.MirrorsAnywhere ? field.Waters() : [];
         var meta = Field.Meta;
         int w = meta.X1 - meta.X0 + 1, h = meta.Z1 - meta.Z0 + 1;
         _contact = new byte[w * 12 * h * 12 * 4];
@@ -84,6 +85,9 @@ internal sealed class FieldMap : IDisposable
     }
 
     public Field Field { get; }
+
+    /// <summary>Where the map has level water, and how high it is. Empty where the water only mirrors at the ground's height.</summary>
+    public (float X, float Z, float Y)[] Waters { get; }
 
     /// <summary>What the game had changed on the map when it was made, or nothing for the map as it is by itself.</summary>
     public string Signature { get; init; } = "";
