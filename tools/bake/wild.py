@@ -1,0 +1,774 @@
+# Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
+"""Land that nobody has touched: great trees with their roots, palms, ferns, flower beds, water plants and rocks."""
+
+import math
+
+import numpy as np
+
+from forms import frond
+from mesh import FAN, LEAF, SOLID, TAU, TINT, WHITE, Mesh, ball, rgb, ring, trunk, unit
+from plants import DARK, as_papermon, cards, cave, dress, filled, foam, nearest, solid
+from sheet import TILE
+
+GRASS = 312, -0.5, 0.008, -0.156, 0.5, 0.735, 0.423  # Papermon's tall grass: its corners and its box
+CAMERA_UP = 0.773  # how much of a thing's height is seen from the game's camera
+
+
+def without(pixels, start, hue):
+    """A picture without the ground drawn round a thing's foot: from row `start` down, every pixel `hue` picks."""
+    a = pixels.copy()
+    red, green, blue = np.moveaxis(pixels[start:, :, :3].astype(int), 2, 0)
+    a[start:][hue(red, green, blue)] = 0
+    return a
+
+
+def unwooded(red, green, blue):
+    return (green > red) | (blue > red)
+
+
+def join(*meshes):
+    whole = Mesh()
+    for m in meshes:
+        whole.join(*(m if isinstance(m, tuple) else m.arrays()))
+    return whole.arrays()
+
+
+def balls(parts, rough=0.1, grid=(6, 11)):
+    """Whole balls: x, y, z, radius and how flat. What lies inside another ball is left out."""
+    whole = Mesh()
+    for n, (x, y, z, r, squash) in enumerate(parts):
+        m = Mesh()
+        ball(m, (x, y, z), r, squash=squash, rough=rough, seed=n + 1, grid=grid)
+        v, i = m.arrays()
+        p, hidden = v[i.reshape(-1, 3), :3], np.zeros(len(i) // 3, bool)
+        for k, (a, b, c, far, flat) in enumerate(parts):
+            if k != n:
+                away = (p - np.array((a, b, c))) / np.array((far, far * flat, far))
+                hidden |= (np.linalg.norm(away, axis=2) < 1 - rough / 2).all(1)
+        keep = i.reshape(-1, 3)[~hidden].ravel()
+        whole.join(v[keep], np.arange(len(keep), dtype="u4"))
+    return whole
+
+
+def heaped(parts, rough):
+    """Rocks: balls that lie on their side, so no seams meet at a rock's top."""
+
+    def build():
+        v, i = balls([(z, x, y, r, 1 / flat if flat > 1 else 1) for x, y, z, r, flat in parts], rough, (8, 13)).arrays()
+        v = v.copy()
+        v[:, :3], v[:, 5:8] = v[:, [1, 2, 0]], v[:, [6, 7, 5]]
+        v[:, 1] = np.maximum(v[:, 1], -0.05)
+        m = Mesh()
+        m.join(v, i)
+        return m
+
+    return build
+
+
+def ragged(parts, rough, tips, seed=0, plain=False):
+    """
+    A crown of leaves: balls with a craggy skin, and `tips` that hang over the edge of each lower one, as Papermon's own
+    trees have. `plain` leaves out the small leaves, for a picture that already has them pixel by pixel.
+    """
+    whole, rng = balls(parts, rough), np.random.default_rng(seed)
+    for x, y, z, r, squash in parts:
+        far = math.hypot(x, z)
+        if far < 0.3:
+            continue
+        out = np.array((x / far, 0, z / far))
+        side = np.array((-out[2], 0, out[0]))
+        for k in range(tips):
+            turn = (k + 0.5) / tips * 2.6 - 1.3 + rng.uniform(-0.12, 0.12)
+            to = out * math.cos(turn) + side * math.sin(turn)
+            across = np.array((-to[2], 0, to[0])) * r * rng.uniform(0.2, 0.3)
+            top = np.array((x, y - r * squash * 0.12, z)) + to * r * 0.93
+            low = np.array((x, y - r * squash * rng.uniform(0.62, 0.86), z)) + to * r * rng.uniform(0.98, 1.1)
+            if not any(
+                np.linalg.norm((low - (a, b, c)) / (far_, far_ * flat, far_)) < 0.94
+                for a, b, c, far_, flat in parts
+                if (a, b, c) != (x, y, z)
+            ):
+                whole.tri((top - across, top + across, low), WHITE, out=(x, y, z))
+    return whole if plain else leafed(whole, rng)
+
+
+def leafed(crown, rng, size=0.4, each=0.1):
+    """
+    A crown with small leaves over all of it that the camera sees, one for every `each` of a square. No two catch the
+    light quite alike, which is what makes foliage look like leaves and not like a surface.
+    """
+    v, i = crown.arrays()
+    v, m = v.copy(), Mesh()
+    corners = v[i.reshape(-1, 3)]
+    a, b, c, n = corners[:, 0, :3], corners[:, 1, :3], corners[:, 2, :3], corners[:, 0, 5:8]
+    v[:, 9:12] *= np.repeat(rng.uniform(0.86, 1.1, len(i) // 3), 3)[:, None] if len(v) == len(i) else 1
+    m.join(v, i)
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2 * (n @ np.array((0, 0.77, 0.63)) > -0.1)
+    count = int(area.sum() / each)
+    for face in rng.choice(len(area), count, p=area / area.sum()):
+        s, t = np.sort(rng.random(2))
+        at, out = a[face] * s + b[face] * (t - s) + c[face] * (1 - t), n[face]
+        down = np.array((rng.uniform(-0.7, 0.7), -1.0, rng.uniform(-0.2, 0.7)))
+        down = unit(down - out * (down @ out))
+        long, side = size * rng.uniform(0.75, 1.3), np.cross(out, down) * size * rng.uniform(0.38, 0.52)
+        root = at + out * 0.02 - down * long * 0.4
+        middle = root + down * long * 0.42 + out * 0.07
+        points = (root, middle - side, root + down * long + out * 0.05, middle + side)
+        m.add(points, unit(out + rng.uniform(-0.5, 0.5, 3)), TINT, WHITE * rng.uniform(0.84, 1.17))
+    return m
+
+
+def around(count, far, y, r, squash=0.9, turn=0.0):
+    """Balls in a ring, for a crown."""
+    return [
+        (far * math.cos(TAU * i / count + turn), y, far * math.sin(TAU * i / count + turn), r, squash)
+        for i in range(count)
+    ]
+
+
+def roots(count, top, foot, tall, thick):
+    """A trunk that spreads into roots: `top` and `foot` are its half widths, and `thick` that of one root."""
+    m = Mesh()
+    trunk(m, [(0, 0, 0), (0, tall * 0.35, 0), (0, tall, 0)], [foot * 0.62, top, top * 0.92], [WHITE], 10)
+    for i in range(count):
+        a, long = TAU * (i + 0.25) / count, foot * (1 if i % 2 else 0.86)
+        line = [
+            ring(r, y, a + 0.12 * k)
+            for k, (r, y) in enumerate(
+                ((top * 0.75, tall * 0.85), (top + 0.08, tall * 0.5), (long * 0.86, tall * 0.17), (long, -0.03))
+            )
+        ]
+        trunk(m, line, [thick * 0.8, thick, thick * 0.9, thick * 0.45], [WHITE], 6)
+    return m
+
+
+def tree(crown, wood, rows, middle, low=(), foot_hue=unwooded, green=True):
+    """
+    A crown over a trunk. `rows` are a picture's height and its rows where the crown ends and where the wood starts and
+    ends. A picture of another height is divided the same way.
+    `middle` is the height the light runs round, and `low` has leaves at the foot, worn from the same rows.
+    """
+
+    def make(pixels):
+        scale = pixels.shape[0] / rows[0]
+        crown_end, wood_start, wood_end = (round(row * scale) for row in rows[1:])
+        picture, box = filled(pixels, (0, crown_end))
+        bark, base = filled(without(pixels, wood_start, foot_hue), (wood_start, wood_end))
+        v, i = crown().arrays()
+        leaves = dress(v, box, picture, (0, middle, 0), 0.6)
+        # the renderer cools what it knows as leaves, which only suits green ones
+        leaves[:, 8], leaves[:, 9:12] = LEAF if green else SOLID, v[:, 9:12] * (1.12 if green else (1.14, 1.08, 1))
+        picture = np.concatenate([picture, bark])
+        w, j = wood().arrays()
+        stem = dress(w, base, bark, (0, middle * 0.3, 0), 0.8)
+        parts = [(leaves, i), (stem, j)]
+        if low:
+            u, k = leafed(balls(low, 0.35, (5, 9)), np.random.default_rng(3), 0.22, 0.04).arrays()
+            left, _, right, bottom = box
+            part = [left + 6 * scale, bottom - 12 * scale, right - 6 * scale, bottom - 2 * scale]
+            shrub = dress(u, part, picture[: pixels.shape[0]], (0, -0.3, 0))
+            shrub[:, 9:12] = u[:, 9:12] * 0.86
+            parts.append((shrub, k))
+        for corners, _ in parts:
+            corners[:, 15] = 2 * pixels.shape[0] / TILE
+        stem[:, 4] += pixels.shape[0] / TILE
+        return picture, [join(*parts)]
+
+    return make
+
+
+def fruit(colour, r):
+    def grow(m, at, _facing, seed):
+        ball(m, at, r, lambda down, _chance: colour * (1.12 - 0.42 * down), seed=seed, grid=(5, 8))
+
+    return grow
+
+
+def blossom(petal, heart, r):
+    """Five petals round a heart, facing out of the leaves."""
+
+    def grow(m, at, facing, _seed):
+        side = unit(np.cross(facing, (0.0, 1.0, 0.0)))
+        up = np.cross(side, facing)
+        for i in range(5):
+            a = [TAU * (i + k) / 5 for k in (-0.42, 0, 0.42)]
+            left, tip, right = (
+                at + (side * math.cos(t) + up * math.sin(t)) * r * far
+                for t, far in zip(a, (0.85, 1.25, 0.85), strict=True)
+            )
+            m.quad((at, left, tip + facing * r * 0.25, right), petal * (0.88 + 0.12 * (i % 2)))
+            m.corners[-1][:, 5:8] = unit(facing + np.array((0, 0.6, 0)))
+        ball(m, at + facing * r * 0.12, r * 0.34, lambda _down, _chance: heart, grid=(3, 6))
+
+    return grow
+
+
+def hang(make, hue, grow, sink=0.1):
+    """Fruit or blossoms, each made by `grow` on the leaf it's drawn on. `hue` picks their pixels by their colour."""
+
+    def more(pixels):
+        picture, made = make(pixels)
+        there = hue(*np.moveaxis(pixels[..., :3].astype(int), 2, 0)) & (pixels[..., 3] > 0)
+        todo, spots = set(zip(*np.nonzero(there), strict=True)), []
+        while todo:
+            one = _piece(todo)
+            if len(one) > 5:
+                spots.append(np.mean(one, 0)[::-1] + 0.5)
+        if not spots:
+            return picture, made
+        for x, y in spots:  # what's drawn there gives way to the leaves beside it
+            ys, xs = np.ogrid[: picture.shape[0], : picture.shape[1]]
+            near = np.maximum(abs(ys + 0.5 - y), abs(xs + 0.5 - x))
+            picture = nearest(picture, (near > 4.5) & (near < 7), near <= 4.5)
+        out = []
+        for v, i in made:
+            m = Mesh()
+            leaf = v[v[:, 8] == LEAF]
+            for n, (x, y) in enumerate(spots):
+                far = np.hypot(leaf[:, 3] * TILE - x, leaf[:, 4] * TILE - y)
+                near = leaf[far < far.min() + 2.5]
+                at = near[np.argmax(near[:, 1] * 0.63 + near[:, 2] * 0.77)]
+                p = at[:3] - at[5:8] * sink + np.array((0, 0.02, 0.05))
+                grow(m, p, unit(at[5:8] + np.array((0, 0.1, 0.5))), n)
+            out.append(join((v, i), m))
+        return picture, out
+
+    return more
+
+
+def tall_palm(tall, reach, lean=0.0, count=11, wide=0.34, thick=0.2):
+    """A palm: how high its leaves start, how far they reach, and how far its trunk leans."""
+
+    def build():
+        m, top = Mesh(), (lean, tall, 0.02)
+        line = [(0, -0.02, 0), (lean * 0.12, tall * 0.2, 0), (lean * 0.45, tall * 0.6, 0.01), top]
+        trunk(m, line, [thick * 1.7, thick * 1.05, thick * 0.86, thick * 0.8], [WHITE], 9)
+        stem = m.count
+        for i in range(count):
+            rise, droop = ((0.72, 1.15), (0.36, 1.05), (1.02, 1.1))[i % 3]
+            _feather(m, top, i * TAU / count + 0.2, (reach * (1 if i % 3 else 0.9), rise * reach, droop * reach, wide))
+        return m, stem
+
+    return build
+
+
+def _feather(m, at, turn, size, leaves=9):
+    """A palm leaf: narrow leaflets on both sides of a rib that rises and hangs over."""
+    length, rise, droop, wide = size
+    along, across = np.array((math.cos(turn), 0, math.sin(turn))), np.array((-math.sin(turn), 0, math.cos(turn)))
+
+    def rib(t):
+        return np.array(at) + along * length * t + np.array((0, rise * t - droop * t * t, 0))
+
+    step = 0.94 / leaves
+    for i in range(leaves):
+        t = 0.06 + step * i
+        out = wide * (0.55 + 0.75 * math.sin(math.pi * (0.1 + 0.8 * t))) * (1 - 0.55 * t * t)
+        for side in (1, -1):
+            tip = rib(t + step) + across * side * out + along * out * 0.75 - np.array((0, 0.34 * out, 0))
+            m.tri((rib(t), rib(min(t + step * 1.25, 1)), tip), WHITE * (0.92 if side > 0 else 0.8), up=True)
+    m.tri((rib(0.9) + across * 0.07, rib(0.9) - across * 0.07, rib(1.08)), WHITE * 0.9, up=True)
+
+
+def palm(shape, rows, tall):
+    """`rows` are a picture's height and its rows where the trunk starts, the leaves end and the trunk ends."""
+
+    def make(pixels):
+        start, crown, foot = (round(row * pixels.shape[0] / rows[0]) for row in rows[1:])
+        m, stem = shape()
+        v, i = m.arrays()
+        picture, box = filled(without(pixels, start - 1, lambda r, g, b: r > g), (0, crown))
+        bark, base = filled(without(pixels, start, unwooded), (start, foot))
+        leaves = dress(v[stem:], box, picture, (0, tall - 0.6, 0))
+        leaves[:, 8], leaves[:, 9:12] = LEAF, v[stem:, 9:12] * 1.25
+        wood = dress(v[:stem], base, bark, (0, tall / 2, 0))
+        wood[:, 4] += pixels.shape[0] / TILE
+        worn = np.concatenate([wood, leaves])
+        worn[:, 15] = 2 * pixels.shape[0] / TILE
+        return np.concatenate([picture, bark]), [(worn, i)]
+
+    return make
+
+
+def rosette(count, long, rise, width):
+    """Leaves that spread from one point. They sway, and part round a walker's feet."""
+
+    def make(pixels):
+        m = Mesh()
+        for k, (n, far, up) in enumerate(((count, 1, 1), (count - 3, 0.55, 1.35))):
+            for i in range(n):
+                turn = TAU * (i + 0.5 * k) / n
+                frond(m, (0, 0.01, 0), turn, (long * far, rise * up, rise * up * 0.95, width), (WHITE, WHITE), 3)
+        v, i = m.arrays()
+        picture, box = filled(pixels)
+        worn = dress(v, box, picture, (0, -0.4, 0))
+        worn[:, 8] = FAN
+        worn[:, 4] = np.where(v[:, 1] < 0.03, 0.97, np.minimum(worn[:, 4], 0.9))
+        return picture, [(worn, i)]
+
+    return make
+
+
+def taller(make, by):
+    def more(pixels):
+        picture, made = make(pixels)
+        for v, _ in made:
+            v[:, 1] *= by
+        return picture, made
+
+    return more
+
+
+def bigger(make, by):
+    def more(pixels):
+        picture, made = make(pixels)
+        for v, _ in made:
+            v[:, :3] *= by
+        return picture, made
+
+    return more
+
+
+def bed(pixels):
+    """A bed of flowers: every head stands on its own stem over low leaves."""
+    m, high, wide = Mesh(), *pixels.shape[:2]
+    red, green, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
+    there = pixels[..., 3] > 0
+    leaf = there & (green > red + 8) & (green > blue)
+    todo = set(zip(*np.nonzero(there & ~leaf), strict=True))
+    while todo:
+        ys, xs = zip(*_piece(todo), strict=True)
+        if len(ys) < 5:
+            continue
+        x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), min(max(ys) + 3, high)
+        z, tall = y1 / TILE - high / TILE / 2, (y1 - y0) / TILE * 0.95 + 0.12
+        _card(m, (x0, y0, x1, y1), wide, z, tall, tall * 0.35)
+    for y in range(2, high - 2, 6):  # the leaves, in low rows one behind another
+        z = (y + 6) / TILE - high / TILE / 2
+        for x in range(0, wide, 8):
+            if leaf[y : y + 6, x : x + 8].sum() > 8:
+                _card(m, (x, y, x + 8, y + 6), wide, z, 0.2, 0.16)
+    shown = pixels.copy()
+    return shown, [m.arrays()]
+
+
+def _piece(todo):
+    """Takes one group of touching pixels out of `todo`."""
+    new, one = [todo.pop()], []
+    while new:
+        y, x = new.pop()
+        one.append((y, x))
+        near = {(y + j, x + i) for j, i in ((0, 1), (0, -1), (1, 0), (-1, 0))} & todo
+        todo -= near
+        new += near
+    return one
+
+
+def _card(m, box, wide, z, tall, back):
+    x0, y0, x1, y1 = box
+    left, right = x0 / TILE - wide / TILE / 2, x1 / TILE - wide / TILE / 2
+    points = [(left, tall, z - back), (right, tall, z - back), (right, 0.015, z), (left, 0.015, z)]
+    part = tuple(k / TILE for k in box)
+    uv = [(part[0], part[1]), (part[2], part[1]), (part[2], part[3]), (part[0], part[3])]
+    m.add(points, unit(np.array((0, 0.85, 0.5))), SOLID, WHITE, uv, part)
+
+
+def afloat(pixels):
+    """Leaves flat on the water, and the flowers among them standing up."""
+    red, green, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
+    a = pixels.copy()
+    a[(blue > green) & (blue > red)] = 0
+    a[..., 3] = np.where(a[..., 3] > 127, 255, 0)
+    high, wide = a.shape[:2]
+    m, w, h = Mesh(), wide / TILE / 2, high / TILE / 2
+    flat = [(-w, 0.035, -h), (w, 0.035, -h), (w, 0.035, h), (-w, 0.035, h)]
+    m.add(flat, (0, 1, 0), SOLID, WHITE, [(0, 0), (2 * w, 0), (2 * w, 2 * h), (0, 2 * h)], (0, 0, 2 * w, 2 * h))
+    todo = set(zip(*np.nonzero((a[..., 3] > 0) & (red > green + 20)), strict=True))
+    while todo:
+        ys, xs = zip(*_piece(todo), strict=True)
+        if len(ys) > 12:
+            box = min(xs), min(ys), max(xs) + 1, max(ys) + 1
+            for turn in (0.18, 0.05):
+                _card(m, box, wide, box[3] / TILE - h + turn - 0.05, 0.12 + (box[3] - box[1]) / TILE * 0.8, 0.1 + turn)
+    return a, [m.arrays()]
+
+
+def dish():
+    """A thick round leaf with a flower in its middle."""
+    m, n = Mesh(), 16
+    trunk(m, [(0, 0.0, 0), (0, 0.12, 0)], [0.6, 0.66], [WHITE], n)
+    for i in range(n):
+        a, b = TAU * i / n, TAU * (i + 1) / n
+        m.tri(((0, 0.08, 0), ring(0.66, 0.12, a), ring(0.66, 0.12, b)), WHITE, up=True)
+    ball(m, (0, 0.13, -0.12), 0.16, squash=1.2, rough=0.1, grid=(5, 9))
+    for corners in m.corners:
+        corners[:, 2] *= 0.82
+    return m
+
+
+def snag(pixels):
+    """What's left of a dead tree: a thin crooked trunk with broken twigs."""
+    m = Mesh()
+
+    def at(x, y, z=0.0):
+        return (x - 8) / TILE, (27 - y) / TILE / CAMERA_UP, z
+
+    trunk(m, [at(8, 28), at(8, 22), at(8.5, 16), at(8, 12)], [0.24, 0.15, 0.14, 0.12], [WHITE], 8)
+    for line in (
+        [(8, 14), (5.5, 10, 0.05), (5.5, 5, 0.1), (6.5, 1, 0.05)],
+        [(8, 13), (10.5, 9, -0.08), (11.5, 5, -0.1), (14, 1, -0.05)],
+        [(8, 17), (4, 14.5, 0.16), (0.5, 14.5, 0.22)],
+        [(5.5, 9, 0.06), (3, 7, 0.12), (1.5, 2, 0.1)],
+        [(8.5, 18), (12, 16, 0.14), (15.5, 16, 0.2)],
+        [(8, 21), (4, 21, 0.14), (1.5, 19.5, 0.16)],
+        [(9, 22), (12, 21, 0.08), (14, 23, 0.1)],
+        [(10.5, 9, -0.08), (13, 9, 0.1), (14.5, 6, 0.14)],
+    ):
+        trunk(m, [at(*p) for p in line], np.linspace(0.085, 0.02, len(line)), [WHITE], 5)
+    for a in (0.4, 1.6, 2.9, 4.1, 5.4):
+        x, _, z = ring(0.42, 0, a)
+        trunk(m, [(x * 0.3, 0.2, z * 0.3), (x, -0.03, z)], [0.1, 0.03], [WHITE], 5)
+    v, i = m.arrays()
+    picture, box = filled(without(pixels, 22, lambda r, g, b: g > r - 4))
+    return picture, [(dress(v, box, picture, (0, 0.8, 0), 0.8), i)]
+
+
+def dead(pixels):
+    """A bare tree: a trunk with its roots, and boughs along the ones it's drawn with."""
+    if pixels.shape[1] < 32:
+        return snag(pixels)
+    m = Mesh()
+
+    def at(x, y, z=0.0):
+        return (x - 21) / TILE, (43 - y) / TILE / CAMERA_UP + z * 0.6, z
+
+    trunk(m, [at(20, 43), at(19, 36), at(18, 27), at(18, 21)], [0.36, 0.24, 0.24, 0.27], [WHITE], 9)
+    for a, far in ((0.3, 0.75), (1.5, 0.62), (2.7, 0.8), (3.9, 0.6), (5.2, 0.66)):
+        x, _, z = ring(far, 0, a)
+        trunk(
+            m,
+            [(-0.08 + x * 0.2, 0.42, z * 0.2), (x * 0.6 - 0.05, 0.14, z * 0.6), (x, -0.03, z)],
+            [0.17, 0.13, 0.05],
+            [WHITE],
+            6,
+        )
+    for line in (
+        [(16, 23), (11, 17, 0.1), (7, 13, 0.2), (2, 10, 0.25)],
+        [(10, 16, 0.12), (9, 9, 0), (11, 3, -0.15)],
+        [(19, 22), (22, 14, -0.25), (22, 7, -0.4), (26, 1, -0.5)],
+        [(21, 24), (27, 18, 0.15), (30, 10, 0.1), (34, 4, 0.0)],
+        [(28, 17, 0.16), (34, 15, 0.35), (39, 12, 0.45)],
+        [(18, 22), (17, 14, 0.35), (15, 8, 0.6)],
+    ):
+        k = len(line)
+        trunk(m, [at(*p) for p in line], np.linspace(0.16 if k > 3 else 0.11, 0.035, k), [WHITE], 6)
+    v, i = m.arrays()
+    picture, box = filled(without(pixels, 34, unwooded))
+    return picture, [(dress(v, box, picture, (0, 0.9, 0), 0.8), i)]
+
+
+def below(make, row):
+    """Without what's drawn above a row, as the grass or snow over a cave."""
+
+    def more(pixels):
+        a = pixels.copy()
+        a[:row] = 0
+        return make(a)
+
+    return more
+
+
+def cactus():
+    m = Mesh()
+
+    def at(x, y, z=0.0):
+        return (x - 16) / TILE, (43 - y) / TILE / CAMERA_UP, z
+
+    for line, thick in (
+        ([at(16, 44), at(16, 30), at(16, 12), at(16, 6)], (0.27, 0.27, 0.25, 0.16)),
+        (
+            [at(14, 27), at(7, 25, 0.05), at(4, 20, 0.08), at(4, 9, 0.08), at(4, 6, 0.08)],
+            (0.15, 0.16, 0.17, 0.16, 0.08),
+        ),
+        (
+            [at(18, 25), at(25, 24, -0.05), at(28, 19, -0.08), at(28, 12, -0.08), at(28, 9, -0.08)],
+            (0.15, 0.16, 0.17, 0.16, 0.08),
+        ),
+        ([at(15, 36), at(8, 35, 0.15), at(6, 31, 0.2), at(6, 28, 0.2)], (0.13, 0.15, 0.14, 0.07)),
+        ([at(18, 34), at(23, 33, 0.18), at(25, 29, 0.22), at(25, 26, 0.22)], (0.13, 0.15, 0.14, 0.07)),
+    ):
+        trunk(m, line, thick, [WHITE], 9)
+        ball(m, line[-1], thick[-1] * 1.15, grid=(4, 8))
+    return m
+
+
+def mushrooms():
+    m = Mesh()
+    for x, z, tall, r in ((-0.17, 0.05, 0.3, 0.24), (0.2, -0.05, 0.42, 0.26), (0.02, 0.24, 0.2, 0.15)):
+        trunk(m, [(x, 0, z), (x, tall, z)], [0.09, 0.07], [WHITE], 7)
+        ball(m, (x, tall, z), r, squash=0.8, grid=(5, 10), half=True)
+        for i in range(10):
+            m.tri(
+                ((x, tall + 0.02, z), ring(r, tall, TAU * i / 10, x, z), ring(r, tall, TAU * (i + 1) / 10, x, z)),
+                WHITE,
+                out=(x, tall + 1, z),
+            )
+    return m
+
+
+def driftwood():
+    m = Mesh()
+    line = [(-0.88, 0.13, 0.1), (-0.4, 0.17, 0.02), (0.2, 0.17, -0.02), (0.86, 0.14, 0.08)]
+    trunk(m, line, [0.17, 0.19, 0.18, 0.15], [WHITE], 10)
+    for (x, y, z), r, side in ((line[0], 0.17, -1), (line[-1], 0.15, 1)):
+        for i in range(10):
+            a, b = TAU * i / 10, TAU * (i + 1) / 10
+            m.tri(
+                ((x, y, z), *((x, y + r * math.cos(k), z + r * math.sin(k)) for k in (a, b))),
+                WHITE,
+                out=(x - side, y, z),
+            )
+    trunk(m, [(-0.3, 0.2, 0.05), (-0.52, 0.27, 0.3), (-0.58, 0.24, 0.48)], [0.08, 0.06, 0.035], [WHITE], 6)
+    trunk(m, [(0.42, 0.2, -0.05), (0.6, 0.36, -0.22)], [0.07, 0.04], [WHITE], 6)
+    return m
+
+
+def starfish():
+    """Five arms, each with a ridge that runs down from the middle."""
+    m, top = Mesh(), np.array((0, 0.13, 0))
+    for i in range(5):
+        a = TAU * (i / 5 - 0.25)
+        tip = np.array(ring(0.46, 0.02, a))
+        for side in (-1, 1):
+            m.tri((top, np.array(ring(0.17, 0.02, a + side * TAU / 10)), tip), WHITE, up=True)
+    return m
+
+
+def unfoamed(make):
+    """A rock in the sea without the foam that's drawn round it: the renderer has its own."""
+
+    def more(pixels):
+        a = pixels.copy()
+        red, _, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
+        a[(pixels[..., :3].astype(int).sum(2) > 520) & (blue > red + 15)] = 0
+        return make(a)
+
+    return more
+
+
+def makers(models):
+    """What each wild thing is made of, by its name in the scene's notes."""
+    grass = as_papermon(models, GRASS)
+
+    def dome():
+        return ragged(
+            [
+                (0, 3.35, 0, 0.92, 0.82),
+                *around(6, 0.62, 2.85, 0.78, 0.85),
+                *around(9, 0.86, 2.2, 0.68, 0.82, 0.3),
+                (0, 2.3, 0, 1.0, 0.7),
+            ],
+            0.13,
+            4,
+        )
+
+    def table():
+        low = [(x, 2.22 + 0.06 * math.sin(3 * x), z, 0.8, 0.36) for x, _, z, *_ in around(8, 0.72, 0, 0)]
+        return ragged(
+            [
+                *low,
+                (0.1, 2.62, 0, 1.12, 0.3),
+                *[(x + 0.05, 2.5, z, 0.7, 0.36) for x, _, z, *_ in around(6, 0.52, 0, 0, turn=0.4)],
+            ],
+            0.15,
+            5,
+        )
+
+    def full():
+        return ragged(
+            [
+                (0.05, 2.85, -0.05, 0.86, 0.86),
+                *around(5, 0.62, 2.3, 0.74, 0.86, 0.5),
+                *around(7, 0.78, 1.6, 0.66, 0.84, 0.2),
+                (0, 1.7, 0, 0.9, 0.7),
+            ],
+            0.2,
+            4,
+        )
+
+    def globe():
+        return ragged([(0, 1.85, 0, 1.12, 1.02), *around(7, 0.62, 1.45, 0.68, 0.86), (0, 2.6, 0, 0.55, 0.8)], 0.13, 4)
+
+    def great():
+        parts = [
+            (0, 4.75, 0, 1.0, 0.85),
+            *around(7, 0.95, 4.05, 1.0, 0.85),
+            *around(9, 1.35, 3.05, 0.92, 0.82, 0.3),
+            *around(9, 1.3, 2.2, 0.78, 0.78),
+            (0, 2.9, 0, 1.6, 0.8),
+        ]
+        return ragged(parts, 0.17, 5)
+
+    rooted = tree(dome, lambda: roots(11, 0.5, 1.06, 1.75, 0.17), (64, 43, 43, 60), 2.3)
+    laden = tree(
+        great, lambda: roots(10, 0.72, 1.42, 1.9, 0.24), (80, 63, 62, 79), 3.0, foot_hue=lambda r, g, b: g > r + 4
+    )
+    flat = tree(table, lambda: roots(6, 0.2, 0.42, 2.0, 0.09), (64, 42, 42, 53), 1.7, around(8, 0.95, 0.1, 0.34, 0.75))
+    leafy = tree(full, lambda: roots(6, 0.26, 0.6, 1.3, 0.14), (64, 54, 53, 62), 1.9)
+    pink = tree(globe, lambda: roots(6, 0.24, 0.52, 1.0, 0.13), (48, 38, 37, 44), 1.5)
+
+    def cone():
+        parts = [(0, 3.75, 0, 0.62, 0.95), *around(6, 0.42, 3.15, 0.6, 0.85), *around(8, 0.68, 2.45, 0.6, 0.8, 0.3)]
+        return ragged([*parts, *around(9, 0.9, 1.72, 0.58, 0.8), (0, 2.2, 0, 0.95, 0.9)], 0.14, 5, plain=True)
+
+    def globe_low():
+        return ragged([(0, 1.9, 0, 1.1, 1.0), *around(7, 0.62, 1.4, 0.66, 0.84), (0, 2.6, 0, 0.6, 0.85)], 0.13, 4)
+
+    cones = tree(cone, lambda: roots(7, 0.24, 0.62, 1.35, 0.14), (64, 49, 48, 59), 2.2, green=False)
+    red = tree(globe_low, lambda: roots(6, 0.24, 0.52, 1.0, 0.13), (48, 37, 36, 44), 1.5)
+    sea_rock = heaped(
+        [
+            (0, 0, 0, 0.72, 1),
+            (0.05, 0.4, -0.08, 0.5, 1.05),
+            (-0.36, 0, 0.18, 0.48, 1),
+            (0.38, 0, 0.14, 0.46, 1),
+            (0.02, 0.78, -0.12, 0.26, 1.1),
+        ],
+        0.13,
+    )
+    grey = heaped(
+        [(0, 0.05, 0, 0.78, 1), (0.02, 0.5, -0.1, 0.5, 1), (-0.4, 0, 0.2, 0.46, 1), (0.42, 0, 0.18, 0.44, 1)], 0.14
+    )
+    small = heaped(
+        [
+            (0, 0, 0, 0.74, 0.9),
+            (0.02, 0.42, -0.02, 0.52, 1),
+            (-0.03, 0.8, -0.05, 0.33, 1.15),
+            (-0.02, 1.08, -0.06, 0.17, 1.2),
+        ],
+        0.12,
+    )
+    round_rock = heaped(
+        [(0, 0.05, 0, 0.92, 1.1), (-0.38, 0, 0.28, 0.6, 1), (0.42, 0, 0.22, 0.6, 1.05), (0.03, 0.75, -0.1, 0.45, 0.9)],
+        0.13,
+    )
+    heap = heaped(
+        [
+            (0.05, 0.2, -0.15, 1.0, 1.05),
+            (-0.6, 0, 0.18, 0.66, 1.1),
+            (0.66, 0, 0.16, 0.68, 1.15),
+            (0.1, 0, 0.5, 0.62, 0.8),
+            (-0.95, 0, 0.72, 0.3, 0.9),
+            (0.32, 0, 1.02, 0.23, 0.9),
+        ],
+        0.13,
+    )
+    return {
+        "Giant rooted tree": rooted,
+        "Tree standing in water": foam(rooted, 1.0),
+        "Great tree with yellow fruit": hang(
+            laden, lambda r, g, b: (r > 150) & (r > b + 90), fruit(rgb(236, 206, 34), 0.24), -0.12
+        ),
+        "Flat-topped tree": flat,
+        "Leafy tree": leafy,
+        "Tree with pink flowers": hang(
+            pink,
+            lambda r, g, b: (r > g + 20) & (b > g) & (r > 150),
+            blossom(rgb(255, 158, 206), rgb(255, 236, 130), 0.25),
+            -0.04,
+        ),
+        "Tall palm": palm(tall_palm(3.1, 1.6), (64, 30, 38, 59), 3.1),
+        "Beach palm": palm(tall_palm(3.1, 1.6, 0.35), (64, 30, 38, 59), 3.1),
+        "Bright palm": palm(tall_palm(1.9, 1.62, 0.0, 12, 0.36, 0.24), (48, 27, 35, 46), 1.9),
+        "Fern": rosette(8, 0.62, 1.55, 0.14),
+        "Forest fern": rosette(8, 0.58, 1.75, 0.14),
+        "Tall fern": taller(grass, 1.65),
+        "Tall grass": grass,
+        "Blades of grass": cards,
+        **{f"{colour} flowers": bed for colour in ("White", "Pink", "Red", "Yellow", "Purple")},
+        "Water lilies": afloat,
+        "Lily pad with a flower": solid([dish], (0, -0.2, 0), soft=0.8),
+        "Brown boulder": solid([heap], (0, 0, 0)),
+        "Pointed rock": solid([small], (0, 0, 0)),
+        "Rounded rock": solid([round_rock], (0, 0, 0)),
+        "Autumn tree": cones,
+        "Snowy tree": cones,
+        "Tree with red fruit": hang(red, lambda r, g, b: r > g + 60, fruit(rgb(226, 48, 44), 0.15), -0.1),
+        "Cactus": solid([cactus], (0, 0.9, 0), (0, 44), 0.7),
+        "Red mushrooms": solid([mushrooms], (0, 0.1, 0), soft=0.8),
+        "Driftwood": solid([driftwood], (0, 0, 0), soft=0.8),
+        "Green shell": solid([heaped([(0, 0, 0, 0.3, 1), (0, 0.16, -0.08, 0.2, 1)], 0.05)], (0, -0.1, 0)),
+        "Red shell": solid([heaped([(0, 0, 0, 0.3, 1), (0, 0.16, -0.08, 0.2, 1)], 0.05)], (0, -0.1, 0)),
+        "Starfish": solid([starfish], (0, -0.5, 0), soft=0.9),
+        "Brown rock in the sea": unfoamed(foam(solid([sea_rock], (0, 0, 0)), 0.8)),
+        "Grey rock in the sea": unfoamed(foam(solid([sea_rock], (0, 0, 0)), 0.8)),
+        "Grey boulder": solid([grey], (0, 0, 0)),
+        "Dead tree": dead,
+        "Dark dead tree": dead,
+        "Cave mouth": bigger(cave(DARK), 1.12),
+        "Cave mouth in a cliff": below(bigger(cave(DARK), 1.12), 7),
+    }
+
+
+# Half the width of each thing's soft shadow, or half its width and half its depth
+FEET = {
+    "Giant rooted tree": 1.5,
+    "Great tree with yellow fruit": 2.2,
+    "Flat-topped tree": 1.4,
+    "Leafy tree": 1.35,
+    "Tree with pink flowers": 1.2,
+    "Tall palm": 1.0,
+    "Beach palm": 1.0,
+    "Bright palm": 1.1,
+    "Brown boulder": 1.35,
+    "Pointed rock": 0.95,
+    "Rounded rock": 1.2,
+    "Dead tree": 0.9,
+    "Dark dead tree": 0.9,
+    "Autumn tree": 1.25,
+    "Snowy tree": 1.25,
+    "Tree with red fruit": 1.2,
+    "Cactus": 0.6,
+    "Red mushrooms": 0.45,
+    "Driftwood": (0.95, 0.4),
+    "Green shell": 0.35,
+    "Starfish": 0.45,
+    "Red shell": 0.35,
+    "Grey boulder": 0.95,
+    "Fern": 0.5,
+    "Forest fern": 0.5,
+    "Tall fern": 0.55,
+}
+FAINT = {f"{colour} flowers" for colour in ("White", "Pink", "Red", "Yellow", "Purple")}
+FAINT |= {
+    "Brown rock in the sea",
+    "Grey rock in the sea",
+    "Water lilies",
+    "Lily pad with a flower",
+    "Tree standing in water",
+}
+# How far each thing's middle is from the front edge of its picture
+BACK = {
+    "Giant rooted tree": 0.8,
+    "Tree standing in water": 0.8,
+    "Great tree with yellow fruit": 1.15,
+    "Flat-topped tree": 0.75,
+    "Leafy tree": 0.7,
+    "Tree with pink flowers": 0.7,
+    "Autumn tree": 0.75,
+    "Snowy tree": 0.75,
+    "Tree with red fruit": 0.7,
+    "Cactus": 0.6,
+    "Driftwood": 0.4,
+    "Brown rock in the sea": 0.75,
+    "Grey rock in the sea": 0.75,
+    "Grey boulder": 0.75,
+    "Tall palm": 0.7,
+    "Beach palm": 0.7,
+    "Brown boulder": 1.0,
+    "Pointed rock": 0.8,
+    "Rounded rock": 0.85,
+    "Water lilies": 1.0,
+    "Lily pad with a flower": 1.25,
+    **{f"{colour} flowers": 1.0 for colour in ("White", "Pink", "Red", "Yellow", "Purple")},
+}

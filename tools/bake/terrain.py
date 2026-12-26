@@ -68,12 +68,21 @@ class Terrain:
         }
         self.stairs = {(x, y): way for x, y, change, way in scene.marks["changes_of_height"] if change == "stairs"}
         self.wet = np.array([[kind == "water" for kind in row] for row in scene.ground])
+        self.high = np.array([[kind == "high water" for kind in row] for row in scene.ground])
         self.given = scene.height
-        self.height = _Terraces(self).heights()
-        self._stand_buildings(scene)
-        self._even(self._open())
-        self._stand_cliffs()
-        self._lower_corners()
+        # a slope along the end of a cliff: the height of each square's left and right edge
+        self.ramps = {(x, y): (left, right) for x, y, left, right in scene.marks["ramps"]}
+        if scene.marks["exact"]:
+            self.height = scene.height.copy()
+            self._stand_buildings(scene)
+        else:
+            self.height = _Terraces(self).heights()
+            self._stand_buildings(scene)
+            self._even(self._open())
+            self._stand_cliffs()
+            self._lower_corners()
+        for (x, y), ends in self.ramps.items():
+            self.height[y, x] = sum(ends) / 2
         for x, y in self.stairs:
             self.wet[y, x] = False
         cliff = np.zeros_like(self.wet)
@@ -180,6 +189,14 @@ class Terrain:
                 near = [sure[x + a, y + b] for a, b in JOINS.get(place, ()) if (x + a, y + b) in sure]
                 if (x, y) not in sure and near:
                     sure[x, y] = min(near)
+        for (x, y), place in sorted(flat, key=lambda q: q[0][1]):  # the lower rows of a tall face go with its top one
+            if (
+                (x, y) not in sure
+                and place in FRONT
+                and (x, y - 1) in sure
+                and self.given[y - 1, x] == self.given[y, x]
+            ):
+                sure[x, y] = sure[x, y - 1]
         for (x, y), v in sure.items():
             self.height[y, x] = v
 
@@ -225,9 +242,15 @@ class Terrain:
         A square's corners, each shared with the squares it runs on into: top left, top right, bottom left, bottom
         right.
         """
+        if (x, y) in self.ramps:
+            return self.ramps[x, y] * 2
         me, wet, found = self.height[y, x], self.wet[y, x], []
         for j, i in itertools.product((0, 1), (0, 1)):
-            near = [q for q in itertools.product((y + j - 1, y + j), (x + i - 1, x + i)) if self.inside(q[1], q[0])]
+            near = [
+                q
+                for q in itertools.product((y + j - 1, y + j), (x + i - 1, x + i))
+                if self.inside(q[1], q[0]) and (q[1], q[0]) not in self.ramps
+            ]
             same = [self.height[q] for q in near if abs(self.height[q] - me) <= 0.6 and self.wet[q] == wet]
             found.append(sum(same) / len(same))
         return tuple(found)
@@ -238,7 +261,7 @@ class Terrain:
         for h, y, x in sorted((self.height[y, x], y, x) for y, x in inner if not self.wet[y, x]):
             around = [(x + a, y + b) for b, a in itertools.product((-1, 0, 1), (-1, 0, 1))]
             low = [(a, b) for a, b in around if self.height[b, a] < h - 0.6]
-            if low:
+            if low and (x, y) not in self.ramps:
                 self._cut(x, y, self._foot(x, y, low))
 
     def _foot(self, x, y, low):

@@ -32,7 +32,7 @@ internal sealed class FieldRenderer : IDisposable
     public FieldRenderer(RD device, Func<string, string> source)
     {
         Gpu = new Gpu(device);
-        string light = Level(Open(source("light.glsl")));
+        string light = Lava.Into(Level(Open(source("light.glsl"))));
         var scene = Make("light", light, true);
         (_scene, _cutout) = (new Pass(Gpu, scene), new Pass(Gpu, scene));
         _light = new Pass(Gpu, Make("sun", light, true, "SUN_PASS"));

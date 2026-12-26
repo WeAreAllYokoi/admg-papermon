@@ -7,6 +7,7 @@ import numpy as np
 
 # The kinds of surface that light.glsl knows and this tool uses
 TINT, SOLID, LEAF, WATER, FAN, GROUND, WALL, FOAM, PANE = -1, 0, 1, 2, 3, 5, 10, 13, 14
+DEEP, ICE, LAVA, LAVA_FALL = 19, 25, 41, 42
 TAU = 2 * math.pi
 WHITE = np.ones(3)
 
@@ -50,7 +51,7 @@ class Mesh:
     def quad(self, points, tint, up=False):
         """A plain painted face, from its top left corner round to its bottom left."""
         a, b, c, d = map(np.array, points)
-        n = unit(np.cross(d - a, b - a).astype(float))
+        n = unit(np.cross(c - a, b - d).astype(float))  # across both diagonals, as two corners may be one point
         self.add([a, b, c, d], -n if up and n[1] < 0 else n, TINT, tint)
 
     def tri(self, points, tint, up=False, out=None):

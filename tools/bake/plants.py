@@ -1,21 +1,36 @@
 # Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 """
 Plants, rocks and small things, made the way Papermon makes its own: a solid shape wears the pixels of its own 2D
-picture, seen from the game's camera, so the pixels stay square and the colours are the picture's. The jungle tree, tall
-grass, red flowers and white sea rock are Papermon's own shapes.
+picture, seen from the game's camera, so the pixels stay square and the colours are the picture's. The jungle tree,
+round bush and white sea rock are Papermon's own shapes. Wild plants are in `wild.py`.
 """
 
 import math
 
 import numpy as np
 
+from forms import (
+    banana_shape,
+    bench_shape,
+    big_leaf_shape,
+    broad_palm_shape,
+    castle_shape,
+    deck_chair_shape,
+    fence_shape,
+    log_shape,
+    lump,
+    palm_shape,
+    reeds_shape,
+    stump_shape,
+    umbrella_shape,
+)
 from mesh import FAN, FOAM, LEAF, SOLID, TAU, WHITE, Mesh, ball, rgb, ring, trunk, unit
 from sheet import TILE
 
 CAMERA = 0.773, -0.633  # how far up the screen a thing's height and depth put it
 SOFT = 0.47  # how much of a face's own direction is kept: the rest makes light run round the whole thing
 SIDES = (0, 1), (0, -1), (1, 0), (-1, 0)
-DARK = rgb(9, 9, 12)
+DARK = rgb(9, 9, 12)  # inside a cave's mouth
 # Papermon's three jungle trees: how many corners each has, and the box it fills
 JUNGLE = (
     (1296, -1.065, 0, -0.96, 1.104, 3.454, 1.016),
@@ -57,6 +72,10 @@ def filled(pixels, rows=(0, None)):
     for side in SIDES:
         core &= np.roll(there, side, (0, 1))
     core[0], core[-1], core[:, 0], core[:, -1] = False, False, False, False
+    if not there.any():
+        raise ValueError(f"pixel rows {rows[0]} to {rows[1] or len(a)} of its picture are clear or ground-coloured")
+    if not core.any():  # too thin to have an inside
+        core = there
     a = nearest(a, core, ~core)
     ys, xs = np.nonzero(core)
     return a, (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
@@ -137,19 +156,25 @@ def as_papermon(models, shape):
     return make
 
 
-def palm(pixels):
-    """Leaves from the crown of the picture and the trunk from below it."""
-    crown, tall = 32, 1.95
-    picture, box = filled(pixels, (0, crown))
-    low, foot = filled(pixels, (crown, 44))
-    picture[crown:] = low[crown:]
-    v, i = palm_shape().arrays()
-    v = v.copy()
-    green = v[:, 10] > v[:, 9] * 1.15
-    leaves = dress(v[green], box, picture, (0, tall - 0.5, 0))
-    leaves[:, 8], leaves[:, 9:12] = LEAF, 1.25  # leaves this low are shaded as the underside of a tree
-    v[green], v[~green] = leaves, dress(v[~green], foot, picture, (0, tall / 2, 0))
-    return picture, [(v, i)]
+def palm(shape, crown, foot, tall):
+    """
+    Leaves from the crown of the picture and the trunk from below it. `crown` is the row the leaves end at, `foot` the
+    one the trunk ends at, and `tall` how high the leaves start.
+    """
+
+    def make(pixels):
+        picture, box = filled(pixels, (0, crown))
+        low, base = filled(pixels, (crown, foot))
+        picture[crown:] = low[crown:]
+        v, i = shape().arrays()
+        v = v.copy()
+        green = v[:, 10] > v[:, 9] * 1.15
+        leaves = dress(v[green], box, picture, (0, tall - 0.5, 0))
+        leaves[:, 8], leaves[:, 9:12] = LEAF, 1.25  # leaves this low are shaded as the underside of a tree
+        v[green], v[~green] = leaves, dress(v[~green], base, picture, (0, tall / 2, 0))
+        return picture, [(v, i)]
+
+    return make
 
 
 def cards(pixels):
@@ -194,8 +219,9 @@ def foam(make, r):
     def more(pixels):
         picture, made = make(pixels)
         m = Mesh()
-        for i in range(16):
-            a, b, k = TAU * i / 16, TAU * (i + 1) / 16, r * (1.1 + 0.05 * (i % 3))
+        n = max(16, round(r * 32))
+        for i in range(n):
+            a, b, k = TAU * i / n, TAU * (i + 1) / n, r * (1.1 + 0.05 * (i % 3) / max(r, 0.5))
             face = [ring(k, 0.03, a), ring(k, 0.03, b), ring(r * 0.94, 0.03, b), ring(r * 0.94, 0.03, a)]
             m.add(face, (0, 1, 0), FOAM, WHITE)
         v, i = m.arrays()
@@ -258,145 +284,6 @@ def potted(trough, leaves):
     return make
 
 
-def frond(m, at, turn, size, colours, parts=5):
-    """A long leaf that rises and hangs over. `size` is its length, rise, droop and width."""
-    length, rise, droop, width = size
-    along, across = np.array((math.cos(turn), 0, math.sin(turn))), np.array((-math.sin(turn), 0, math.cos(turn)))
-    steps = np.linspace(0, 1, parts + 1)
-    line = [np.array(at) + along * length * t + np.array((0, rise * t - droop * t * t, 0)) for t in steps]
-    wide = [width * math.sin(math.pi * (0.12 + 0.86 * t)) ** 0.8 for t in steps]
-    for i in range(parts):
-        for side, colour in zip((1, -1), colours, strict=True):
-            edge = [line[j] + across * side * wide[j] - np.array((0, 0.45 * wide[j], 0)) for j in (i, i + 1)]
-            m.quad((line[i], line[i + 1], edge[1], edge[0]), colour * (0.86 + 0.2 * i / parts), up=True)
-
-
-def palm_shape():
-    m, top = Mesh(), (0.2, 1.95, 0.03)
-    bark = [rgb(150, 112, 70), rgb(128, 92, 56), rgb(150, 112, 70)]
-    trunk(m, [(0, 0, 0), (0.05, 0.6, 0), (0.13, 1.25, 0.02), top], [0.2, 0.13, 0.11, 0.1], bark)
-    for i in range(10):
-        size = (1.02, 0.75, 1.15, 0.23) if i % 2 else (1.14, 0.4, 1.15, 0.23)
-        frond(m, top, i * TAU / 10 + 0.2, size, (rgb(98, 190, 52), rgb(40, 124, 52)))
-    return m
-
-
-def banana_shape():
-    m, top = Mesh(), (0.03, 1.35, 0)
-    trunk(m, [(0, 0, 0), (0.02, 0.7, 0), top], [0.19, 0.16, 0.12], [WHITE])
-    for i in range(8):
-        frond(m, top, i * TAU / 8, (1.25, 1.15 if i % 2 else 0.8, 1.35, 0.27), (WHITE, WHITE), 6)
-    for k in range(3):
-        ball(m, (-0.22, 1.2 - 0.16 * k, 0.16), 0.13, squash=0.7, grid=(3, 6))
-    return m
-
-
-def big_leaf_shape():
-    m = Mesh()
-    for i in range(9):
-        frond(m, (0, 0.02, 0), i * TAU / 9, (0.8, 1.05 if i % 2 else 0.6, 0.85, 0.24), (WHITE, WHITE), 4)
-    return m
-
-
-def lump(parts, rough, grid=(7, 14), squash=1.0):
-    """Half balls on the ground: (x, y, z, radius)."""
-
-    def build():
-        m = Mesh()
-        for k, (x, y, z, r) in enumerate(parts):
-            ball(m, (x, y, z), r, squash=squash, rough=rough, seed=k + 1, grid=grid, half=True)
-        return m
-
-    return build
-
-
-def umbrella_shape():
-    m, n = Mesh(), 12
-    trunk(m, [(0, 0, 0), (0, 1.75, 0)], [0.045, 0.045], [WHITE])
-    for i in range(n):
-        a, b = TAU * i / n, TAU * (i + 1) / n
-        m.tri(((0, 1.86, 0), ring(0.6, 1.66, a), ring(0.6, 1.66, b)), WHITE, up=True)
-        m.quad((ring(0.6, 1.66, a), ring(0.6, 1.66, b), ring(1.02, 1.26, b), ring(1.02, 1.26, a)), WHITE, up=True)
-    return m
-
-
-def castle_shape():
-    m = Mesh()
-    m.box((-0.55, 0, -0.45), (0.55, 0.5, 0.45), WHITE)
-    for x in (-0.62, 0.62):
-        for z in (-0.5, 0.5):
-            trunk(m, [(x, 0, z), (x, 0.82, z)], [0.2, 0.16], [WHITE], 8)
-            ball(m, (x, 0.82, z), 0.17, squash=1.2, grid=(3, 8), half=True)
-    return m
-
-
-def fence_shape():
-    m = Mesh()
-    for x, tall in ((-0.27, 0.8), (0.2, 0.74)):
-        trunk(m, [(x, 0, 0), (x, tall, 0)], [0.17, 0.165], [WHITE], 9)
-        for i in range(9):
-            m.tri(
-                ((x, tall, 0), ring(0.165, tall, TAU * i / 9, x), ring(0.165, tall, TAU * (i + 1) / 9, x)),
-                WHITE,
-                up=True,
-            )
-    return m
-
-
-def bench_shape():
-    m = Mesh()
-    for k in range(3):
-        m.box((-0.92, 0.36, -0.2 + 0.15 * k), (0.92, 0.42, -0.08 + 0.15 * k), WHITE)
-    for y in (0.56, 0.74):
-        m.box((-0.92, y, -0.3), (0.92, y + 0.12, -0.24), WHITE)
-    for x in (-0.75, 0.67):
-        m.box((x, 0, -0.22), (x + 0.08, 0.36, 0.2), WHITE)
-        m.box((x, 0.36, -0.34), (x + 0.08, 0.86, -0.29), WHITE)
-    return m
-
-
-def deck_chair_shape():
-    """A lounger seen from its foot, with its back up."""
-    m = Mesh()
-    for x in (-0.38, 0.28):
-        for z in (-0.75, 0.3):
-            m.box((x, 0, z), (x + 0.1, 0.26, z + 0.1), WHITE)
-    m.box((-0.42, 0.26, -0.85), (0.42, 0.34, 0.45), WHITE)
-    low, high = [(-0.42, 0.34, -0.8), (0.42, 0.34, -0.8)], [(0.42, 0.86, -1.3), (-0.42, 0.86, -1.3)]
-    m.quad([high[1], high[0], low[1], low[0]], WHITE, up=True)
-    m.quad([(-0.42, 0.24, -0.86), (0.42, 0.24, -0.86), (0.42, 0.78, -1.36), (-0.42, 0.78, -1.36)], WHITE)
-    m.quad([(-0.42, 0.78, -1.36), (0.42, 0.78, -1.36), high[0], high[1]], WHITE, up=True)
-    return m
-
-
-def log_shape():
-    """A log on its side, a little thicker at its near end."""
-    m, n = Mesh(), 12
-    ends = [
-        [(x, r + r * math.sin(TAU * i / n), 0.05 + r * math.cos(TAU * i / n)) for i in range(n)]
-        for x, r in ((-0.9, 0.36), (0.9, 0.33))
-    ]
-    for i in range(n):
-        j = (i + 1) % n
-        m.tri((ends[0][i], ends[0][j], ends[1][j]), WHITE, out=(0, 0.35, 0.05))
-        m.tri((ends[0][i], ends[1][j], ends[1][i]), WHITE, out=(0, 0.35, 0.05))
-        for end, x in zip(ends, (-0.9, 0.9), strict=True):
-            m.tri(((x, 0.35, 0.05), end[i], end[j]), WHITE, out=(0, 0.35, 0.05))
-    return m
-
-
-def stump_shape():
-    """A wide stump, cut level, with roots round its foot."""
-    m, n = Mesh(), 14
-    trunk(m, [(0, 0, 0), (0, 0.3, 0), (0, 0.62, 0)], [0.8, 0.66, 0.7], [WHITE], n)
-    for i in range(n):
-        m.tri(((0, 0.62, 0), ring(0.7, 0.62, TAU * i / n), ring(0.7, 0.62, TAU * (i + 1) / n)), WHITE, up=True)
-    for i in range(6):
-        x, _, z = ring(0.72, 0, TAU * (i + 0.5) / 6)
-        ball(m, (x, -0.02, z), 0.24, rough=0.12, seed=i + 1, grid=(4, 8), half=True)
-    return m
-
-
 def lifebuoy_post(pixels):
     """A post with a board and a lifebuoy, painted: its picture is too thin to wear."""
     m = Mesh()
@@ -421,26 +308,28 @@ def makers(models):
     around += [(-0.3, 0.42, 0.3, 0.2, 0.9), (0.3, 0.42, 0.3, 0.2, 0.9)]
     return {
         "Jungle tree": tree(models, JUNGLE, (0, 41)),
-        "Palm tree": palm,
+        "Palm tree": palm(palm_shape, 32, 44, 1.95),
+        "Broad palm tree": palm(broad_palm_shape, 27, 42, 1.55),
         "Banana plant": solid([banana_shape], (0, 1.2, 0), (0, 42)),
         "Big-leaf plant": solid([big_leaf_shape], (0, -0.4, 0), (0, 28)),
         "Hibiscus": solid([lump([(0, 0.3, 0, 0.88)], 0.06, (8, 18), 0.85)], (0, 0, 0)),
-        "Tall grass": as_papermon(models, (312, -0.5, 0.008, -0.156, 0.5, 0.735, 0.423)),
-        "Red flowers": as_papermon(models, (852, -0.454, 0.036, -0.337, 0.454, 0.888, 0.338)),
+        "Round bush": as_papermon(models, (288, -0.452, 0.042, -0.432, 0.452, 0.911, 0.472)),
         "White rock in the sea": as_papermon(models, (676, -0.508, -0.025, -0.478, 0.508, 0.457, 0.478)),
         "Sprouts": cards,
-        "Blades of grass": cards,
         "Small flowers": cards,
+        "Meadow flowers": cards,
+        "Bush with pink flowers": solid([lump([(0, 0.24, 0, 0.4)], 0.08, (6, 12), 0.85)], (0, 0, 0)),
         "Rock": stony(small),
         "Boulder": big,
         "Rock in the sea": foam(small, 0.5),
         "Boulder in the sea": foam(big, 1.0),
-        "Cave mouth": cave(DARK),
         "Blue cave mouth": cave(rgb(24, 32, 74)),
         "Planter with a bush": potted((0.94, 0.42, 0.35, 1), around),
         "Flowers in a pot": potted(
             (0.24, 0.24, 0.22, 0.72), [(0, 0.5, 0, 0.4, 0.75), (-0.12, 0.92, 0, 0.2, 0.9), (0.18, 0.7, 0.22, 0.2, 0.9)]
         ),
+        "Long planter": potted((1.42, 0.4, 0.33, 1), [(x, 0.62, 0, 0.47, 1.15) for x in (-0.95, 0, 0.95)]),
+        "Wide planter": solid([reeds_shape], (0, 0.3, 0)),
         "Umbrella": solid([umbrella_shape], (0, 0.6, 0), (0, 29)),
         "Sandcastle": solid([castle_shape], (0, 0.2, 0), soft=1.5),
         "Fence": solid([fence_shape], (0, 0.2, 0), soft=1.5),

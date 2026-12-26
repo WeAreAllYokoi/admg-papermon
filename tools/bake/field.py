@@ -10,6 +10,7 @@ import zlib
 
 import numpy as np
 
+from mesh import DEEP
 from sheet import SIZE
 
 SHARP = 12  # soft shadows are drawn this many points to a square
@@ -75,10 +76,20 @@ def write(folder, name, ground, things, area, marks):
     heights = np.array(ground.heights, "f4").reshape(-1, 34)
     heights[:, :2] -= left, top
     water = dict(x=x0, z=z0, X=x0 + w - 1, Z=z0 + h - 1, low=0, high=0)
-    meta = dict(
-        map=name, x0=x0, z0=z0, x1=x0 + w - 1, z1=z0 + h - 1, originX=0, originZ=0, width=wide, height=deep, mapType=3
+    meta = dict(map=name, x0=x0, z0=z0, x1=x0 + w - 1, z1=z0 + h - 1, originX=0, originZ=0, width=wide, height=deep)
+    cave = bool(ground.scene.marks["cave"])
+    lights = _lights(ground) if cave else np.zeros((0, 8), "f4")
+    meta |= dict(
+        mapType=4 if cave else 3,
+        outdoor=not cave,
+        cave=cave,
+        lit=cave,
+        climb=True,
+        contactHeight=reach,
+        datum=0,
+        streetDepth=0,
+        viewDepth=VIEW,
     )
-    meta |= dict(outdoor=True, climb=True, contactHeight=reach, datum=0, streetDepth=0, viewDepth=VIEW)
     meta |= dict(textureWidth=int(SIZE[0]), textureHeight=int(SIZE[1]), pictures=[[0, 0, *SIZE.tolist()]])
     meta |= dict(models=uses, pairs=[], water=water)
     blocks = {
@@ -90,6 +101,7 @@ def write(folder, name, ground, things, area, marks):
         "PICS": ground.sheet.image,
         "CONT": low,
         "RAIS": raised,
+        "GLOW": lights,
         "SHOR": _shore(ground),
         "CELL": marks,
         "HIGH": heights,
@@ -127,19 +139,57 @@ def _shadows(ground, shadows):
     return reach, stamps(low), stamps(raised)
 
 
+def _lights(ground):
+    """
+    What lights a cave: the day outside at each way out, still water a little, and lava a lot. Colour, 1, the place on a
+    map six points to a square, and the size: a light of size 1 reaches four squares.
+    """
+    left, top = ground.box[:2]
+    rows = [(0.47, 0.35, 0.16, 1, x, y, 1.1, 0.8) for x, y in ground.scene.marks["ways_out"]]
+    lava, water, ice = (0.62, 0.21, 0.03), (0.02, 0.07, 0.13), (0.05, 0.1, 0.14)
+    for kind, colour in (("lava", lava), ("water", water), ("high water", water), ("ice", ice)):
+        todo = {(x, y) for x, y in ground.look if ground.scene.ground[y][x] == kind}
+        while todo:
+            new, pool = [todo.pop()], []
+            while new:
+                x, y = new.pop()
+                pool.append((x, y))
+                near = {(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)} & todo
+                todo -= near
+                new += near
+            (x0, y0), (x1, y1) = np.min(pool, 0), np.max(pool, 0) + 1
+            rows.append((*colour, 1, (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 8 + 0.9, (y1 - y0) / 8 + 0.8))
+    lights = np.array(rows, "f4").reshape(-1, 8)
+    lights[:, 4:6] = (lights[:, 4:6] - (left, top)) * 6
+    return lights
+
+
 def _shore(ground):
     """How far each square of water is from land, up to five squares."""
     left, top, right, bottom = ground.box
     wet = np.ones((bottom - top, right - left), bool)
     for x, y in ground.look:
-        wet[y - top, x - left] = ground.terrain.wet[y, x]
+        wet[y - top, x - left] = ground.terrain.wet[y, x] or ground.terrain.high[y, x]
     h, w = wet.shape
-    far = np.where(wet, 5.0, 0.0)
+    deep = np.zeros((h, w), bool)
+    for (x, y), (kind, *_) in ground.look.items():
+        deep[y - top, x - left] = kind == DEEP
+    shore = np.zeros((h, w, 4), "u1")
+    shore[..., 0], shore[..., 3] = _inside(wet) / 5 * 255, _inside(deep) / 5 * 255
+    for fall in ground.scene.marks["falls"]:  # the renderer turns the edge of the pool above a fall into its lip
+        if fall["what"] == "water":
+            x, y = fall["x"] - left, fall["y"] + 1 - top
+            shore[max(y, 0) : max(y + fall["h"] - 2, 0), max(x, 0) : max(x + fall["w"], 0), 1] = 255
+    return shore
+
+
+def _inside(area):
+    """How far each square of an area is from its edge, up to five squares."""
+    h, w = area.shape
+    far = np.where(area, 5.0, 0.0)
     for _ in range(6):
         p = np.pad(far, 1, constant_values=5)
         for a, b in ((0, 1), (2, 1), (1, 0), (1, 2), (0, 0), (0, 2), (2, 0), (2, 2)):
             step = 1 if 1 in (a, b) else 1.414
-            far = np.minimum(far, np.where(wet, p[a : a + h, b : b + w] + step, 0))
-    shore = np.zeros((h, w, 4), "u1")
-    shore[..., 0] = far / 5 * 255
-    return shore
+            far = np.minimum(far, np.where(area, p[a : a + h, b : b + w] + step, 0))
+    return far

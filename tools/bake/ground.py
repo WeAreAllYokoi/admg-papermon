@@ -6,12 +6,13 @@ import itertools
 
 import numpy as np
 
-from mesh import GROUND, SOLID, WATER, WHITE, Mesh, rgb, unit
-from sheet import ROCK, SIZE, TILE, part
+from falls import pour
+from mesh import DEEP, GROUND, ICE, LAVA, SOLID, WATER, WHITE, Mesh, rgb, unit
+from sheet import MOLTEN, ROCK, SEAS, SIZE, TILE, part
 from terrain import BEHIND, POINTS, UP, place_of
 
-# The layers that make up the ground, from the lowest. The drawn shadows are left out: the light casts its own.
-LAYERS = (
+# The layers that make up the ground. They're drawn in the scene's own order.
+LAYERS = {
     "Sea",
     "Sand",
     "Grass",
@@ -23,18 +24,32 @@ LAYERS = (
     "Paving",
     "Road",
     "Garden paths",
-)
+    "Trails",
+    "Jungle floor",
+    "Red rock",
+    "River",
+    "Lava",
+    "Deep sea",
+    "Desert sand",
+    "Dry earth",
+    "Tan earth",
+    "Ice",
+}
 SHOWN = {
     "dirt": "Paths",
     "sand": "Sand",
     "snow": "Snow",
     "dark grass": "Dark grass",
+    "desert sand": "Desert sand",
+    "dry earth": "Dry earth",
+    "tan earth": "Tan earth",
 }  # which layer draws a kind of ground
-NOT_GROUND = {"Cliffs", "Shadows"}  # layers that are known and used elsewhere, or not needed
+NOT_GROUND = {"Cliffs", "Shadows"}  # used elsewhere, and left out: the light casts its own shadows
 FEET = 0.5, 0.78  # where in its square a character at rest has its feet, as the renderer places it
 CORNERS = (0, 0), (1, 0), (1, 1), (0, 1)
 FAR = 400  # how far the sea goes on past a map
 STEPS, LIP = 5, 0.15  # steps in one square of stairs, and how much of each is its tread
+LINE = 0.1  # how wide the dark line along a slope is
 TURF, EARTH = rgb(96, 158, 66), rgb(118, 76, 44)  # what closes a small gap and a large one
 
 
@@ -47,23 +62,43 @@ class Ground:
         unknown = {n for n, tiles in scene.layers.items() if tiles} - known
         if unknown:
             raise ValueError(
-                f"No place in the ground for the layers {sorted(unknown)}. LAYERS in ground.py gives the order."
+                f"The layers {sorted(unknown)} aren't known. If they're ground, add them to LAYERS in ground.py."
             )
-        self.order = [n for n in LAYERS if scene.layer(n)]
+        self.order = [n for n, tiles in scene.layers.items() if n in LAYERS and tiles]
         self.plain = {n: scene.common(n)[0] for n in self.order}
         self.names = scene.marks["cliff_tiles"]
         self.mesh, self.heights = Mesh(), []
-        self.sea = sheet.square(scene, (self.plain["Sea"],))
+        # Of each rock: how much more light its crest catches, its darkest colour, and how much redder than blue it is
+        self.shine, self.dark, self.warm = {}, {}, {}
+        self.sea = sheet.square(scene, (self.plain["Sea"],)) if "Sea" in self.plain else None
+        if "Deep sea" in self.plain:
+            for i, name in enumerate(("Sea", "Deep sea")):
+                sheet.image.paste(scene.tile(self.plain[name]), (SEAS[0] + TILE * i, SEAS[1]))
+        if "Lava" in self.plain:
+            # not the most used tile, which in a narrow stream has the bank on it, but the one that's hottest all over
+            self.plain["Lava"] = max(scene.common("Lava"), key=lambda key: _heat(scene.pixels(key)))
+            sheet.image.paste(scene.tile(self.plain["Lava"]), MOLTEN)
+        self.streams = {
+            (fall["x"] + i, fall["y"] + j): fall["what"]
+            for fall in scene.marks["falls"]
+            for i in range(fall["w"])
+            for j in range(fall["h"] - 1)
+        }
         self.look = {q: self._look(*q) for q in self._squares()}
         self.behind = {q: k for q in terrain.cliffs if self._built(*q) and (k := self._behind(*q))}
         self._draw_rock()
         self._lay_flat()
         self._lay_cliffs()
+        self._edge_slopes()
         self._close_gaps()
         for (x, y), way in terrain.stairs.items():
             if self._built(x, y):
                 Stairs(self, x, y, way).build()
-        self._lay_sea()
+        for fall in scene.marks["falls"]:
+            if any(self._built(fall["x"] + i, fall["y"] + j) for i in range(fall["w"]) for j in range(fall["h"])):
+                pour(self.mesh, terrain, fall)
+        if self.sea:
+            self._lay_sea()
         self._note_heights()
 
     def _built(self, x, y):
@@ -83,9 +118,13 @@ class Ground:
         terrain = self.terrain
         if not stack:
             raise ValueError(f"No ground layer has a tile at {x}, {y}.")
-        if self._blue(stack) and not terrain.wet[y, x] and terrain.height[y, x] > 0.3:
+        if names[-1] == "Deep sea":
+            return DEEP, *SEAS
+        if kind := {"high water": WATER, "lava": LAVA, "ice": ICE}.get(self.scene.ground[y][x]):
+            return kind, *self.sheet.square(self.scene, stack)
+        if self.sea and self._blue(stack) and not terrain.wet[y, x] and terrain.height[y, x] > 0.3:
             # An edge drawn over the sea, on ground above it: that ground's own plain square instead of the water
-            dry = [n for n in names if n != "Sea"]
+            dry = [n for n in names if n not in ("Sea", "Deep sea")]
             under = self.plain[dry[-1] if dry else "Grass" if "Grass" in self.plain else self.order[-1]]
             stack = (under, *(self.scene.layers[n][x, y] for n in dry))
             if self._blue(stack):
@@ -135,13 +174,15 @@ class Ground:
         """A strip of each cliff sheet's rock, from its light lip down."""
         here = {t for q, t in self.scene.layer("Cliffs").items() if self._built(*q)}
         for number in sorted({key[0] for key in here}):
-            tiles = collections.Counter(t for t in self.scene.layer("Cliffs").values() if t[0] == number)
+            tiles, shine = collections.Counter(t for t in self.scene.layer("Cliffs").values() if t[0] == number), 1
             named = {self._name(t): t for t, _ in reversed(tiles.most_common())}
             tall = [named.get(f"front face 3 squares tall, row {k} from the top, middle") for k in (1, 2)]
             if all(tall):  # its own tall face
                 rows = [self.scene.pixels(t) for t in tall]
                 strip = np.concatenate([rows[0]] + [rows[1]] * (ROCK - 1))
                 strip[..., 3] = 255
+            elif all(pair := [named.get(f"front face 2 squares tall, row {k} from the top") for k in (1, 2)]):
+                strip, shine = as_drawn(*(self.scene.pixels(t) for t in pair)), 0.1
             else:
                 names = [(self._name(t) or "", t) for t, _ in tiles.most_common()]
                 face = [t for name, t in names if "front face" in name] or [
@@ -151,6 +192,12 @@ class Ground:
                     continue
                 strip = drawn_out(self.scene.pixels(face[0]))
             self.sheet.strip(number, strip)
+            self.shine[self.sheet.strips[number]] = shine
+            shown = strip.reshape(-1, 4)[:, :3].astype(float)
+            shown = shown[np.argsort(shown.sum(1))]
+            self.dark[self.sheet.strips[number]] = shown[len(shown) // 50] / 255 * 0.72
+            red, _, blue = shown.mean(0)
+            self.warm[self.sheet.strips[number]] = max(0, 1 - blue / red)
 
     def rock(self, x, y):
         """Where on the sheet the rock of the cliff at a square is, or of the nearest one."""
@@ -174,6 +221,8 @@ class Ground:
         tall = np.array([(terrain.height[y, x],) * 4 if terrain.wet[y, x] else terrain.corners[y][x] for x, y in flat])
         across = (tall[:, 1] - tall[:, 0] + tall[:, 3] - tall[:, 2]) / 2
         down = (tall[:, 2] - tall[:, 0] + tall[:, 3] - tall[:, 1]) / 2
+        gentle = np.array([0.35 if q in terrain.ramps else 1 for q in flat])
+        across, down = across * gentle, down * gentle  # a slope is lit nearly as the ground it joins
         up = 1 / np.sqrt(across * across + down * down + 1)
         a = np.zeros((len(flat), 4, 16), "f4")
         for n, (i, j) in enumerate(CORNERS):
@@ -210,9 +259,16 @@ class Ground:
 
     def _lay_level(self, x, y, points):
         kind, u, v = self.look[x, y]
+        if what := self.streams.get((x, y)):
+            kind = LAVA if what == "lava" else WATER
+            stack = (self.scene.layers[n][x, y] for n in self.order if (x, y) in self.scene.layers[n])
+            u, v = self.sheet.square(self.scene, tuple(stack))
+            uv = [((u + (p[0] - x) * TILE) / SIZE[0], (v + (p[2] - y) * TILE) / SIZE[1]) for p in points]
+            self.mesh.add(points, (0, 1, 0), kind, WHITE, uv, part(u, v))
+            return
         u, v = self.behind.get((x, y), (u, v))
         uv = [((u + (p[0] - x) * TILE) / SIZE[0], (v + (p[2] - y) * TILE) / SIZE[1]) for p in points]
-        self.mesh.add(points, (0, 1, 0), GROUND if kind == WATER else kind, WHITE, uv, part(u, v))
+        self.mesh.add(points, (0, 1, 0), GROUND if kind in (WATER, DEEP) else kind, WHITE, uv, part(u, v))
 
     def _lay_rock(self, x, y, points, crest, smooth):
         strip, tall = self.rock(x, y), [p[1] for p in points]
@@ -224,9 +280,17 @@ class Ground:
         ]
         self.mesh.add(points, (0, 1, 0), SOLID, WHITE, uv, part(strip, 0, TILE, ROCK * TILE))
         for corner, p, e in zip(self.mesh.corners[-1], points, crest, strict=True):
-            corner[5:8] = unit(smooth[_spot(p)])
+            corner[5:8] = facing = unit(smooth[_spot(p)])
             # The crest catches the light
-            corner[9:12] = np.array((0.93, 0.97, 1.02)) + np.array((0.26, 0.32, 0.38)) * max(0, 1 - abs(e - 0.3) / 0.5)
+            corner[9:12] = np.array((0.93, 0.97, 1.02)) + self.shine[strip] * np.array((0.26, 0.32, 0.38)) * max(
+                0, 1 - abs(e - 0.3) / 0.5
+            )
+            # a back edge is only seen from above: the line drawn along its rim tells the levels apart
+            rim = np.clip((-facing[2] - 0.3) / 0.3, 0, 1) * np.clip(1.6 - e / 0.5, 0, 1)
+            corner[9:12] *= 1 - 0.6 * rim
+            # the blue light in the shade would turn brown rock grey
+            shade = np.clip(facing[0] / 0.6, 0, 1) * self.warm[strip]
+            corner[9:12] *= 1 + shade * np.array((0.45, 0.08, -0.45))
 
     def _close_gaps(self):
         """Wherever two squares don't meet, rock closes the gap."""
@@ -245,11 +309,39 @@ class Ground:
     def _close(self, x, y, edge, here, there):
         for k in range(POINTS):
             gap = max(abs(here[k] - there[k]), abs(here[k + 1] - there[k + 1]))
+            beside = (x + 1, y) if edge == "e" else (x, y + 1)
+            if gap > 0.02 and ((x, y) in self.terrain.ramps or beside in self.terrain.ramps):
+                self._wall(x, y, edge, (k, k + 1), here, there)
+                continue
             if gap > 0.02:
                 a, b = k / POINTS, (k + 1) / POINTS
                 ends = ((a, here[k]), (b, here[k + 1]), (b, there[k + 1]), (a, there[k]))
                 face = [(x + 1, v, y + c) if edge == "e" else (x + c, v, y + 1) for c, v in ends]
                 self.mesh.quad(face, TURF if gap < 0.3 else EARTH)
+
+    def _edge_slopes(self):
+        """The dark line that's drawn along both sides of a slope."""
+        ramps = self.terrain.ramps
+        for (x, y), (left, right) in ramps.items():
+            if not self._built(x, y):
+                continue
+            for beside, near, far in ((y - 1, 0, LINE), (y + 1, 1, 1 - LINE)):
+                if (x, beside) not in ramps:
+                    ends = (0, left, near), (1, right, near), (1, right, far), (0, left, far)
+                    face = [(x + i, tall + 0.012, y + z) for i, tall, z in ends]
+                    self.mesh.quad(face, self.dark[self.rock(x, y)], up=True)
+
+    def _wall(self, x, y, edge, ends, here, there):
+        """The rock under the side of a slope."""
+        strip, face, uv = self.rock(x, y), [], []
+        for k, row in ((ends[0], 0), (ends[1], 0), (ends[1], 1), (ends[0], 1)):
+            high, low = max(here[k], there[k]), min(here[k], there[k])
+            v, c = low if row else high, k / POINTS
+            face.append((x + 1, v, y + c) if edge == "e" else (x + c, v, y + 1))
+            uv.append(((strip + c * TILE) / SIZE[0], min((high - v + 0.35) * TILE, ROCK * TILE - 1) / SIZE[1]))
+        toward = 1 if here[ends[0]] + here[ends[1]] > there[ends[0]] + there[ends[1]] else -1
+        facing = (toward, 0.2, 0) if edge == "e" else (0, 0.2, toward)
+        self.mesh.add(face, unit(np.array(facing, float)), SOLID, WHITE, uv, part(strip, 0, TILE, ROCK * TILE))
 
     def _lay_sea(self):
         """The sea past the scene's own edge, square by square inside the box and then plain."""
@@ -351,6 +443,26 @@ class Stairs:
             uv = [((strip + 4 * c) / SIZE[0], v) for c, v in zip((k, k + 1, k + 1, k), down, strict=True)]
             facing = (-side, 0, 0) if self.way == "up" else (0, 0, -side)
             self.mesh.add(face, facing, SOLID, WHITE, uv, part(strip, 0, TILE, ROCK * TILE))
+
+
+def as_drawn(top, foot):
+    """A strip from a cliff that's drawn two squares tall: its two tiles, and the lower one over and over below them."""
+    foot = foot[: TILE - 2]  # without the dark line on the ground
+    rows = [top, foot]
+    while sum(map(len, rows)) < ROCK * TILE:
+        rows.append(rows[-1][::-1])
+    strip = np.concatenate(rows)[: ROCK * TILE].astype(float)
+    red, green, blue = np.moveaxis(strip[..., :3], 2, 0)
+    # the lip is lit from the front as well as from above: grass there would be brighter than the ground it grows on
+    strip[(green > red + 20) & (green > blue + 20), :3] *= 0.74, 0.76, 0.66
+    strip[..., 3] = 255
+    return strip.astype("u1")
+
+
+def _heat(tile):
+    """How red the least red twentieth of a tile is."""
+    art = tile.astype(int)
+    return float(np.quantile(np.where(art[..., 3] > 0, art[..., 0] - art[..., 2], 0), 0.05))
 
 
 def drawn_out(tile):

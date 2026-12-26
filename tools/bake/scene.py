@@ -28,7 +28,16 @@ class Scene:
             for f in ("plan.json", f"{self.name}.marks.json", f"{self.name}.height.json")
         )
         self.wide, self.deep = self.marks["size"]
-        self.marks = {"cliff_tiles": {}, "changes_of_height": [], **self.marks}
+        self.marks = {
+            "cliff_tiles": {},
+            "changes_of_height": [],
+            "falls": [],
+            "ramps": [],
+            "exact": False,
+            "cave": False,
+            "ways_out": [],
+            **self.marks,
+        }
         for what, rows in (("heights", height), ("ground", self.marks["ground"])):
             if [len(row) for row in rows] != [self.wide] * self.deep:
                 raise ValueError(f"The {what} must be {self.deep} rows of {self.wide} squares, the scene's size.")
@@ -40,7 +49,7 @@ class Scene:
 
     def _check(self):
         """Names cliffs, stairs and things that can't be built where the notes and layers put them, all at once."""
-        wrong = [] if self.layer("Sea") else ["there's no layer Sea"]
+        wrong = [] if self.layer("Sea") or self.marks["cave"] else ["there's no layer Sea"]
         for o in self.things:
             if not any(
                 (o["x"] + x, o["y"] + y) in self.layer(o["layer"]) for y in range(o["h"]) for x in range(o["w"])
@@ -54,8 +63,28 @@ class Scene:
                 wrong.append(f"the stairs at {x}, {y} climb {way}, and only {', '.join(WAYS)} can be built")
             elif change == "stairs" and (x, y) not in self.layer("Cliffs"):
                 wrong.append(f"the stairs at {x}, {y} have no tile on the layer Cliffs")
+        wrong += self._wrong_streams()
         if wrong:
             raise ValueError("The scene can't be built: " + "; ".join(wrong))
+
+    def _wrong_streams(self):
+        """What can't be built of the deep sea, lava, falls and slopes."""
+        wrong, lava = [], any("lava" in row for row in self.ground)
+        if self.layer("Deep sea") and not self.layer("Sea"):
+            wrong.append("there's a layer Deep sea but no layer Sea")
+        for fall in self.marks["falls"]:
+            x, y, what = fall["x"], fall["y"], fall.get("what")
+            lava |= what == "lava"
+            if what not in ("water", "lava"):
+                wrong.append(f"the fall at {x}, {y} pours {what}, and only water and lava can fall")
+            if not (0 <= x <= self.wide - fall["w"] and 0 <= y <= self.deep - fall["h"]):
+                wrong.append(f"the fall at {x}, {y} runs out of the scene")
+        for x, y, *_ in self.marks["ramps"]:
+            if not (0 <= x < self.wide and 0 <= y < self.deep):
+                wrong.append(f"the slope at {x}, {y} is outside the scene")
+        if lava and not self.layer("Lava"):
+            wrong.append("there's lava but no layer Lava, which gives it its picture")
+        return wrong
 
     def layer(self, name):
         """The tiles of a layer by square. A layer the scene doesn't have is empty."""

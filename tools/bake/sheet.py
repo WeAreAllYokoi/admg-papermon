@@ -6,10 +6,12 @@ from PIL import Image
 
 SIZE = np.array((2048, 1024))  # width and height in pixels
 TILE = 16
-ROWS = 14  # rows of ground squares: 32 to a row on the left, then 85 to a row on the right
+ROWS = 14  # rows of ground squares: 32 to a row on the left, then 85 to a row right of `SEAS`
 ROCK = 14  # squares of rock, one above the other: higher than any cliff
-STRIPS = 512, 1984, 2000, 2016, 2032  # where each kind of rock has its strip
+STRIPS = 512, 1920, 1936, 1952, 1968, 1984, 2000, 2016, 2032  # where each kind of rock has its strip
 GLASS, LAMP = (528, 0), (528, 16)  # a square of window glass and one of pale lamp glass
+SEAS = 528, 48  # the plain sea with the plain deep sea right beside it: light.glsl blends from one to the other
+MOLTEN = 528, 32  # the plain square of lava that light.glsl moves
 THINGS = 256  # the first row of pixels for things
 
 
@@ -27,7 +29,7 @@ class Sheet:
             row, column = divmod(len(self.squares), 32)
             if row >= ROWS:
                 row, column = divmod(len(self.squares) - ROWS * 32, 85)
-                column += 34
+                column += 35
             if row >= ROWS:
                 raise ValueError("The map has more kinds of ground square than the sheet has room for.")
             whole = Image.new("RGBA", (TILE, TILE))

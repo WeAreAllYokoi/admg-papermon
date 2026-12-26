@@ -6,6 +6,7 @@ import itertools
 
 import numpy as np
 
+import wild
 from buildings import BUILDINGS, PAINTED, House, sign, wear, whole
 from mesh import SOLID, Made
 from plants import bare, makers
@@ -14,6 +15,9 @@ from sheet import TILE
 SAME = {"Grey rock": "Rock"}  # one shape in two colours
 FEET = {  # half the width of a thing's soft shadow, or half its width and half its depth
     "Planter with a bush": (1.2, 0.75),
+    "Long planter": (1.7, 0.75),
+    "Wide planter": (1.8, 0.85),
+    "Bush with pink flowers": 0.7,
     "Flowers in a pot": 0.55,
     "Jungle tree": 1.3,
     "Boulder": 1.1,
@@ -24,7 +28,7 @@ FEET = {  # half the width of a thing's soft shadow, or half its width and half 
     "Log": (1.7, 0.7),
     "Tree stump": 1.5,
 }
-FAINT = {"Sprouts", "Blades of grass", "Small flowers"}  # too thin for a shadow
+FAINT = {"Sprouts", "Blades of grass", "Small flowers", "Meadow flowers"}  # too thin for a shadow
 STILL = {
     "Fence",
     "Bench",
@@ -32,8 +36,11 @@ STILL = {
     "Log",
     "Tree stump",
     "Planter with a bush",
+    "Long planter",
+    "Wide planter",
     "Cave mouth",
     "Blue cave mouth",
+    "Cave mouth in a cliff",
 }  # always one size and one way round
 BACK = {
     "Hibiscus": 0.85,
@@ -44,6 +51,9 @@ BACK = {
     "White rock in the sea": 1,
 }
 
+FEET |= wild.FEET
+BACK |= wild.BACK
+FAINT |= wild.FAINT
 
 HIDES = 4  # squares: a cliff about this high covers a player further north of it than a mark of 8 reaches
 
@@ -57,7 +67,7 @@ class Things:
 
     def __init__(self, ground, models):
         self.ground, self.scene, self.terrain, self.sheet = ground, ground.scene, ground.terrain, ground.sheet
-        self.make, self.worn, self.houses = makers(models), {}, {}
+        self.make, self.worn, self.houses = makers(models) | wild.makers(models), {}, {}
         self.placed, self.shadows, unknown = collections.defaultdict(list), [], set()
         self.shapes = {}
         for thing in self.scene.things:
@@ -83,7 +93,9 @@ class Things:
 
     def _name(self, o):
         if o["kind"] == "cave mouth":
-            return "Blue cave mouth" if self.scene.file_of(o) == "mound.png" else "Cave mouth"
+            if self.scene.file_of(o) == "mound.png":
+                return "Blue cave mouth"
+            return "Cave mouth in a cliff" if o["h"] == 2 and o["w"] == 3 else "Cave mouth"
         return SAME.get(o["name"], o["name"])
 
     def _in_sea(self, x, z):
@@ -112,16 +124,15 @@ class Things:
                 house = wear(house, picture, filled, self.sheet.add(filled))
             self.houses[file] = house
         foot = 0
-        if (
-            o["kind"] == "building"
-        ):  # it stands where its picture's foot is: some pictures stop short of their bottom square
+        if o["kind"] == "building":
+            # it stands where its picture's foot is: some pictures stop short of their bottom square
             solid = np.nonzero((self.scene.picture(o)[..., 3] == 255).any(1))[0]
             foot = (solid.max() + 1) / TILE - o["h"]
             self.shadows.append((middle, front - 1.0, (o["w"] / 2 + 1.4, 1.7), 0.7))
         elif o["kind"] == "lamp":
             self.shadows.append((middle, front - 0.55, 0.75, 0.75))
         else:
-            self.shadows.append((middle, front - 0.8, o["w"] * 0.9, 0.7))
+            self.shadows.append((middle, front - 0.5 * min(o["h"], 2), (o["w"] * 0.7, min(o["h"], 2) * 0.55), 0.7))
         out = 0 if o["kind"] == "lamp" else -0.04
         self._merge(self.houses[file], (o["x"], self.terrain.at(middle, front - 0.5), front + out + foot))
 
@@ -145,7 +156,7 @@ class Things:
         chance = 0 if name in STILL else some(o["x"], front)
         wet = self._in_sea(x, front - 1)
         z, reach = front - BACK.get(name, 0.55), 0
-        if name.endswith("ave mouth"):
+        if o["kind"] == "cave mouth":
             z, reach = front + (0.12 if (int(x), front - 1) in self.terrain.cliffs else -0.75), 0.6
         shape = f"{name} in the sea" if wet and name in ("Rock", "Boulder") else name
         forms, at = self._wear(o, shape)
@@ -162,7 +173,10 @@ class Things:
         picture = bare(self.scene.picture(o))
         look = name, picture.shape, picture.tobytes()
         if look not in self.worn:
-            worn, made = self.make[name](picture)
+            try:
+                worn, made = self.make[name](picture)
+            except ValueError as problem:
+                raise ValueError(f"{o['name']} at {o['x']}, {o['y']} can't be shaped: {problem}") from problem
             keys = []
             for shape in made:
                 keys.append(len(self.shapes))
@@ -190,7 +204,7 @@ def in_front(ground):
         if place and (x, y) not in ground.terrain.stairs:
             squares.append(((x, y), 4 if height[y, x] - height[max(y - 1, 0), x] > HIDES else 8))
     for o in scene.things:
-        if o["kind"] not in ("flat", "bridge", "boat"):
+        if o["kind"] not in ("flat", "bridge"):
             here = itertools.product(range(o["x"], o["x"] + o["w"]), range(o["y"], o["y"] + o["h"]))
             squares += [(q, 4 if o["kind"] == "building" else 8) for q in here]
     for (x, y), mark in squares:

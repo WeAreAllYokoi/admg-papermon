@@ -37,11 +37,22 @@ is `[x, y, sheet, column, row]`.
 The marks are what makes the 3D right, because a flat picture doesn't say what stands up:
 
 - `size`: the scene's width and height in squares.
-- `ground`: what each square is, row by row. `water` lies at the sea's height, except a pond in raised
-  ground, which lies level with it. `dark grass`, `sand`, `dirt`, `snow` and any name with `rock` in it say which ground
-  runs on behind a cliff's edge. Behind any other, the cliff's square shows its own.
+- `ground`: what each square is, row by row. `water` lies at the sea's height, except a pond in raised ground, which
+  lies level with it. `high water` is a stream or pool as high as the land it's on, `lava` moves and glows, and `ice`
+  mirrors. `dark grass`, `sand`, `desert sand`, `dry earth`, `tan earth`, `dirt`, `snow` and any name with `rock` in it
+  say which ground runs on behind a cliff's edge. Behind any other, the cliff's square shows its own.
 - `cliff_tiles`: for each cliff picture, what each tile is. The key is `column,row`, and the names are listed further
   down.
+- `exact`: `true` if the heights are real ones, in squares. Without it, a cliff counts as one step and gets its height
+  from how tall it's drawn.
+- `falls`: water or lava that pours over a cliff inside the scene, as
+  `{"x": 42, "y": 27, "w": 3, "h": 3, "what": "water"}`: the left end of its lip, its width, the rows it's drawn over,
+  and `water` or `lava`.
+- `ramps`: slopes along the end of a cliff, square by square, as `[x, y, left, right]`: the heights of the square's left
+  and right edge.
+- `cave`: `true` for a cave. It gets the light of Papermon's caves, and needs no `Sea`. `ways_out` lists the points
+  where daylight comes in, as `[x, y]`: `[5.5, 29.5]` is the middle of a square. The light of
+  a way out, lava, water or ice fades above a height of one square and is gone at two.
 - `changes_of_height`: stairs, as `[x, y, "stairs", "up"]`. The last word says which way they climb: `up`, `left` or
   `right`. Each square of stairs has its tile on the layer `Cliffs`.
 - `objects`: everything that stands on the ground, with its `name`, `kind`, `layer`, `x`, `y`, `w` and `h`.
@@ -50,10 +61,13 @@ A scene without cliffs or stairs can leave out `cliff_tiles` and `changes_of_hei
 
 ### Layers
 
-The ground is drawn from these layers, the lowest first: `Sea`, `Sand`, `Grass`, `Dark grass`, `Snow`, `Rock ground`,
-`Rock edges`, `Paths`, `Paving`, `Road` and `Garden paths`. `Sea` has to be there, and every square needs a tile on at
-least one of them. `Cliffs` holds cliffs and stairs. `Shadows` is left out, because the light casts its own. Any other
-layer is for things, and an object has to name it. To add a ground layer, put its name in `LAYERS` in `ground.py`.
+These layers are ground, drawn in the order `plan.json` lists them: `Sea`, `Deep sea`, `Sand`, `Grass`, `Dark grass`,
+`Jungle floor`, `Snow`, `Ice`, `Rock ground`, `Rock edges`, `Desert sand`, `Dry earth`, `Tan earth`, `Paths`, `Paving`,
+`Road`, `Garden paths`, `Trails`, `River`, `Red rock` and `Lava`. `Sea` has to be there, except in a cave, and every
+square needs a tile on at least one of them. `Deep sea` needs `Sea` too, and shows where nothing is drawn over it. All
+lava moves the most evenly hot tile of the layer `Lava`, so a scene with lava needs one there. `Cliffs` holds cliffs
+and stairs. `Shadows` is left out, because the light casts its own. Any other layer is for things, and an object has to
+name it. To add a ground layer, put its name in `LAYERS` in `ground.py`.
 
 ### Cliff tiles
 
@@ -61,7 +75,8 @@ layer is for things, and an object has to name it. To add a ground layer, put it
   `bottom-right corner`.
 - Its front: `front face`, or a name with `front face` in it. One that ends in `left end` or `right end` is a corner. If
   a picture has `front face 3 squares tall, row 1 from the top, middle` and the same for row 2, its rock is taken from
-  those.
+  those. If it has `front face 2 squares tall, row 1 from the top` and row 2, cliffs look as those two are drawn, with
+  the grass or snow on their edge.
 - Corners that turn inwards: `inner corner, lower ground to the bottom left`, and the same with `bottom right`, `top
   left` and `top right`.
 - No cliff of their own: `floor`, and any name that starts with `stairs` or `cave mouth`.
@@ -80,15 +95,30 @@ picture with `snow` in its name is never taken for water.
 | `flat` | Lies on the ground |
 | `cave mouth` | Becomes an opening in the cliff: blue if its picture is `mound.png` |
 
-Any other kind, such as `tree` or `rock`, is only a word for you to read. `name` picks the shape, except for buildings
-and lamps, which go by their picture's file.
+Any other kind, such as `tree` or `rock`, is only a word for you to read.
 
 The cliffs' real heights come from how tall they're drawn: a face two squares high stands higher than a face of one.
 
 ## Shapes
 
-`plants.py` has a shape for each plant, rock and small thing, by the name in the marks. `buildings.py` has one for each
-building and lamp, by its picture's file. Most wear the pixels of their own picture. If the scene has something without
-a shape, the tool stops and names it. Bridges and boats have none.
+Plants, rocks and small things get their shape by the name in the marks. Buildings, lamps and street furniture
+get theirs by their picture's file. If the scene has something without a shape, the tool stops and names it. Bridges
+have none. The names are listed in `makers`, in `wild.py` and `plants.py`.
+
+The trees and palms in `wild.py` can have pictures of any height: the crown and the trunk are looked for in the same
+parts of each. If one of those parts is clear, or has only the colour of the ground round the foot, the tool stops and
+names the tree. A trunk has to be redder than it's green or blue.
+
+| File | What it has shapes for |
+|---|---|
+| `wild.py` | Wild land: great trees, palms, ferns, flower beds, water plants, cacti, snowy trees, rocks and beach finds |
+| `plants.py` | Other plants and rocks, benches, umbrellas and small things |
+| `falls.py` | Waterfalls and lava falls |
+| `forms.py` | The bare forms that `plants.py` and `wild.py` dress in their pictures |
+| `buildings.py` | A beach village: a shop, a school, a healing center, houses and lamps |
+
+`House` in `buildings.py` has what buildings are made with: walls, roofs, blocks, posts and rims. To add a building,
+write a function that puts it together and list it under its picture's file. Most shapes wear the pixels of their own
+picture.
 
 Run the tests with `python -m unittest discover tools/bake`.

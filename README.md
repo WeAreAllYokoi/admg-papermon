@@ -19,9 +19,9 @@ Please visit the original:
 
 Thanks also to Petya Bouianov, whose Emerald voxel mod gives Hoenn its buildings and heights.
 
-Papermon's files are kept here unchanged. A few are adjusted as they're loaded: the circle of light in dark caves, and the colours of Hoenn's
-flowers and chairs. The mod adds what Papermon needs to run in ADMG-101: a renderer for the game window, a one-time setup that builds every
-map from the player's own game, and Hoenn. Any mistakes in that are ours, not Nexhas28's.
+Papermon's files are kept here unchanged. A few are adjusted as they're loaded: the circle of light in dark caves, the colours of Hoenn's
+flowers and chairs, and the light, which can also draw lava. The mod adds what Papermon needs to run in ADMG-101: a renderer for the game
+window, a one-time setup that builds every map from the player's own game, and Hoenn. Any mistakes in that are ours, not Nexhas28's.
 
 ## What it does
 

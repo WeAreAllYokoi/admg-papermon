@@ -10,10 +10,13 @@ import numpy as np
 from PIL import Image
 
 import bake
+import buildings
 import field
+import wild
+from buildings import House
 from ground import Ground
 from scene import Scene
-from sheet import Sheet
+from sheet import GLASS, LAMP, MOLTEN, SEAS, Sheet
 from terrain import Terrain, place_of
 
 WIDE, DEEP = 40, 30
@@ -198,8 +201,16 @@ class BakeTest(unittest.TestCase):
         def tile_name(_plan, marks, _height):
             marks["cliff_tiles"]["cliffs.png"]["0,0"] = "topp edge"
 
-        def lava(plan, _marks, _height):
-            plan["layers"].append(dict(name="Lava", cells=[cell(20, 20, 3)]))
+        def fog(plan, _marks, _height):
+            plan["layers"].append(dict(name="Fog", cells=[cell(20, 20, 3)]))
+
+        def deep_cave(plan, marks, _height):
+            layer(plan, "Sea").clear()
+            plan["layers"].append(dict(name="Deep sea", cells=[cell(1, 1, 0)]))
+            marks["cave"] = True
+
+        def falls(fall):
+            return lambda _plan, marks, _height: marks.update(falls=[fall])
 
         cases = {
             "layer Sea": without("Sea"),
@@ -212,7 +223,14 @@ class BakeTest(unittest.TestCase):
             "topp edge": tile_name,
             "The heights must be 30 rows of 40": lambda _p, _m, h: h.pop(),
             "cliff tile at 40, 9 is outside": lambda p, _m, _h: layer(p, "Cliffs").append([40, 9, 2, 0, 0]),
-            "Lava": lava,
+            "Fog": fog,
+            "no layer Sea": deep_cave,
+            "no layer Lava": lambda _p, m, _h: m["ground"][20].__setitem__(20, "lava"),
+            "pours None": falls(dict(x=14, y=13, w=2, h=3)),
+            "pours Lava": falls(dict(x=14, y=13, w=2, h=3, what="Lava")),
+            "fall at 39, 13 runs out": falls(dict(x=39, y=13, w=2, h=3, what="water")),
+            "slope at 40, 13 is outside": lambda _p, m, _h: m.update(ramps=[[40, 13, 1, 0.5]]),
+            "slope at -1, 13 is outside": lambda _p, m, _h: m.update(ramps=[[-1, 13, 1, 0.5]]),
         }
         for message, change in cases.items():
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
@@ -229,6 +247,204 @@ class BakeTest(unittest.TestCase):
         scene = self.scene(change=red)
         ground = Ground(scene, Terrain(scene), Sheet(), (0, 0, WIDE, DEEP))
         self.assertNotIn((15, 8), ground.behind)
+
+    def test_every_building_can_be_drawn(self):
+        """Each shape has its foot at the ground and faces the mod can light."""
+        for file, build in buildings.BUILDINGS.items():
+            with self.subTest(file):
+                house = House((0, 0))
+                build(house)
+                corners, triangles = house.arrays()
+                self.assertTrue(np.isfinite(corners).all())
+                self.assertEqual(triangles.max(), len(corners) - 1)
+                self.assertLess(abs(corners[:, 1].min()), 0.15)
+                self.assertGreater(corners[:, 1].max(), 0.4)
+                faces = corners[triangles.reshape(-1, 3)]
+                a, b, c = faces[:, 0, :3], faces[:, 1, :3], faces[:, 2, :3]
+                seen = np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-6
+                self.assertTrue(np.allclose(np.linalg.norm(faces[seen][..., 5:8], axis=2), 1, atol=0.01))
+
+    def test_exact_heights_are_kept(self):
+        def exact(_plan, marks, height):
+            marks["exact"] = True
+            height[:] = [[2.55 * h for h in row] for row in height]
+
+        self.assertAlmostEqual(Terrain(self.scene(change=exact)).at(15.5, 10.5), 2.55, places=3)
+
+    def test_feet_follow_a_slope(self):
+        """From the hill's height to the grass over four squares, with rock under the slope's sides."""
+
+        def slope(_plan, marks, _height):
+            marks["exact"] = True
+            marks["ramps"] = [[21 + k, y, 1 - k / 4, 0.75 - k / 4] for k in range(4) for y in (12, 13, 14)]
+
+        scene = self.scene(change=slope)
+        line = [Terrain(scene).stand(21 + k / 2, 13.5) for k in range(8)]
+        np.testing.assert_allclose(line, [1 - k / 8 for k in range(8)], atol=0.01)
+        corners = np.frombuffer(self.built(scene, "ISLE")["VERT"], "f4").reshape(-1, 16)
+        side = corners[(abs(corners[:, 2] - 15) < 0.01) & (corners[:, 0] > 21.1) & (corners[:, 0] < 22)]
+        self.assertGreater(side[:, 1].max(), 0.7)
+        self.assertEqual(side[:, 1].min(), 0)
+
+    def test_river_falls_from_a_hill(self):
+        """A stream on a hill lies at the hill's height, and falls to the grass over its edge."""
+        for what, name, kind in (("water", "River", 17), ("lava", "Lava", 42)):
+
+            def stream(plan, marks, _height, what=what, name=name):
+                cells = [cell(x, y, 0) for x in (14, 15) for y in range(10, 15)]
+                plan["layers"].insert(2, dict(name=name, cells=cells))
+                for x, y, *_ in cells:
+                    marks["ground"][y][x] = "lava" if what == "lava" else "high water"
+                marks["exact"], marks["falls"] = True, [dict(x=14, y=13, w=2, h=3, what=what)]
+
+            with self.subTest(what):
+                blocks = self.built(self.scene(change=stream), "ISLE")
+                corners = np.frombuffer(blocks["VERT"], "f4").reshape(-1, 16)
+                sheet = corners[corners[:, 8] == kind]
+                self.assertAlmostEqual(float(sheet[:, 1].max()), 1, delta=0.05)
+                self.assertAlmostEqual(float(sheet[:, 1].min()), 0, delta=0.05)
+                level = corners[(corners[:, 8] == (41 if what == "lava" else 2)) & (corners[:, 1] > 0.5)]
+                self.assertEqual({round(float(y), 2) for y in level[:, 1]}, {1})
+
+    def test_a_map_has_only_its_own_falls(self):
+        """A fall further off than the land round a map isn't built with it."""
+
+        def fall(plan, marks, _height):
+            plan["layers"].insert(2, dict(name="River", cells=[cell(x, y, 0) for x in (14, 15) for y in range(10, 15)]))
+            marks["exact"], marks["falls"] = True, [dict(x=14, y=13, w=2, h=3, what="water")]
+
+        scene = self.scene(change=fall)
+        for left, falls in ((0, True), (20, False)):
+            ground = Ground(scene, Terrain(scene), Sheet(), (left, 0, left + 20, DEEP))
+            self.assertEqual((ground.mesh.arrays()[0][:, 8] == 17).any(), falls)
+
+    def test_land_covers_the_deep_sea(self):
+        def deep(plan, _marks, _height):
+            plan["layers"].insert(
+                1, dict(name="Deep sea", cells=[cell(x, y, 0) for x in range(WIDE) for y in range(DEEP)])
+            )
+
+        corners = np.frombuffer(self.built(self.scene(change=deep), "ISLE")["VERT"], "f4").reshape(-1, 16)
+        sea = corners[corners[:, 8] == 19]
+        self.assertTrue(len(sea))
+        self.assertFalse(((sea[:, 0] > 3) & (sea[:, 0] < WIDE - 3) & (sea[:, 2] > 3) & (sea[:, 2] < DEEP - 3)).any())
+
+    def test_edge_over_the_deep_sea_keeps_its_drawing(self):
+        """On raised ground, the water under a half-clear edge gives way to plain ground, and the edge stays."""
+
+        def coast(plan, marks, height):
+            plan["layers"].insert(1, dict(name="Deep sea", cells=[cell(20, 20, 0)]))
+            plan["layers"].insert(
+                2, dict(name="Rock edges", cells=[[20, 20, 3, 7, 0], *(cell(x, 25, 3) for x in (5, 6))])
+            )
+            layer(plan, "Grass").remove(cell(20, 20, 1))
+            marks["exact"], height[20][20] = True, 1
+
+        scene = self.scene(change=coast)
+        edge = np.array(scene.art[3])
+        edge[:8, 112:], edge[8:, 112:] = (200, 40, 40, 255), 0
+        scene.art[3] = Image.fromarray(edge)
+        sheet = Sheet()
+        x, y = Ground(scene, Terrain(scene), sheet, (0, 0, WIDE, DEEP)).look[20, 20][1:]
+        self.assertEqual(sheet.image.getpixel((x + 8, y + 2)), (200, 40, 40, 255))
+
+    def test_ground_squares_leave_the_fixed_ones_alone(self):
+        class Plain:
+            def tile(self, _key):
+                return Image.new("RGBA", (16, 16), (255, 0, 0, 255))
+
+        sheet, places = Sheet(), set()
+        with self.assertRaisesRegex(ValueError, "more kinds of ground square"):
+            for i in range(10000):
+                places.add(sheet.square(Plain(), ((i,),)))
+        self.assertFalse(places & {GLASS, LAMP, MOLTEN, SEAS, (SEAS[0] + 16, SEAS[1])})
+
+    def test_two_row_cliff_looks_as_it_is_drawn(self):
+        """The rock is its upper tile and then its lower one, without the dark line on the ground."""
+
+        def pair(_plan, marks, _height):
+            named = marks["cliff_tiles"]["cliffs.png"]
+            named["5,0"], named["0,0"] = [f"front face 2 squares tall, row {k} from the top" for k in (1, 2)]
+
+        def tiles(plan, marks, height):
+            pair(plan, marks, height)
+            for q in layer(plan, "Cliffs"):
+                q[3] = 5 if q[1] < 14 else 0
+
+        scene = self.scene(change=tiles)
+        sheet = Sheet()
+        Ground(scene, Terrain(scene), sheet, (0, 0, WIDE, DEEP))
+        left = next(iter(sheet.strips.values()))
+        rock = np.asarray(sheet.image)[:32, left : left + 16, :3]
+        np.testing.assert_array_equal(rock[:16], scene.pixels((2, 5, 0))[..., :3])
+        np.testing.assert_array_equal(rock[16:30], scene.pixels((2, 0, 0))[:14, :, :3])
+
+    def test_cave_has_its_own_light(self):
+        def cave(plan, marks, _height):
+            layer(plan, "Sea").clear()
+            layer(plan, "Grass")[:] = [cell(x, y, 1) for x in range(WIDE) for y in range(DEEP)]
+            marks["ground"] = [["grass"] * WIDE for _ in range(DEEP)]
+            for x, y, kind in ((10, 25, "high water"), (30, 20, "lava"), (31, 20, "lava")):
+                marks["ground"][y][x] = kind
+            plan["layers"].append(dict(name="Lava", cells=[cell(x, 20, 2) for x in (30, 31)]))
+            marks["cave"], marks["exact"], marks["ways_out"] = True, True, [[5.5, 29.5]]
+
+        blocks = self.built(self.scene(change=cave), "CAVE")
+        meta = json.loads(blocks["META"])
+        self.assertEqual((meta["cave"], meta["outdoor"], meta["lit"]), (True, False, True))
+        lights = np.frombuffer(blocks["GLOW"], "f4").reshape(-1, 8)
+        self.assertEqual(lights[:, 4:6].tolist(), [[29.5 * 6, 53.5 * 6], [55 * 6, 44.5 * 6], [34.5 * 6, 49.5 * 6]])
+
+    def test_every_wild_thing_can_be_drawn(self):
+        """Each shape reaches the ground, shows only its own picture, and has faces the mod can light."""
+
+        class OneCard:
+            def read(self, count, *box):
+                corners = np.zeros((3, 16), "f4")
+                corners[:, :3], corners[:, 6], corners[:, 15] = [(0, 0, 0), (1, 0, 0), (0, 1, 0)], 1, 1
+                return corners, np.arange(3, dtype="u4")
+
+        for wide, high in ((16, 32), (32, 32), (48, 64), (80, 80)):
+            picture = np.zeros((high, wide, 4), "u1")
+            picture[:, : wide // 2], picture[:, wide // 2 :] = (150, 100, 60, 255), (60, 160, 70, 255)
+            for name, make in wild.makers(OneCard()).items():
+                if wide == 16 and name != "Dead tree":
+                    continue
+                with self.subTest(name, wide=wide):
+                    worn, shapes = make(picture)
+                    for corners, triangles in shapes:
+                        self.assertTrue(np.allclose(np.linalg.norm(corners[:, 5:8], axis=1), 1, atol=0.01))
+                        self.assertTrue(np.isfinite(corners).all())
+                        self.assertLess(triangles.max(), len(corners))
+                        self.assertLess(abs(corners[:, 1].min()), 0.95)
+                        self.assertLessEqual(corners[:, 4].max(), worn.shape[0] / 16 + 0.01)
+
+    def test_fruit_and_blossoms_hang_where_they_are_drawn(self):
+        """Each spot of colour in a crown becomes one fruit or blossom, and leaves take its place in the picture."""
+        trees = {"Great tree with yellow fruit": (236, 206, 34), "Tree with red fruit": (226, 48, 44)}
+        trees["Tree with pink flowers"] = (255, 158, 206)
+        make = wild.makers(None)
+        for name, colour in trees.items():
+            with self.subTest(name):
+                bare = np.zeros((80, 80, 4), "u1")
+                bare[:, :], bare[62:, 30:50] = (60, 160, 70, 255), (150, 100, 60, 255)
+                sizes = []
+                for spots in ((), ((20, 20),), ((20, 20), (40, 56))):
+                    picture = bare.copy()
+                    for y, x in spots:
+                        picture[y - 2 : y + 2, x - 2 : x + 2, :3] = colour
+                    worn, ((corners, _),) = make[name](picture)
+                    self.assertFalse((worn[:60, :, :3] == colour).all(2).any())
+                    sizes.append(len(corners))
+                self.assertGreater(sizes[1], sizes[0])
+                self.assertEqual(sizes[2] - sizes[1], sizes[1] - sizes[0])
+
+    def test_tree_without_a_trunk_is_named(self):
+        def clear(plan, _marks, _height):
+            layer(plan, "Rocks")[2:] = []
+
+        with self.assertRaisesRegex(ValueError, "Leafy tree at 25, 20 can't be shaped: pixel rows"):
+            self.built(self.scene(thing("Leafy tree", "tree", 25, 20), change=clear), "ISLE")
 
     def test_unknown_thing_is_named(self):
         with self.assertRaisesRegex(ValueError, "Windmill"):
