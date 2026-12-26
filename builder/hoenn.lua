@@ -36,6 +36,9 @@ end
 local SECRET = {[0x026] = true, [0x036] = true}
 -- Islands under open sky that the game counts as indoors
 local ISLANDS = {EM_BIRTH_ISLAND_EXTERIOR = true, EM_FARAWAY_ISLAND_ENTRANCE = true, EM_FARAWAY_ISLAND_INTERIOR = true, EM_NAVEL_ROCK_EXTERIOR = true}
+-- Entrances to caves in a tileset's own rock, and the wall whose colours the arch round them has
+local CAVES = {general__lavaridge = {[0x25E] = 0x274}, general__fallarbor = {[0x261] = 0x265, [0x34F] = 0x269}, general__fortree = {[0x2AF] = 0x07C},
+  general__sootopolis = {[0x221] = 0x2E1}}
 -- The single trees in Mossdeep and on Birth Island, three blocks wide and three high: Papermon's tree again, larger. `root` has the block at
 -- the middle of the foot, and how far into it the trunk stands. The other blocks get the ground the tree hides, where
 -- the voxel mod doesn't put grass already.
@@ -503,6 +506,27 @@ function M.claim(cells)
    if whole then four.ground=other and other.ground;found[#found+1]=four end
   end
  end
+ -- A cave's entrance and the arch over it are wall like the blocks beside them. Papermon's own arch stands in front of it. The voxel mod
+ -- makes two flat steps of them, and the entrance is a slit that's open at the top.
+ local GREY={[0x079]=0x079,[0x091]=0x091}
+ local MOUTH={general__lavaridge={[0x25E]={0x256,0x274}},general__fallarbor={[0x261]={0x259,0x265},[0x34F]={0x347,0x269}},general__fortree={[0x2AF]={0x2A7}},
+  general__sootopolis={[0x221]={0x25B,0x2E1}}}
+ for _,c in pairs(cells)do local up,own=c.pair:sub(1,9)=='general__' and cells[key(c.cx,c.cy-1)],(MOUTH[c.pair] or {})[c.mid]
+  local front=cells[key(c.cx,c.cy+1)]
+  -- Where the height map has no rock, as on Route 131 once Sky Pillar is there, the entrance stays as it is
+  if up and front and (c.mid==0x0A7 and (up.mid==0x09F or up.mid==0x064) or own and up.mid==own[1]) and (c.base or 0)>(front.base or 0) then
+   local wall=own and own[2]
+   for _,q in ipairs({c,up})do
+    local n,o=cells[key(q.cx-1,q.cy)],cells[key(q.cx+1,q.cy)]
+    if not (n and n.shape and n.shape.kind=='cliff') then n=o end
+    if n and n.shape and n.shape.kind=='cliff' then
+     q.mid=wall or GREY[n.mid] or 0x07C;q.shape=setmetatable({},{__index=n.shape})
+     q.collision=7;q.object,q.objectTop,q.objectOwner=nil,nil,nil
+     if q.floor then local f={};for k,v in pairs(q.floor)do f[k]=v end;f.object=nil;q.floor=f end
+    elseif q.mid==0x256 then q.mid=0x274 end
+   end
+  end
+ end
  -- Lilycove's walls with a shoal beside them and sea behind are the plain walls
  for _,c in pairs(cells)do if c.pair=='general__lilycove' and (c.mid==0x1FA or c.mid==0x1FB) then c.mid=c.mid==0x1FA and 0x17A or 0x17C end end
  -- The lower blocks of a boulder in the sea are a bigger rock's corners too, with that rock beside or above them
@@ -958,7 +982,7 @@ function M.claim(cells)
     -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
     local hidden = {}
     m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets, m.vines, m.bridges, m.subs, m.flags = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
-    m.big = {}
+    m.big, m.mouths = {}, {}
     local big = BIG[raw.pair]
     for i = 1, w * raw.height do
       local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
@@ -976,6 +1000,8 @@ function M.claim(cells)
       end
       if big and big[mid] then hidden[i - 1] = big[mid] end
       if big and big.root[mid] then m.big[#m.big + 1] = {x + big.root[mid], y} end
+      local cave = raw.pair:sub(1, 9) == 'general__' and (mid == 0x0A7 and 0x07C or (CAVES[raw.pair] or {})[mid])
+      if cave then m.mouths[#m.mouths + 1] = {x, y, cave, mid} end
       -- The game's level 15: whoever comes keeps the level they had, on the bridge or below it
       if bit.rshift(blocks[i], 12) == 15 then m.bridges[#m.bridges + 1] = {x, y} end
       if SECRET[mid] and raw.pair:sub(1, 9) == 'general__' then m.secrets[#m.secrets + 1] = {x, y} end
@@ -2114,6 +2140,10 @@ local HEIGHTS = {
 -- Places where the voxel mod's height map isn't what the game draws: a cell and how high it is, in the map's own words (a level, or the way a
 -- slope rises, from and to)
 local LEVELS = {
+  -- The wall round a doorway goes on over it
+  EM_MAGMA_HIDEOUT_2F_3R = {{16, 0, '11'}, {16, 1, 'N10:11'}},
+  EM_MAGMA_HIDEOUT_3F_1R = {{21, 8, 'N4:5'}, {21, 9, 'N3:4'}},
+  EM_MAGMA_HIDEOUT_4F = {{46, 6, 'N6:7'}, {46, 7, 'N5:6'}},
   -- Boulders stand on level ground, and the slopes beside four of them are whole
   EM_MAGMA_HIDEOUT_1F = {{32, 6, '2'}, {33, 6, '2'}, {32, 7, '2'}, {33, 7, '2'}, {29, 14, '2'}, {30, 14, '2'}, {29, 15, '2'}, {30, 15, '2'},
     {7, 25, '2'}, {8, 25, '2'}, {7, 26, '2'}, {8, 26, '2'}, {13, 25, '2'}, {14, 25, '2'}, {13, 26, '2'}, {14, 26, '2'},
@@ -2549,12 +2579,16 @@ function P.build(id, module, padX, padZ, folder)
   local flights, flown = Made.planFlights(cellAt, ground, slot, x0, x1, z0, z1)
   local banked = {}
   for _, ledge in ipairs(ledges and ledges.list or EMPTY) do banked[key(ledge.x, ledge.z)] = ledge end
+  local entered = {}
   function g:surface(x, z)
     -- Whoever is in a hot spring stands on its floor, 8 pixels of them under the water, as the game draws them
     local c, bank = g.cells[g.key(floor(x + .5), floor(z + .5))], banked[key(floor(x + .5), floor(z + .5))]
     -- On a stone, whoever is there stands on its top
     if stood[key(floor(x + .5), floor(z + .5))] then return (bank and bank.y or ground(x * 16 + 8, z * 16 + 12)) + Made.STONE_HIGH end
     if bank then return bank.y end
+    -- The way into a cave is level, though the wall over it isn't
+    local mouth = entered[key(floor(x + .5), floor(z + .5))]
+    if mouth then return mouth end
     local at, here = ground(x * 16 + 8, z * 16 + 12), cellAt(floor(x + .5), floor(z + .5))
     if here and here.pair == 'general__mauville' and ROADSIDE[here.mid] and at > ROAD_HIGH - .1 then return at - ROAD_HIGH end
     return at - (c and c.beh == 0x28 and .665 or 0)
@@ -3951,6 +3985,19 @@ function P.build(id, module, padX, padZ, folder)
       end
     end
   end
+  local mouths = {}
+  for name, at in pairs(placed) do
+    for _, mouth in ipairs(voxel.mapOf(name).mouths) do
+      local x, z = mouth[1] + at.x, mouth[2] + at.y
+      -- Only where the voxel mod has a wall now
+      if x >= x0 and x <= x1 and z >= z0 and z <= z1 and cellAt(x, z) and cellAt(x, z).mid ~= mouth[4] then
+        local y = ground(x * 16 + 8, z * 16 + 20)
+        mouths[#mouths + 1], entered[key(x, z)] = {x = x, z = z, y = y, mid = mouth[3]}, y
+      end
+    end
+  end
+  table.sort(mouths, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end)
+  for _, s in ipairs(mouths) do s.wall = slot((cellAt(s.x, s.z) or l).pair, s.mid, 0) end
   for name, at in pairs(outdoor and placed or EMPTY) do
     for _, big in ipairs(voxel.mapOf(name).big) do
       local x, z = big[1] + at.x, big[2] + at.y
@@ -4236,6 +4283,13 @@ function P.build(id, module, padX, padZ, folder)
   Made.makeStones(g, m, stones)
   Made.makeMounds(g, m, mounds)
   Made.makeSigns(g, m, signs)
+  for _, s in ipairs(mouths) do
+    local wall = s.wall
+    local from = {sampleOr = function() return wall.u, wall.v end}
+    -- Emerald's entrances are taller than FireRed's. Where the step has room for that, so is the arch.
+    local step = ((cellAt(s.x, s.z) or EMPTY).base or 0) / 16 - s.y
+    module('archway')(m, from, s.x, s.z, s.mid, wall.pair, step > 1.5 and 1.45 or 1, 0, 1, s.y)
+  end
   Made.makeVines(m, vines)
   Made.makeFlags(m, flags)
   Made.makeSubs(g, m, subs)
