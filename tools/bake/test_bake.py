@@ -439,6 +439,22 @@ class BakeTest(unittest.TestCase):
                 self.assertGreater(sizes[1], sizes[0])
                 self.assertEqual(sizes[2] - sizes[1], sizes[1] - sizes[0])
 
+    def test_plants_that_move_have_a_kind_that_does(self):
+        """Flowers and crowns sway, and lilies float. A trunk stands still."""
+        picture = np.zeros((64, 48, 4), "u1")
+        picture[:, :], picture[47:, 16:32], picture[8:16, 8:16] = (
+            (60, 160, 70, 255),
+            (150, 100, 60, 255),
+            (220, 60, 60, 255),
+        )
+        kinds = {"Red flowers": {43}, "Snowy tree": {0, 44}, "Autumn tree": {0, 44}, "Water lilies": {45}}
+        kinds["Lily pad with a flower"] = {45}
+        make = wild.makers(None)
+        for name, expected in kinds.items():
+            with self.subTest(name):
+                _, ((corners, _),) = make[name](picture)
+                self.assertEqual(set(corners[:, 8].astype(int).tolist()), expected)
+
     def test_tree_without_a_trunk_is_named(self):
         def clear(plan, _marks, _height):
             layer(plan, "Rocks")[2:] = []

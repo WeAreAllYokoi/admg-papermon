@@ -8,6 +8,8 @@ import numpy as np
 # The kinds of surface that light.glsl knows and this tool uses
 TINT, SOLID, LEAF, WATER, FAN, GROUND, WALL, FOAM, PANE = -1, 0, 1, 2, 3, 5, 10, 13, 14
 DEEP, ICE, LAVA, LAVA_FALL = 19, 25, 41, 42
+# Solids that move: flowers and the crowns of trees that sway, and leaves that float
+FLOWER, CROWN, AFLOAT = 43, 44, 45
 TAU = 2 * math.pi
 WHITE = np.ones(3)
 

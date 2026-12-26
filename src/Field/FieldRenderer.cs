@@ -32,7 +32,7 @@ internal sealed class FieldRenderer : IDisposable
     public FieldRenderer(RD device, Func<string, string> source)
     {
         Gpu = new Gpu(device);
-        string light = Lava.Into(Level(Open(source("light.glsl"))));
+        string light = Breeze.Into(Lava.Into(Level(Open(source("light.glsl")))));
         var scene = Make("light", light, true);
         (_scene, _cutout) = (new Pass(Gpu, scene), new Pass(Gpu, scene));
         _light = new Pass(Gpu, Make("sun", light, true, "SUN_PASS"));
@@ -88,15 +88,7 @@ internal sealed class FieldRenderer : IDisposable
                 ("eye.y=-eye.y;", "eye.y=2.*mirrorLevel*camera.w-eye.y;"),
                 ("    if (k==26.) discard;\n", "    if (k==26. || mirrorLevel!=0. && k!=4. && worldPos.y<mirrorLevel-.02) discard;\n"),
             ];
-            string text = light.Replace("\r\n", "\n", StringComparison.Ordinal);
-            foreach (var (old, now) in changes)
-            {
-                text = text.Split(old).Length == 2
-                    ? text.Replace(old, now, StringComparison.Ordinal)
-                    : throw new InvalidDataException($"Papermon's light.glsl has changed: `{old.Trim()}` isn't where it was.");
-            }
-
-            return text;
+            return Lava.Change(light, changes);
         }
 
         // The player shows whole in that circle. Under a bridge both are fainter, as Papermon has it, or the player would seem to be on top.
