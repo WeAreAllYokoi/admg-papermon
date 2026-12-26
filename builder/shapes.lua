@@ -18,6 +18,7 @@
 --   halls.lua    rooms the game calls caves, and what else a room or cave needs told about its blocks
 --   station.lua  the Magnet Train's stations
 --   mends.lua    single places on a map that can't be built as they are
+--   treetops.lua where Pokemon sit on trees
 --
 -- Blocks nobody has named get numbers from OWN up, because Papermon's rules use nearly every number below, whatever the tileset.
 local H = require('host')
@@ -39,7 +40,7 @@ function S.load(region)
     for _, n in ipairs(rule.blocks) do S.things[rule.of .. ' ' .. n] = rule end
     for _, name in ipairs(rule.also or {}) do S.things[name] = rule end
   end
-  S.rocks, S.mends = read('rocks'), read('mends')
+  S.rocks, S.mends, S.treetops = read('rocks'), read('mends'), read('treetops')
   S.unknown, S.halls = {}, read('halls')
   S.halls.flat, S.halls.maps = S.halls.flat or {}, S.halls.maps or {}
   S.halls.trims, S.halls.rocky = S.halls.trims or {}, S.halls.rocky or {}
@@ -140,6 +141,8 @@ function S.closed(l, m, inMap)
     for x = 0, w - 1 do edge(x, 0) edge(x, h - 1) end
     for y = 0, h - 1 do edge(0, y) edge(w - 1, y) end
   end
+  -- An open cell on the level at which the game draws characters over trees
+  function l.raised(x, y) return open(x, y) and level(x, y) == 4 end
   if not todo[1] then return closed end
   local k = 1
   while k <= #todo do
@@ -1308,33 +1311,81 @@ function S.raise(g, wet)
     end
   end end
 end
--- Pokemon that the map puts on a roof stand on it, as high as the highest surface at their feet
-function S.perches(m, g)
-  local function top(x, z)
-    local high
-    for i = 1, #m.indices, 3 do
-      local a, b, c = m.vertices[m.indices[i]], m.vertices[m.indices[i + 1]], m.vertices[m.indices[i + 2]]
-      local d = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
-      if abs(d) > 1e-6 then
-        local s, t = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / d, ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / d
-        if s >= 0 and t >= 0 and s + t <= 1 then high = max(high or 0, s * a[2] + t * b[2] + (1 - s - t) * c[2]) end
+-- The height of the highest of these triangles over a place
+local function over(vertices, indices, x, z)
+  local high
+  for i = 1, #indices, 3 do
+    local a, b, c = vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]
+    local d = (b[3] - c[3]) * (a[1] - c[1]) + (c[1] - b[1]) * (a[3] - c[3])
+    if abs(d) > 1e-6 then
+      local s, t = ((b[3] - c[3]) * (x - c[1]) + (c[1] - b[1]) * (z - c[3])) / d, ((c[3] - a[3]) * (x - c[1]) + (a[1] - c[1]) * (z - c[3])) / d
+      if s >= 0 and t >= 0 and s + t <= 1 then high = max(high or 0, s * a[2] + t * b[2] + (1 - s - t) * c[2]) end
+    end
+  end
+  return high
+end
+-- The renderer draws a character's feet this far into its cell
+local feet = .78
+-- The trees' shapes that `crown` has built, by the function that builds them
+local grown = {}
+-- How high something has to stand to be seen over the trees at its feet and in front of it. The camera looks down at an angle: what is one
+-- cell further south hides as much as what is 1.14 higher. A little less than that puts its feet among the leaves.
+local function crown(g, Mesh, x, z)
+  local high
+  for _, build in ipairs(g.instanceOrder or {}) do
+    local shape
+    for _, r in ipairs(g.instances[build]) do
+      if abs(r[1] - x) < 1.2 and r[3] > z - 1.2 and r[3] < z + 2.6 then
+        if not shape then
+          shape = grown[build]
+          if not shape then
+            shape = Mesh.new({getDimensions = function() return 16, 16 end})
+            shape.solids = {}
+            build(shape)
+            shape:join()
+            grown[build] = shape
+          end
+        end
+        for south = 0, 1.8, .15 do
+          local top = over(shape.vertices, shape.indices, (x - r[1]) / r[5], (z + south - r[3]) / r[7])
+          if top and top * r[6] > 1 then high = max(high or 0, r[2] + top * r[6] - 1.14 * south - .2) end
+        end
       end
     end
-    return high
+  end
+  return high
+end
+-- Pokemon that the map puts on a roof or a treetop stand on it. mends.lua names the roofs, and treetops.lua the trees.
+function S.perches(m, g, Mesh)
+  local function perch(x, z, high)
+    g.propHeights = g.propHeights or {}
+    g.propHeights[g.key(x, z)] = high
+    -- A character only gets such a height on a blocked cell, and the map leaves most of these open
+    g:at(x, z).coll = 7
   end
   for _, q in ipairs(S.mends[S.map()] or {}) do
     if q.perch then
       for z = q[2], q[4] do for x = q[1], q[3] do
-        -- The renderer draws a character's feet this far into its cell
-        local high = tonumber(q.perch) or top(x + .5, z + .78)
-        if high then
-          g.propHeights = g.propHeights or {}
-          g.propHeights[g.key(x, z)] = high
-          -- A character only gets such a height on a blocked cell, and the map leaves these roofs open
-          g:at(x, z).coll = 7
-        end
+        local high = tonumber(q.perch) or over(m.vertices, m.indices, x + .5, z + feet)
+        if high then perch(x, z, high) end
       end end
     end
+  end
+  for _, q in ipairs(S.treetops[S.map()] or {}) do
+    -- One height for the whole place, its highest. A character goes from one cell's height to the next all at once.
+    local cells, high = {}, nil
+    for z = q[2], q[4] or q[2] do for x = q[1], q[3] or q[1] do
+      if not q[3] or g.def.midLayout.raised(x, z) then
+        cells[#cells + 1] = {x, z}
+        -- One that walks also passes over the tips between the middles of its cells
+        local reach = q[3] and .5 or 0
+        for south = -reach, reach, .25 do for east = -reach, reach, .25 do
+          local top = crown(g, Mesh, x + .5 + east, z + feet + south)
+          if top then high = max(high or top, top) end
+        end end
+      end
+    end end
+    if high then for _, c in ipairs(cells) do perch(c[1], c[2], high) end end
   end
 end
 -- Rock whose height mends.lua gives, before the plan works out the rest. Floor among it lies on the ground.
