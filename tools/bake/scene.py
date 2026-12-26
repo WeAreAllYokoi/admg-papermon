@@ -1,0 +1,94 @@
+# Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
+"""
+Reads a map drawn as a Godot scene, from the notes beside it: what each square shows, what stands where, and how high.
+"""
+
+import collections
+import json
+import pathlib
+
+import numpy as np
+from PIL import Image
+
+TILE = 16
+WAYS = "up", "left", "right"  # which way stairs can climb
+
+
+class Scene:
+    """
+    A folder with `plan.json` (the tile on each square of each layer), `<name>.marks.json` (the ground, cliffs, stairs
+    and things), `<name>.height.json` (a height for each square) and the pictures in `sheets`.
+    """
+
+    def __init__(self, folder):
+        self.folder = pathlib.Path(folder)
+        self.name = next(self.folder.glob("*.marks.json")).name.removesuffix(".marks.json")
+        self.plan, self.marks, height = (
+            json.loads((self.folder / f).read_text(encoding="utf8"))
+            for f in ("plan.json", f"{self.name}.marks.json", f"{self.name}.height.json")
+        )
+        self.wide, self.deep = self.marks["size"]
+        self.marks = {"cliff_tiles": {}, "changes_of_height": [], **self.marks}
+        for what, rows in (("heights", height), ("ground", self.marks["ground"])):
+            if [len(row) for row in rows] != [self.wide] * self.deep:
+                raise ValueError(f"The {what} must be {self.deep} rows of {self.wide} squares, the scene's size.")
+        self.height = np.array(height, float)
+        self.ground, self.things = self.marks["ground"], self.marks["objects"]
+        self.art = [Image.open(self.folder / "sheets" / q["file"]).convert("RGBA") for q in self.plan["sheets"]]
+        self.layers = {q["name"]: {(c[0], c[1]): tuple(c[2:5]) for c in q["cells"]} for q in self.plan["layers"]}
+        self._check()
+
+    def _check(self):
+        """Names cliffs, stairs and things that can't be built where the notes and layers put them, all at once."""
+        wrong = [] if self.layer("Sea") else ["there's no layer Sea"]
+        for o in self.things:
+            if not any(
+                (o["x"] + x, o["y"] + y) in self.layer(o["layer"]) for y in range(o["h"]) for x in range(o["w"])
+            ):
+                wrong.append(f"{o['name']} at {o['x']}, {o['y']} has no tiles on the layer {o['layer']}")
+        for x, y in self.layer("Cliffs"):
+            if not (0 <= x < self.wide and 0 <= y < self.deep):
+                wrong.append(f"the cliff tile at {x}, {y} is outside the scene")
+        for x, y, change, way in self.marks["changes_of_height"]:
+            if change == "stairs" and way not in WAYS:
+                wrong.append(f"the stairs at {x}, {y} climb {way}, and only {', '.join(WAYS)} can be built")
+            elif change == "stairs" and (x, y) not in self.layer("Cliffs"):
+                wrong.append(f"the stairs at {x}, {y} have no tile on the layer Cliffs")
+        if wrong:
+            raise ValueError("The scene can't be built: " + "; ".join(wrong))
+
+    def layer(self, name):
+        """The tiles of a layer by square. A layer the scene doesn't have is empty."""
+        return self.layers.get(name, {})
+
+    def tile(self, key):
+        sheet, a, b = key
+        return self.art[sheet].crop((a * TILE, b * TILE, (a + 1) * TILE, (b + 1) * TILE))
+
+    def pixels(self, key):
+        return np.asarray(self.tile(key))
+
+    def file(self, key):
+        """The name of the picture a tile is from."""
+        return self.plan["sheets"][key[0]]["file"]
+
+    def cells_of(self, thing):
+        """A thing's squares and their tiles, row by row."""
+        tiles = self.layers[thing["layer"]]
+        for y in range(thing["h"]):
+            for x in range(thing["w"]):
+                if key := tiles.get((thing["x"] + x, thing["y"] + y)):
+                    yield x, y, key
+
+    def file_of(self, thing):
+        return self.file(next(self.cells_of(thing))[2])
+
+    def picture(self, thing):
+        whole = Image.new("RGBA", (thing["w"] * TILE, thing["h"] * TILE))
+        for x, y, key in self.cells_of(thing):
+            whole.paste(self.tile(key), (x * TILE, y * TILE))
+        return np.asarray(whole)
+
+    def common(self, name):
+        """The tiles of a layer, the most used first."""
+        return [key for key, _ in collections.Counter(self.layer(name).values()).most_common()]

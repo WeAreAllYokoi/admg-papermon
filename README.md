@@ -49,6 +49,7 @@ running game, which stays in 2D until each region is ready.
 | `src` | The mod: setup, what it reads from the game, and `Field`, the renderer |
 | `builder` | What runs Papermon's builders with no window, and Hoenn's maps |
 | `viewer` | Draws chosen views outside the game, for comparing pictures, and checks that every built map loads |
+| `tools/bake` | Builds maps drawn in Godot in 3D |
 | `third_party` | Papermon, the Emerald voxel mod and LÖVE, each with its license |
 
 ## Building

@@ -1,0 +1,2 @@
+# Ruff settings for the repository's Python: 120 columns rather than the default 88.
+line-length = 120
