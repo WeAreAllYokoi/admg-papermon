@@ -450,12 +450,17 @@ local function voxels(folder)
     -- A boulder two blocks wide is taken off the ground, so that this is level there. It's put back as a round stone further on.
     ['lib/Gen3Blocks.lua'] = function(t)
       t = swap(t, "local forced=Rock.FACE_TILE[Rock.mapId or '']", "local forced=Rock.FACE_TILE[c.homeMap or Rock.mapId or '']")
+      -- The end of Route 114's green rock that's level with the rest is plain rock on top, without the picture of a wall
+      t = swap(t, "     if a and c.shape and c.shape.stoneMask then", [[
+     if not a and c.pair=='general__fallarbor' and (c.mid==0x23A or c.mid==0x242) and (c.heightmapBase or 0)>0 then
+      c.mid=0x241;c.shape={kind='flat',reviewedSurface=true};c.object,c.objectTop,c.objectOwner=nil,nil,nil end
+     if a and c.shape and c.shape.stoneMask then]])
       return swap(t, " local seen={}\n for _,c in pairs(cells)do if not seen[c] and stone(c) then", [[
  -- The same picture on rock, on sand, on grass, on wet sand, in the desert and in green, and the block for the ground of each
  local found,FOUR={},{{[0x093]=0x071,[0x0A3]=0x121,[0x083]=0x001,[0x068]=0x001,[0x15E]=0x19E},{[0x094]=0x071,[0x0A4]=0x121,[0x084]=0x001,[0x06A]=0x001,[0x082]=0x121,[0x15F]=0x19E},
   {[0x09B]=0x071,[0x0AB]=0x121,[0x08B]=0x001,[0x16E]=0x19E},{[0x09C]=0x071,[0x0AC]=0x121,[0x08C]=0x001,[0x16F]=0x19E}}
  local OTHER={general__mauville={[0x24B]={0x24B,0x24C,0x090,0x092,ground=0x251},[0x21B]={0x21B,0x21D,0x22B,0x22D,ground=0x221}},
-  general__lavaridge={[0x26B]={0x26B,0x26D,0x273,0x275,ground=0x001}},
+  general__lavaridge={[0x26B]={0x26B,0x26D,0x273,0x275,ground=0x001},[0x268]={0x268,0x26A,0x278,0x27A,ground=0x271}},
   general__fallarbor={[0x238]={0x238,0x23A,0x248,0x24A,ground=0x001},[0x253]={0x253,0x254,0x25B,0x25C,ground=0x241},
    [0x201]={0x201,0x203,0x211,0x213,ground=0x218}}}
  for _,c in pairs(cells)do
@@ -470,15 +475,39 @@ local function voxels(folder)
  end
  -- Lilycove's walls with a shoal beside them and sea behind are the plain walls
  for _,c in pairs(cells)do if c.pair=='general__lilycove' and (c.mid==0x1FA or c.mid==0x1FB) then c.mid=c.mid==0x1FA and 0x17A or 0x17C end end
+ -- The lower blocks of a boulder in the sea are a bigger rock's corners too, with that rock beside or above them
+ local corners={}
+ for _,c in pairs(cells)do if (c.mid==0x17D or c.mid==0x17E) and c.pair:sub(1,9)=='general__' and c.collision==7 then
+  local left=c.mid==0x17D
+  local beside,above=cells[key(c.cx+(left and 1 or -1),c.cy)],cells[key(c.cx,c.cy-1)]
+  local other,half=beside and beside.mid,above and above.mid
+  if beside and beside.collision==7 and (other~=(left and 0x17E or 0x17D) or half and half~=(left and 0x175 or 0x176) and half~=(left and 0x33B or 0x33D)) then
+   corners[#corners+1]=c end
+ end end
+ for _,c in ipairs(corners)do
+  c.mid=c.mid==0x17D and 0x182 or 0x184;c.shape={kind='cliff',height=32,ground=0x170,cap=0x071,side=0x079};c.object,c.objectTop,c.objectOwner=nil,nil,nil
+  if c.floor then local f={};for k,v in pairs(c.floor)do f[k]=v end;f.object=nil;c.floor=f end
+ end
  -- A wall beside the sea is drawn like any other wall of rock. The voxel mod puts half a block or a whole one on top of it,
- -- or on Routes 104 to 106 makes a round lump of each block.
+ -- or on Routes 104 to 106 makes a round lump of each block. One that it can't build as an object of its own, as beside a boulder or
+ -- in a long wall, it takes for a bank, lower or rounded off, though there's rock behind it.
  for _,c in pairs(cells)do local s=c.shape
- if s and ((c.mid==0x17A or c.mid==0x17C) and (s.seaRock or s.reef) or (c.mid==0x182 or c.mid==0x184) and s.reef)
+ local behind=s and s.bank and (cells[key(c.cx+(c.mid==0x17A and 1 or -1),c.cy)] or {}).mid or 0
+ if s and ((c.mid==0x17A or c.mid==0x17C) and (s.seaRock or s.reef or behind>=0x068 and behind<=0x07D) or (c.mid==0x182 or c.mid==0x184) and s.reef)
   and c.floor and not c.floor.object and c.collision==7 then
   c.shape={kind='cliff',height=32,ground=s.ground or 0x170,cap=0x071,side=0x079};c.object,c.objectTop,c.objectOwner=nil,nil,nil
  end end
  -- The far edge of a rock in the sea is flat rock. The voxel mod takes it for a boulder in the water, and makes a disc of it.
- for _,c in pairs(cells)do if (c.mid==0x17B or c.mid==0x33C and (c.pair=='general__mossdeep' or c.pair=='general__pacifidlog') or c.mid==0x0B4)
+ -- On a shoal too, where the height map has it above the sea, unless a higher step begins right there or the edge is part of a slope.
+ local edges={}
+ local function edge(c)
+  if c.mid~=0x157 and c.mid~=0x15E and c.mid~=0x15F then return false end
+  local below=(cells[key(c.cx,c.cy+1)] or {}).mid or 0
+  local beside=(cells[key(c.cx+(c.mid==0x15F and -1 or 1),c.cy)] or {}).mid or 0
+  return not (below>=0x06B and below<=0x06D or below==0x0BE or below==0x0BF) and (c.mid==0x157 or beside==0x157)
+ end
+ for _,c in pairs(cells)do edges[c]=edge(c) end
+ for _,c in pairs(cells)do if (c.mid==0x17B or edges[c] or c.mid==0x33C and (c.pair=='general__mossdeep' or c.pair=='general__pacifidlog') or c.mid==0x0B4)
   and c.pair:sub(1,9)=='general__' and c.floor and (c.floor.height or 0)>0 and c.collision==7 and not c.arrow
   and ((cells[key(c.cx,c.cy+1)] or {}).shape or {kind='water'}).kind~='water' then
   c.shape={kind='flat',reviewedSurface=true};c.mid=0x071;c.object,c.objectTop,c.objectOwner=nil,nil,nil
@@ -1105,6 +1134,9 @@ for _, mid in ipairs({0x150, 0x151, 0x158, 0x159, 0x172, 0x174, 0x175, 0x176, 0x
 -- leaves a cell as it is. Worked out from the blocks, which show where a wall goes up.
 local TERRACES = {
   EM_EVER_GRANDE_CITY = {
+    {22, 78, [[
+      . 1 .
+      NEo0:1 N0:1 NWo0:1]]},
     {19, 76, [[
       . 1 . . . .
       E0:1 1 W0:1 . . .
@@ -1174,6 +1206,10 @@ local TERRACES = {
       NEo0:1 NWo0:1 . .]]},
   },
   EM_ROUTE107 = {
+    {9, 14, [[
+      1 1 1 1
+      NEo0:1 N0:1 NEi0:1 W0:1
+      . . NEo0:1 NWo0:1]]},
     {29, 14, [[
       . 1 . .
       E0:1 1 1 .
@@ -1205,6 +1241,10 @@ local TERRACES = {
       NEo0:1 N0:1 NWo0:1 .]]},
   },
   EM_ROUTE124 = {
+    {26, 15, [[
+      1 1 1
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
     {2, 1, [[
       . . . 1 . . . . . . . .
       . 1 1 1 W0:1 . . . . . . .
@@ -1346,6 +1386,21 @@ local TERRACES = {
       . 1 1 E1:2 2 2 2 2 2 2 2 2]]},
   },
   EM_ROUTE125 = {
+    {11, 11, [[
+      1 1 1
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
+    {17, 38, [[
+      1 1 1
+      E0:1 1 W0:1]]},
+    {54, 1, [[
+      1 1 1
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
+    {62, 31, [[
+      1 1 1
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
     {0, 25, [[
       1 .
       1 W0:1
@@ -1404,6 +1459,10 @@ local TERRACES = {
       . NEo0:1 N0:1 N0:1 NWo0:1]]},
   },
   EM_ROUTE126 = {
+    {74, 22, [[
+      1 1 1
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
     {44, 0, [[
       E0:1 1 W0:1 . 1 1 1 . . 1 .
       NEo0:1 N0:1 NWo0:1 E0:1 1 1 1 W0:1 NEo0:1 N0:1 NWo0:1
@@ -1412,6 +1471,13 @@ local TERRACES = {
       . . . . . NEo0:1 N0:1 N0:1 NWo0:1 . .]]},
   },
   EM_ROUTE128 = {
+    {51, 27, [[
+      1 1 1
+      NEo0:1 N0:1 NWo0:1]]},
+    {57, 19, [[
+      1 1 1 1
+      NEo0:1 NEi0:1 1 W0:1
+      . NEo0:1 N0:1 NWo0:1]]},
     {10, 0, [[
       E0:1 NEo1:2 N1:2 NEi1:2 2 W1:2 1 1 .
       NEo0:1 NEi0:1 1 E1:2 2 W1:2 1 1 W0:1
@@ -1505,6 +1571,10 @@ local TERRACES = {
       . . . . . . . . . . NEo0:1 NWo0:1 . . . . . . .]]},
   },
   EM_ROUTE130 = {
+    {4, 19, [[
+      1 1 1
+      E0:1 NWi0:1 NWo0:1
+      NEo0:1 NWo0:1 .]]},
     {0, 28, [[
       . 1 1 .
       1 1 1 W0:1
@@ -1574,6 +1644,10 @@ local TERRACES = {
       . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
   },
   EM_ROUTE131 = {
+    {8, 30, [[
+      1 1 1
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
     {16, 29, [[
       . . . .
       E0:1 1 . .
@@ -1610,6 +1684,10 @@ local TERRACES = {
       NEo0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1]]},
   },
   EM_ROUTE132 = {
+    {75, 12, [[
+      1 1 1 1
+      NEo0:1 NEi0:1 1 W0:1
+      . NEo0:1 N0:1 NWo0:1]]},
     {62, 0, [[
       . 1 1 .
       E0:1 1 1 W0:1
@@ -1626,10 +1704,32 @@ local TERRACES = {
       E0:1 1 NWi0:1 NWo0:1
       NEo0:1 N0:1 NWo0:1 .]]},
   },
+  EM_ROUTE127 = {
+    {70, 34, [[
+      1 1 1
+      NEo0:1 NEi0:1 W0:1
+      . NEo0:1 NWo0:1]]},
+  },
+  EM_ROUTE133 = {
+    {22, 17, [[
+      E0:1 NWi0:1
+      NEo0:1 NWo0:1]]},
+  },
+  EM_ROUTE106 = {
+    {37, 3, [[
+      1 1 1 1
+      E0:1 1 NWi0:1 NWo0:1
+      NEo0:1 N0:1 NWo0:1 .]]},
+  },
 }
 -- Places where the voxel mod's height map isn't what the game draws: a cell and how high it is, in the map's own words (a level, or the way a
 -- slope rises, from and to)
 local LEVELS = {
+  -- Boulders stand on level ground, and the slopes beside four of them are whole
+  EM_MAGMA_HIDEOUT_1F = {{32, 6, '2'}, {33, 6, '2'}, {32, 7, '2'}, {33, 7, '2'}, {29, 14, '2'}, {30, 14, '2'}, {29, 15, '2'}, {30, 15, '2'},
+    {7, 25, '2'}, {8, 25, '2'}, {7, 26, '2'}, {8, 26, '2'}, {13, 25, '2'}, {14, 25, '2'}, {13, 26, '2'}, {14, 26, '2'},
+    {19, 27, '3'}, {20, 27, '3'}, {19, 28, '3'}, {20, 28, '3'}, {15, 34, '3'}, {16, 34, '3'}, {15, 35, '3'}, {16, 35, '3'},
+    {31, 7, 'E1:2'}, {28, 14, 'E1:2'}, {28, 15, 'E1:2'}, {12, 25, 'E1:2'}, {12, 26, 'E1:2'}, {9, 25, 'W1:2'}, {9, 26, 'W1:2'}},
   -- The trees to the right of two of Fortree's houses stand on the ground, not on the deck
   EM_FORTREE_CITY = {{34, 2, 'o0'}, {34, 3, 'o0'}, {34, 4, 'o0'}, {39, 12, 'o0'}, {39, 13, 'o0'}, {39, 14, 'o0'}},
   -- The cliff's far corner rises as evenly as the rest of it
@@ -1683,7 +1783,7 @@ local LEVELS = {
     {71, 75, '1'}, {72, 75, '1'}, {71, 76, '1'}, {72, 76, '1'},
     {75, 75, '1'}, {76, 75, '1'}, {75, 76, '1'}, {76, 76, '1'},
     {76, 78, '2'}, {77, 78, '2'}, {76, 79, '2'}, {77, 79, '2'}},
-  EM_MOSSDEEP_CITY = {{6, 38, '1'}, {7, 38, '1'}, {6, 39, '1'}, {7, 39, '1'}},
+  EM_MOSSDEEP_CITY = {{6, 38, '1'}, {7, 38, '1'}, {6, 39, '1'}, {7, 39, '1'}, {78, 26, 'NWo0:0.5'}},
   EM_ROUTE128 = {{79, 14, '0'}, {80, 14, '0'}, {79, 15, '0'}, {80, 15, '0'},
     {68, 28, '0'}, {69, 28, '0'}, {68, 29, '0'}, {69, 29, '0'},
     {73, 28, '0'}, {74, 28, '0'}, {73, 29, '0'}, {74, 29, '0'},
@@ -1770,6 +1870,14 @@ function P.levels()
             local sea = beside == 0x170 or raw.pair == 'general__mossdeep' and beside >= 0x207 and beside <= 0x223
             if sea and level == '0' or AT_SEA[beside] and level == 'o0' then tokens[i], changed = 'o0', true break end
           end
+        end
+        -- A bigger rock's corner that has the picture of a boulder is as high as the wall beside it, or as the one behind it
+        local above = z > 0 and midAt(x, z - 1)
+        local left = mid == 0x17D and x + 1 < raw.width and (midAt(x + 1, z) ~= 0x17E or above and above ~= 0x175 and above ~= 0x33B)
+        local right = mid == 0x17E and x > 0 and (midAt(x - 1, z) ~= 0x17D or above and above ~= 0x176 and above ~= 0x33D)
+        if (left or right) and x < w and not token:match('^N[EW]o') then
+          local rise = (tokens[i + (left and 1 or -1)] or ''):match('^N[EWio]*([%d.]+:[%d.]+)$') or (tokens[i - w] or ''):match('^[NEW][EWio]*([%d.]+:[%d.]+)$')
+          if rise then tokens[i], changed = (left and 'NEo' or 'NWo') .. rise, true end
         end
         local low = mid >= 0x068 and mid <= 0x06D and token:match('^[NEW]([%d.]+):')
         if low and tokens[i + w] == low then
@@ -2225,7 +2333,7 @@ function P.build(id, module, padX, padZ, folder)
   local RIM_TOP = {[0x068] = true, [0x069] = true, [0x06A] = true, [0x080] = true, [0x081] = true, [0x082] = true}
   local RIM_WALL = {[0x070] = 0x073, [0x088] = 0x073, [0x0A0] = 0x073, [0x072] = 0x075, [0x08A] = 0x075, [0x0A2] = 0x075, [0x078] = 0x07B, [0x090] = 0x07B,
     [0x0A8] = 0x07B, [0x079] = 0x07C, [0x091] = 0x07C, [0x0A9] = 0x07C, [0x07A] = 0x07D, [0x092] = 0x07D, [0x0AA] = 0x07D,
-    [0x17A] = 0x073, [0x17C] = 0x075, [0x182] = 0x07B, [0x184] = 0x07D}
+    [0x17A] = 0x073, [0x17C] = 0x075, [0x182] = 0x07B, [0x184] = 0x07D, [0x166] = 0x073, [0x167] = 0x075, [0x16E] = 0x07B, [0x16F] = 0x07D}
   -- The same on Routes 113 and 114: the green rock, and red rock on ash
   local GREEN_TOP = {[0x201] = 0x071, [0x202] = 0x071, [0x203] = 0x071, [0x220] = 0x241, [0x221] = 0x241, [0x222] = 0x241, [0x238] = 0x241, [0x239] = 0x241, [0x23A] = 0x241}
   local GREEN_WALL = {[0x209] = 0x073, [0x20B] = 0x075, [0x211] = 0x07B, [0x213] = 0x07D, [0x228] = 0x243, [0x240] = 0x243, [0x258] = 0x243, [0x22A] = 0x245,
@@ -2237,9 +2345,9 @@ function P.build(id, module, padX, padZ, folder)
     if not outdoor or pair:sub(1, 9) ~= 'general__' or not (top or wall) then return end
     d = d or c
     local low, high = min(a[2], b[2], c[2], d[2]), max(a[2], b[2], c[2], d[2])
-    -- The walls at the sea and the banks of a river have water in their picture, and a ridge above one can borrow it. Above the water they
+    -- The walls at the sea and on a shoal, and the banks of a river, have water in their picture, and a ridge above one can borrow it. Above the water they
     -- all get the block with rock all over
-    if not green and mid >= 0x17A and low > 1 then return wall end
+    if not green and mid >= 0x166 and low > 1 then return wall end
     -- Beside lower ground, a patch of a top that isn't quite level is still the top
     if high - low > 2 and (wall or high - low > 10) then return wall end
     local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
@@ -3180,32 +3288,30 @@ function P.build(id, module, padX, padZ, folder)
   end
   -- A boulder: 27 pixels wide, 18 deep and 17 high, with its picture as the game shows it from the front. A small rock is half that, and its
   -- picture is taken from inside the foam round it.
-  if outdoor then
-    for z = z0, z1 do for x = x0, x1 do
-      local c = cellAt(x, z)
-      if c and c.stone then
-        local small = #c.stone == 1
-        local size, inner = small and .5 or 1, small and .84 or 1
-        local X, Z, y0 = x * 16 + (small and 8 or 14.5), z * 16 + 21 * size, c.base or 0
-        local function at(ring, turn)
-          local r, up, way = math.cos(ring * math.pi / 16.2), 17 * math.sin(ring * math.pi / 16.2), turn * math.pi / 12
-          return 13.5 * r * math.sin(way), up, 9 * r * math.cos(way)
-        end
-        for ring = 0, 7 do for turn = 0, 23 do
-          local corners, u, v = {}, 0, 0
-          for n, q in ipairs({{ring + 1, turn}, {ring + 1, turn + 1}, {ring, turn + 1}, {ring, turn}}) do
-            local i, up, k = at(q[1], q[2])
-            corners[n] = {X + i * size, y0 + up * size, Z + k * size, ((small and 16 or 14.8) + i * (.93 - up / 120) * inner) * size,
-              ((small and 19 or 21) + (max(k, 0) * .96 - up * .93) * inner) * size}
-            u, v = u + corners[n][4] / 4, v + corners[n][5] / 4
-          end
-          local right, low = u >= 16 and 1 or 0, v >= 16 and 1 or 0
-          for _, q in ipairs(corners) do q[4], q[5] = max(.05, min(15.95, q[4] - right * 16)), max(.05, min(15.95, q[5] - low * 16)) end
-          piece(c.stone[1 + right + low * 2], corners[1], corners[2], corners[3], corners[4], nil, c.pair)
-        end end
+  for z = z0, z1 do for x = x0, x1 do
+    local c = cellAt(x, z)
+    if c and c.stone then
+      local small = #c.stone == 1
+      local size, inner = small and .5 or 1, small and .84 or 1
+      local X, Z, y0 = x * 16 + (small and 8 or 14.5), z * 16 + 21 * size, c.base or 0
+      local function at(ring, turn)
+        local r, up, way = math.cos(ring * math.pi / 16.2), 17 * math.sin(ring * math.pi / 16.2), turn * math.pi / 12
+        return 13.5 * r * math.sin(way), up, 9 * r * math.cos(way)
       end
-    end end
-  end
+      for ring = 0, 7 do for turn = 0, 23 do
+        local corners, u, v = {}, 0, 0
+        for n, q in ipairs({{ring + 1, turn}, {ring + 1, turn + 1}, {ring, turn + 1}, {ring, turn}}) do
+          local i, up, k = at(q[1], q[2])
+          corners[n] = {X + i * size, y0 + up * size, Z + k * size, ((small and 16 or 14.8) + i * (.93 - up / 120) * inner) * size,
+            ((small and 19 or 21) + (max(k, 0) * .96 - up * .93) * inner) * size}
+          u, v = u + corners[n][4] / 4, v + corners[n][5] / 4
+        end
+        local right, low = u >= 16 and 1 or 0, v >= 16 and 1 or 0
+        for _, q in ipairs(corners) do q[4], q[5] = max(.05, min(15.95, q[4] - right * 16)), max(.05, min(15.95, q[5] - low * 16)) end
+        piece(c.stone[1 + right + low * 2], corners[1], corners[2], corners[3], corners[4], nil, c.pair)
+      end end
+    end
+  end end
   -- Trainer Hill's door: an arch nearly two blocks high against the cliff, a little wider than its block, with a step inside
   if outdoor then
     local doors = {}
