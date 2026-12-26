@@ -60,6 +60,17 @@
         ],
         "default": "Follow the game",
         "description": "Always day keeps the field in daylight."
+      },
+      {
+        "id": "reduce-motion",
+        "name": "Reduce motion",
+        "type": "Enum",
+        "options": [
+          "Off",
+          "On"
+        ],
+        "default": "Off",
+        "description": "For players who get motion sickness. Plants, water, lava and clouds stay still. People and weather still move."
       }
     ]
   },

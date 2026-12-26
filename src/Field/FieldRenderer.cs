@@ -168,7 +168,7 @@ internal sealed class FieldRenderer : IDisposable
         _people.Load(poses);
         var view = SceneView.Of(map, frame, MaskSize);
         Sun(map, view);
-        var reflected = Mirror(map, view, on);
+        var reflected = Mirror(map, view, (float)(frame.Time % 7200), on);
         var (crop, at) = Framing(map.Field, frame, view, on);
         foreach (var pass in new[] { _scene, _cutout })
         {
@@ -291,7 +291,7 @@ internal sealed class FieldRenderer : IDisposable
     }
 
     // The world upside down in the water, at a quarter of the size, when any water is near enough to see
-    private Target? Mirror(FieldMap map, SceneView view, Screens on)
+    private Target? Mirror(FieldMap map, SceneView view, float now, Screens on)
     {
         if (map.Shore is null || view.Map.Water is not { } water)
         {
@@ -306,7 +306,7 @@ internal sealed class FieldRenderer : IDisposable
             return null;
         }
 
-        Settle(map, view);
+        Settle(map, view, now);
         view.Project(_mirror, on.Reflected, view.Camera.Scale * on.Reflected.Height / on.Height);
         _mirror.Set("mirrorLevel", _level);
         _mirror.Begin(on.Reflected, on.ReflectedDepth, new Color(0, 0, 0, 0));
@@ -318,12 +318,12 @@ internal sealed class FieldRenderer : IDisposable
     }
 
     // One height mirrors at a time, that of the water nearest the player. When that changes on a map, the reflections fade out and in again
-    private void Settle(FieldMap map, SceneView view)
+    private void Settle(FieldMap map, SceneView view, float now)
     {
         const float Rate = 5, Nearer = .75f;
-        float passed = Math.Clamp(view.Moment - _settled, 0, .1f);
+        float passed = Math.Clamp(now - _settled, 0, .1f);
         bool isNew = !ReferenceEquals(_mirrored?.Target, map);
-        _settled = view.Moment;
+        _settled = now;
         float nearest = float.MaxValue, same = float.MaxValue, level = 0;
         foreach (var (x, z, y) in map.Waters)
         {

@@ -6,7 +6,7 @@ import math
 import numpy as np
 
 from forms import frond
-from mesh import AFLOAT, CROWN, FAN, FLOWER, LEAF, TAU, TINT, WHITE, Mesh, ball, rgb, ring, trunk, unit
+from mesh import AFLOAT, CROWN, FAN, FLOWER, HANGING, LEAF, TAU, TINT, WHITE, Mesh, ball, rgb, ring, trunk, unit
 from plants import DARK, as_papermon, cards, cave, dress, filled, foam, nearest, solid
 from sheet import TILE
 
@@ -230,6 +230,8 @@ def hang(make, hue, grow, sink=0.1):
                 at = near[np.argmax(near[:, 1] * 0.63 + near[:, 2] * 0.77)]
                 p = at[:3] - at[5:8] * sink + np.array((0, 0.02, 0.05))
                 grow(m, p, unit(at[5:8] + np.array((0, 0.1, 0.5))), n)
+            for corners in m.corners:
+                corners[corners[:, 8] == TINT, 8] = HANGING
             out.append(join((v, i), m))
         return picture, out
 
