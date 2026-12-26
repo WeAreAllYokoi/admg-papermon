@@ -34,6 +34,18 @@ end
 -- The tree a secret base can be in, two blocks wide and two high, stands where a round one would. `SECRET` has its lower left
 -- block, before and after a player makes a base there.
 local SECRET = {[0x026] = true, [0x036] = true}
+-- Islands under open sky that the game counts as indoors
+local ISLANDS = {EM_BIRTH_ISLAND_EXTERIOR = true, EM_FARAWAY_ISLAND_ENTRANCE = true, EM_FARAWAY_ISLAND_INTERIOR = true, EM_NAVEL_ROCK_EXTERIOR = true}
+-- The single trees in Mossdeep and on Birth Island, three blocks wide and three high: Papermon's tree again, larger. `root` has the block at
+-- the middle of the foot, and how far into it the trunk stands. The other blocks get the ground the tree hides, where
+-- the voxel mod doesn't put grass already.
+local BIG = {
+  general__mossdeep = {root = {[0x313] = .5}, [0x2F2] = 0x170, [0x2F3] = 0x170, [0x2F4] = 0x170},
+  general__dewford = {root = {[0x339] = .5, [0x33D] = 0}, [0x328] = 0x170, [0x329] = 0x170, [0x32A] = 0x170, [0x330] = 0x001, [0x331] = 0x001,
+    [0x332] = 0x001, [0x338] = 0x001, [0x339] = 0x001, [0x33A] = 0x001, [0x32B] = 0x001, [0x32C] = 0x001, [0x32D] = 0x001, [0x32E] = 0x1D8,
+    [0x333] = 0x001, [0x334] = 0x001, [0x335] = 0x001, [0x336] = 0x1E0, [0x33B] = 0x001, [0x33C] = 0x001, [0x33D] = 0x001, [0x33E] = 0x001,
+    [0x32F] = 0x1DA, [0x337] = 0x1E2, [0x33F] = 0x001, [0x340] = 0x001, [0x348] = 0x001, [0x350] = 0x001},
+}
 local TREES = {[0x01E] = 0x1D6, [0x01F] = 0x1D7, [0x026] = 0x1E6, [0x027] = 0x1E7, [0x036] = 0x1E6, [0x037] = 0x1E7,
   [0x040] = 0x00F, [0x1FC] = 0x1D4, [0x1FD] = 0x1D5, [0x1F3] = 0x1E6, [0x1F2] = 0x1E7, [0x1FE] = 0x0A1, [0x1FF] = 0x0A1, [0x1F6] = 0x170, [0x1F7] = 0x170}
 -- The rooms of Pokémon Centers, Marts and some houses have their corners cut off, with the slanted wall painted on their corner blocks.
@@ -416,6 +428,24 @@ local function voxels(folder)
     ['lib/Gen3TileShape.lua'] = function(t)
       return swap(t, 'if behavior==0x61 then', "if behavior==0x61 and not (mid==0x21C and tostring(secondary):find('sootopolis_gym')) then")
     end,
+    -- Mossdeep's trees overlap. The block with one tree's lower left and the next one's upper right doesn't start a tree: its mirror image
+    -- does. The voxel mod has the two the wrong way round, and doesn't know the blocks of a tree on a shoal or on sand.
+    ['lib/Gen3TreeStamps.lua'] = function(t)
+      t = swap(t, "[0x324]=true,[0x355]=true}", "[0x325]=true,[0x356]=true,[0x2F0]=true,[0x308]=true}")
+      t = swap(t, "[0x325]=true,[0x326]=true,[0x327]=true,[0x356]=true}", "[0x324]=true,[0x326]=true,[0x327]=true,[0x355]=true,[0x2F1]=true,[0x2F8]=true,[0x2F9]=true,"
+        .. "[0x309]=true,[0x310]=true,[0x311]=true}")
+      t = swap(t, "root=cluster.roots[mid] or false,ground=ground,", "root=cluster.roots[mid] or false,"
+        .. "ground=(mid<0x300 or mid==0x324 or mid==0x325) and 0x19E or mid<0x312 and 0x124 or ground,")
+      return swap(t, "function M.claim(cells)\n", [[
+function M.claim(cells)
+ -- Where trees overlap on grass or sand, the ground is that
+ for _,c in pairs(cells)do if c.secondary=='mossdeep' and (c.mid==0x324 or c.mid==0x325 or c.mid==0x355 or c.mid==0x356) and c.shape and c.shape.kind=='tree' then
+  for _,o in ipairs({{-1,0},{1,0},{0,-1},{0,1}})do local n=cells[(c.cx+o[1])..':'..(c.cy+o[2])]
+   if n and (n.mid>=0x31A and n.mid<=0x323 or n.mid==0x355 or n.mid==0x356) then c.shape.ground=0x001
+   elseif n and n.mid>=0x308 and n.mid<=0x311 then c.shape.ground=0x124 end end
+ end end
+]])
+    end,
     -- The game draws the crown of a palm in Fortree three blocks wide, on a trunk not much higher than the trees around
     ['lib/Gen3Fortree.lua'] = function(t)
       local count
@@ -491,9 +521,11 @@ local function voxels(folder)
  -- A wall beside the sea is drawn like any other wall of rock. The voxel mod puts half a block or a whole one on top of it,
  -- or on Routes 104 to 106 makes a round lump of each block. One that it can't build as an object of its own, as beside a boulder or
  -- in a long wall, it takes for a bank, lower or rounded off, though there's rock behind it.
+ local ROCK={[0x088]=1,[0x089]=1,[0x093]=1,[0x094]=1,[0x09B]=1,[0x09C]=1,[0x0B4]=1,[0x0BE]=1,[0x17A]=1,[0x17C]=1,[0x33E]=1}
+ for i=0x068,0x07D do ROCK[i]=1 end
  for _,c in pairs(cells)do local s=c.shape
  local behind=s and s.bank and (cells[key(c.cx+(c.mid==0x17A and 1 or -1),c.cy)] or {}).mid or 0
- if s and ((c.mid==0x17A or c.mid==0x17C) and (s.seaRock or s.reef or behind>=0x068 and behind<=0x07D) or (c.mid==0x182 or c.mid==0x184) and s.reef)
+ if s and ((c.mid==0x17A or c.mid==0x17C) and (s.seaRock or s.reef or ROCK[behind]) or (c.mid==0x182 or c.mid==0x184) and s.reef)
   and c.floor and not c.floor.object and c.collision==7 then
   c.shape={kind='cliff',height=32,ground=s.ground or 0x170,cap=0x071,side=0x079};c.object,c.objectTop,c.objectOwner=nil,nil,nil
  end end
@@ -926,6 +958,8 @@ local function voxels(folder)
     -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
     local hidden = {}
     m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets, m.vines, m.bridges, m.subs, m.flags = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+    m.big = {}
+    local big = BIG[raw.pair]
     for i = 1, w * raw.height do
       local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
       if raw.pair == 'general__lavaridge' and mid == 0x2D8 then m.pines[#m.pines + 1] = {x, y} end
@@ -940,6 +974,8 @@ local function voxels(folder)
         m.subs[#m.subs + 1] = {x = x, z = y}
         for j = 0, 2 do for a = 0, 3 do hidden[(y + j) * w + x + a] = Made.SUB_FLOOR end end
       end
+      if big and big[mid] then hidden[i - 1] = big[mid] end
+      if big and big.root[mid] then m.big[#m.big + 1] = {x + big.root[mid], y} end
       -- The game's level 15: whoever comes keeps the level they had, on the bridge or below it
       if bit.rshift(blocks[i], 12) == 15 then m.bridges[#m.bridges + 1] = {x, y} end
       if SECRET[mid] and raw.pair:sub(1, 9) == 'general__' then m.secrets[#m.secrets + 1] = {x, y} end
@@ -1241,6 +1277,10 @@ local TERRACES = {
       NEo0:1 N0:1 NWo0:1 .]]},
   },
   EM_ROUTE124 = {
+    {17, 5, [[
+      . 1 .
+      E0:1 NWi0:1 NWo0:1
+      NEo0:1 NWo0:1 .]]},
     {26, 15, [[
       1 1 1
       E0:1 1 W0:1
@@ -1386,6 +1426,16 @@ local TERRACES = {
       . 1 1 E1:2 2 2 2 2 2 2 2 2]]},
   },
   EM_ROUTE125 = {
+    {0, 17, [[
+      . . .
+      . . .
+      . 1 .
+      1 1 W0:1
+      1 1 W0:1
+      N0:1 N0:1 NWo0:1]]},
+    {4, 14, [[
+      . 1 1 .
+      NEo0:1 N0:1 N0:1 NWo0:1]]},
     {11, 11, [[
       1 1 1
       E0:1 1 W0:1
@@ -1459,6 +1509,41 @@ local TERRACES = {
       . NEo0:1 N0:1 N0:1 NWo0:1]]},
   },
   EM_ROUTE126 = {
+    {25, 6, [[
+      . 1 1 1 .
+      E0:1 1 1 1 W0:1
+      NEo0:1 NEi0:1 1 1 W0:1
+      . NEo0:1 N0:1 N0:1 NWo0:1]]},
+    {68, 0, [[
+      E0:1 1 2 2 2 2 2 3 3 3 3 3
+      E0:1 1 E1:2 2 2 2 3 3 3 3 3 3
+      E0:1 1 E1:2 2 2 2 E2:3 3 3 3 3 3
+      E0:1 1 E1:2 2 2 3 3 3 3 3 3 3
+      E0:1 1 E1:2 2 2 E2:3 3 3 3 3 3 3
+      E0:1 1 E1:2 2 2 E2:3 3 3 3 3 3 3
+      E0:1 1 NEo1:2 NEi1:2 2 E2:3 3 3 3 3 3 3
+      E0:1 1 1 E1:2 2 E2:3 3 3 3 3 3 3
+      NEo0:1 NEi0:1 1 E1:2 2 E2:3 3 3 3 3 3 3
+      . E0:1 1 E1:2 2 E2:3 3 3 3 3 3 NWi2:3
+      . E0:1 1 NEo1:2 NEi1:2 E2:3 3 3 3 3 3 W2:3
+      . E0:1 1 1 E1:2 NEo2:3 N2:3 NEi2:3 3 3 3 W2:3
+      . E0:1 1 1 E1:2 2 2 E2:3 3 3 NWi2:3 NWo2:3
+      . E0:1 1 1 E1:2 2 2 NEo2:3 N2:3 N2:3 NWo2:3 2
+      . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 2 2 2 2
+      . . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2
+      . . . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 2 2
+      . . . . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2
+      . . . . . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2
+      . . . . . . . E0:1 NEo1:2 N1:2 NEi1:2 2
+      . . . . . . . NEo0:1 N0:1 NEi0:1 NEo1:2 N1:2
+      . . . . . . . . . NEo0:1 N0:1 NEi0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . NEo0:1]]},
     {74, 22, [[
       1 1 1
       E0:1 1 W0:1
@@ -1471,6 +1556,28 @@ local TERRACES = {
       . . . . . NEo0:1 N0:1 N0:1 NWo0:1 . .]]},
   },
   EM_ROUTE128 = {
+    {19, 19, [[
+      . . 1 .
+      . E0:1 1 W0:1
+      . 1 1 W0:1
+      E0:1 1 1 W0:1
+      E0:1 2 2 W0:1
+      E0:1 E1:2 W1:2 W0:1
+      E0:1 1 1 W0:1
+      NEo0:1 NEi0:1 1 W0:1
+      . E0:1 1 W0:1
+      . E0:1 NWi0:1 NWo0:1
+      . NEo0:1 NWo0:1 .]]},
+    {24, 31, [[
+      . . . .
+      E0:1 W0:1 . .
+      E0:1 1 . .
+      E0:1 1 W0:1 .
+      E0:1 1 W0:1 .
+      NEo0:1 NEi0:1 W0:1 .
+      . E0:1 1 .
+      . NEo0:1 NEi0:1 W0:1
+      . . NEo0:1 NWo0:1]]},
     {51, 27, [[
       1 1 1
       NEo0:1 N0:1 NWo0:1]]},
@@ -1529,6 +1636,25 @@ local TERRACES = {
       . . . . . . . . . . . NEo0:1 N0:1 N0:1 NWo0:1 . . .]]},
   },
   EM_ROUTE129 = {
+    {30, 6, [[
+      . . .
+      E0:1 W0:1 .
+      E0:1 1 .
+      NEo0:1 NEi0:1 W0:1
+      . NEo0:1 NWo0:1]]},
+    {49, 11, [[
+      . . . . .
+      . . E0:1 1 .
+      . . E0:1 1 W0:1
+      . 1 1 1 W0:1
+      E0:1 1 1 NWi0:1 NWo0:1
+      E0:1 1 1 W0:1 .
+      E0:1 1 NWi0:1 NWo0:1 .
+      E0:1 1 W0:1 . .
+      NEo0:1 NEi0:1 W0:1 . .
+      . E0:1 1 . .
+      . NEo0:1 NEi0:1 W0:1 .
+      . . NEo0:1 NWo0:1 .]]},
     {8, 17, [[
       . 1 1 1 . . . . .
       NEo0:1 NEi0:1 1 1 1 . . . .
@@ -1705,6 +1831,160 @@ local TERRACES = {
       NEo0:1 N0:1 NWo0:1 .]]},
   },
   EM_ROUTE127 = {
+    {0, 0, [[
+      2 2 2 2 2 2 1 1 1 1 1 E1:2 2 NEo2:3 N2:3 N2:3 NEi2:3 3 W2:3 2 W1:2 1 W0:1 . .
+      3 3 2 2 2 2 2 1 1 1 1 NEo1:2 N1:2 N1:2 N1:2 NEi1:2 NEo2:3 N2:3 NWo2:3 NWi1:2 NWo1:2 NWi0:1 NWo0:1 . .
+      3 W2:3 2 2 2 2 W1:2 1 1 1 1 1 1 1 1 NEo1:2 N1:2 NEi1:2 2 W1:2 NWi0:1 NWo0:1 . . .
+      3 W2:3 2 2 2 2 W1:2 1 1 1 NWi0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NEi0:1 E1:2 2 W1:2 W0:1 . . . .
+      3 W2:3 2 2 2 2 W1:2 1 1 1 W0:1 . . . . . E0:1 NEo1:2 N1:2 NWo1:2 W0:1 . . . .
+      3 W2:3 2 2 2 NWi1:2 NWo1:2 1 NWi0:1 N0:1 NWo0:1 . . . . . NEo0:1 N0:1 NEi0:1 1 W0:1 . . . .
+      3 W2:3 2 2 2 W1:2 1 1 W0:1 . . . . . . . . . E0:1 1 W0:1 . . . .
+      3 W2:3 2 2 2 W1:2 1 1 W0:1 . . . . . . . . . E0:1 1 W0:1 . . . .
+      NWi2:3 NWo2:3 2 2 NWi1:2 NWo1:2 NWi0:1 N0:1 NWo0:1 . . . . . . . . . NEo0:1 N0:1 NWo0:1 . . . .
+      NWo2:3 2 2 NWi1:2 NWo1:2 1 W0:1 . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 1 W0:1 . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 1 W0:1 . . . . . . . . . . . . . . . . . .
+      2 2 NWi1:2 NWo1:2 1 1 W0:1 . . . . . . . . . . . . . . . . . .
+      2 2 W1:2 1 1 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . .
+      2 2 W1:2 1 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      NEi1:2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      E1:2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      E1:2 2 NWi1:2 NWo1:2 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . .
+      E1:2 2 W1:2 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . .
+      E1:2 2 W1:2 W0:1 . . . . . . . . . . . . . . . . . . . . .
+      NEo1:2 NEi1:2 W1:2 W0:1 . . . . . . . . . . . . . . . . . . . . .
+      1 E1:2 W1:2 W0:1 . . . . . . . . . . . . . . . . . . . . .
+      1 NEo1:2 NWo1:2 W0:1 . . . . . . . . . . . . . . . . . . . . .
+      NEi0:1 1 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . . .
+      E0:1 1 W0:1 . . . . . . . . . . . . . . . . . . . . . .
+      E0:1 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . . . .
+      NEo0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . . . . .]]},
+    {2, 49, [[
+      . . . . . . . . . . . . . . . .
+      . . . 1 W0:1 . . . . . . . . . . .
+      . . E0:1 1 W0:1 . . . . . . . . . . .
+      . . 1 1 W0:1 . . . . . . . . . . .
+      . E0:1 2 2 W0:1 . . . . . . . . . . .
+      . E0:1 E1:2 W1:2 W0:1 . . . . . . . . . . .
+      . 1 E1:2 W1:2 W0:1 . . . . . . . . . . .
+      E0:1 1 E1:2 W1:2 1 . . . . . . . . . . .
+      E0:1 1 E1:2 2 2 W0:1 . . . . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . . . . .
+      NEo0:1 NEi0:1 E1:2 2 W1:2 W0:1 . . . . . . . . . .
+      . E0:1 E1:2 2 W1:2 1 . . . . . . . . . .
+      . E0:1 NEo1:2 NEi1:2 W1:2 1 W0:1 . . . . . . . . .
+      . E0:1 1 E1:2 2 2 W0:1 . . . . . . . . .
+      . E0:1 1 E1:2 2 W1:2 1 . . . . . . . . .
+      . NEo0:1 NEi0:1 NEo1:2 NEi1:2 2 2 W0:1 . . . . . . . .
+      . . NEo0:1 NEi0:1 E1:2 2 W1:2 1 . . . . . . . .
+      . . . E0:1 E1:2 2 W1:2 1 W0:1 . . . 1 . . .
+      . . . E0:1 E1:2 2 2 2 W0:1 . . E0:1 1 W0:1 . .
+      . . . E0:1 NEo1:2 NEi1:2 2 W1:2 1 . . 1 1 W0:1 . .
+      . . . NEo0:1 NEi0:1 E1:2 2 W1:2 1 W0:1 E0:1 2 2 W0:1 . .
+      . . . . E0:1 E1:2 2 W1:2 1 W0:1 E0:1 E1:2 W1:2 W0:1 . .
+      . . . . E0:1 NEo1:2 NEi1:2 W1:2 1 W0:1 E0:1 E1:2 W1:2 W0:1 . .
+      . . . . E0:1 1 E1:2 2 2 1 1 E1:2 W1:2 W0:1 . .
+      . . . . NEo0:1 NEi0:1 NEo1:2 NEi1:2 2 2 1 E1:2 W1:2 1 . .
+      . . . . . E0:1 1 E1:2 2 2 2 E1:2 2 2 W0:1 .
+      . . . . . NEo0:1 NEi0:1 E1:2 2 2 2 2 2 W1:2 W0:1 .
+      . . . . . . E0:1 E1:2 2 2 2 2 2 W1:2 W0:1 .
+      . . . . . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 W1:2 1 .
+      . . . . . . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 W1:2 1 W0:1]]},
+    {9, 57, [[
+      . 1 .
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
+    {16, 26, [[
+      . . . 1 . . . .
+      . . E0:1 1 W0:1 . . .
+      . . 1 1 W0:1 . . .
+      . E0:1 2 2 W0:1 . 1 .
+      . E0:1 E1:2 W1:2 W0:1 E0:1 1 W0:1
+      . 1 E1:2 W1:2 W0:1 NEo0:1 N0:1 NWo0:1
+      E0:1 1 E1:2 W1:2 1 . . .
+      E0:1 1 E1:2 2 2 W0:1 . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . .
+      NEo0:1 NEi0:1 NEo1:2 NEi1:2 W1:2 W0:1 . .
+      . E0:1 1 NEo1:2 NWo1:2 W0:1 . .
+      . E0:1 1 1 NWi0:1 NWo0:1 . .
+      . NEo0:1 NEi0:1 1 W0:1 . . .
+      . . E0:1 1 W0:1 . . .
+      . . E0:1 1 W0:1 . . .
+      . . E0:1 NWi0:1 NWo0:1 . . .
+      . . NEo0:1 NWo0:1 . . . .]]},
+    {20, 68, [[
+      . . 1 .
+      . E0:1 1 W0:1
+      . 1 1 W0:1
+      E0:1 1 1 W0:1
+      E0:1 1 1 W0:1
+      NEo0:1 NEi0:1 1 W0:1
+      . E0:1 1 W0:1
+      . E0:1 1 W0:1
+      . E0:1 NWi0:1 NWo0:1
+      . NEo0:1 NWo0:1 .]]},
+    {33, 2, [[
+      . . . . . . . . . . . 1 .
+      . . . . . . . . . . E0:1 1 W0:1
+      . . . . . . . . . . E0:1 1 W0:1
+      . . . . . . . . . . 1 1 W0:1
+      . . . . . . . . . 1 1 1 W0:1
+      . . . . . . . . E0:1 2 2 2 W0:1
+      . . . . . . . . 1 E1:2 2 W1:2 W0:1
+      . . . . . . . 1 2 2 2 W1:2 W0:1
+      . . . . . . E0:1 1 E1:2 2 NWi1:2 NWo1:2 W0:1
+      . . . . . . 1 1 NEo1:2 N1:2 NWo1:2 NWi0:1 NWo0:1
+      . . . . 1 1 1 1 1 NWi0:1 N0:1 NWo0:1 .
+      . . . E0:1 1 1 1 NWi0:1 N0:1 NWo0:1 . . .
+      . 1 1 1 1 1 1 W0:1 . . . . .
+      E0:1 1 2 2 2 1 1 W0:1 . . . . .
+      E0:1 2 2 2 W1:2 NWi0:1 N0:1 NWo0:1 . . . . .
+      E0:1 E1:2 2 2 W1:2 W0:1 . . . . . . .
+      E0:1 E1:2 2 NWi1:2 NWo1:2 W0:1 . . . . . . .
+      E0:1 E1:2 2 W1:2 NWi0:1 NWo0:1 . . . . . . .
+      E0:1 NEo1:2 NEi1:2 W1:2 W0:1 . . . . . . . .
+      E0:1 1 NEo1:2 NWo1:2 W0:1 . . . . . . . .
+      E0:1 1 1 NWi0:1 NWo0:1 . . . . . . . .
+      NEo0:1 NEi0:1 1 W0:1 . . . . . . . . .
+      . E0:1 1 W0:1 . . . . . . . . .
+      . E0:1 NWi0:1 NWo0:1 . . . . . . . . .
+      . E0:1 W0:1 . . . . . . . . . .
+      . E0:1 W0:1 . . . . . . . . . .
+      . NEo0:1 NWo0:1 . . . . . . . . . .]]},
+    {41, 29, [[
+      . . . 1 .
+      . . E0:1 1 W0:1
+      . . 1 1 W0:1
+      . E0:1 2 2 W0:1
+      . 1 E1:2 W1:2 W0:1
+      E0:1 1 NEo1:2 NWo1:2 W0:1
+      E0:1 1 1 NWi0:1 NWo0:1
+      NEo0:1 NEi0:1 1 W0:1 .
+      . E0:1 NWi0:1 NWo0:1 .
+      . NEo0:1 NWo0:1 . .]]},
+    {42, 64, [[
+      . . . 1 . . . . . . . . .
+      . . E0:1 1 W0:1 . . . . . . . .
+      . . 1 1 W0:1 . . . . . . . .
+      . E0:1 2 2 W0:1 . . . . . . . .
+      . E0:1 E1:2 W1:2 W0:1 . . . . . . . .
+      . 1 E1:2 W1:2 W0:1 . . . . . . . .
+      E0:1 1 E1:2 W1:2 1 . . . . . . . .
+      E0:1 1 E1:2 2 2 W0:1 . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . .
+      NEo0:1 NEi0:1 E1:2 2 W1:2 W0:1 . . . . . . .
+      . E0:1 NEo1:2 NEi1:2 W1:2 1 . . . . . . .
+      . E0:1 1 E1:2 2 2 1 1 . . . . .
+      . NEo0:1 NEi0:1 E1:2 2 W1:2 1 1 1 1 1 1 .]]},
     {70, 34, [[
       1 1 1
       NEo0:1 NEi0:1 W0:1
@@ -1721,6 +2001,115 @@ local TERRACES = {
       E0:1 1 NWi0:1 NWo0:1
       NEo0:1 N0:1 NWo0:1 .]]},
   },
+}
+-- The voxel mod has no heights for these islands, and guesses. They're worked out here from the islands' blocks, which show where a wall goes
+-- up. The outermost wall in the east of Faraway Island is two blocks high: the game draws four steps there and five on the other sides.
+-- Birth Island's sides rise two or three blocks in one, since the game draws fewer walls there than in front. Each step of Navel Rock's
+-- cave is two blocks high, so that it stands out from the rock around it.
+local HEIGHTS = {
+  EM_FARAWAY_ISLAND_ENTRANCE = {34, 46, [[
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 5 5 5 o5 o5 5 5 5 5 5 5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 5 5 5 5 o5 5 5 5 5 5 5 5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 5 5 5 o5 o5 o5 o5 o5 5 5 5 o5 5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 5 5 o5 o5 o5 o5 o5 o5 o5 5 5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 o5 o5 o5 o5 5 5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 o5 o5 5 o5 5 5 o5 o5 o5 o5 o5 o5 o5 5 5 o5 o5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 5 5 5 o5 o5 o5 5 o5 o5 o5 o5 o5 o5 5 5 o5 o5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 5 5 5 o5 o5 o5 o5 o5 5 o5 5 5 o5 o5 5 5 o5 o5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 NEo4:5 NEi4:5 o5 5 5 o5 o5 o5 5 o5 o5 o5 5 5 5 o5 5 5 o5 o5 o5 o5 5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 NEo3:4 NEi3:4 E4:5 o5 o5 5 o5 o5 5 5 o5 5 o5 5 5 5 o5 5 o5 o5 o5 5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 E4:5 o5 o5 o5 o5 5 5 5 5 5 o5 o5 5 5 5 o5 o5 o5 o5 o5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 E4:5 o5 o5 o5 o5 o5 o5 5 o5 5 o5 o5 o5 5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 E4:5 o5 o5 5 o5 o5 o5 o5 o5 5 5 5 o5 o5 o5 o5 5 o5 o5 5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 E4:5 o5 o5 5 5 5 5 o5 5 o5 o5 o5 5 o5 o5 5 5 o5 o5 5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 NEo4:5 NEi4:5 o5 5 o5 o5 o5 5 5 o5 o5 o5 o5 5 5 5 o5 NWi4:5 N4:5 N4:5 N4:5 N4:5 N4:5 NWo4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 4 NEo4:5 NEi4:5 5 o5 o5 o5 o5 NWi4:5 N4:5 N4:5 NEi4:5 o5 W4:5 N4:5 N4:5 o5 W4:5 NWi3:4 N3:4 N3:4 N3:4 N3:4 N3:4 NWo3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 NEo3:4 N3:4 NEi3:4 NEo4:5 sN4:5 N4:5 NEi4:5 o5 o5 W4:5 4 4 NEo4:5 N4:5 NWo4:5 4 E4:5 o5 W4:5 W3:4 3 NWi2:3 N2:3 N2:3 N2:3 N2:3 NWo2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 3 3 E3:4 4 4 4 E4:5 o5 NWi4:5 NWo4:5 NWi3:4 N3:4 N3:4 N3:4 N3:4 NEi3:4 NEo4:5 N4:5 NWo4:5 W3:4 NWi2:3 NWo2:3 NWi1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 0
+    0 E0:1 E1:2 NEo2:3 NEi2:3 3 3 NEo3:4 N3:4 NEi3:4 4 E4:5 o5 W4:5 NWi3:4 NWo3:4 3 3 3 3 NEo3:4 N3:4 NEi3:4 4 W3:4 W2:3 2 W1:2 NWi0:1 N0:1 N0:1 N0:1 N0:1 0
+    0 E0:1 E1:2 2 E2:3 3 3 3 3 E3:4 4 E4:5 NWi4:5 NWo4:5 W3:4 3 3 3 3 NWi2:3 N2:3 NEi2:3 NEo3:4 NEi3:4 W3:4 W2:3 NWi1:2 NWo1:2 W0:1 0 0 0 0 0
+    0 E0:1 E1:2 2 NEo2:3 N2:3 NEi2:3 3 3 E3:4 4 E4:5 W4:5 o4 W3:4 3 NWi2:3 sN2:3 NEi2:3 W2:3 2 NEo2:3 NEi2:3 NEo3:4 NWo3:4 W2:3 W1:2 1 W0:1 0 0 0 0 0
+    0 E0:1 E1:2 2 2 2 E2:3 3 3 E3:4 4 E4:5 W4:5 NWi3:4 NWo3:4 3 W2:3 2 E2:3 W2:3 2 2 E2:3 3 o3 W2:3 W1:2 NWi0:1 NWo0:1 0 0 0 0 0
+    0 E0:1 NEo1:2 sN1:2 NEi1:2 2 E2:3 3 3 E3:4 4 E4:5 W4:5 W3:4 3 3 W2:3 2 E2:3 W2:3 2 2 NEo2:3 NEi2:3 3 W2:3 W1:2 W0:1 0 0 0 o0 o0 0
+    0 E0:1 1 1 E1:2 2 E2:3 3 3 E3:4 4 NEo4:5 NWo4:5 W3:4 3 3 W2:3 2 E2:3 W2:3 2 2 2 NEo2:3 NEi2:3 W2:3 W1:2 W0:1 0 0 0 o0 o0 0
+    0 E0:1 1 1 E1:2 2 E2:3 3 3 E3:4 4 4 NWi3:4 NWo3:4 3 NWi2:3 NWo2:3 2 E2:3 W2:3 2 2 2 2 NEo2:3 NWo2:3 W1:2 W0:1 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 E2:3 3 3 E3:4 4 4 W3:4 3 3 W2:3 2 2 E2:3 W2:3 2 NWi1:2 NEi1:2 2 NWi1:2 N1:2 NWo1:2 W0:1 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 E2:3 3 3 E3:4 4 4 W3:4 3 3 W2:3 2 2 NEo2:3 NWo2:3 2 W1:2 NEo1:2 N1:2 NWo1:2 1 NWi0:1 NWo0:1 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 NEo2:3 NEi2:3 3 E3:4 NWi3:4 sN3:4 NWo3:4 3 NWi2:3 NWo2:3 2 2 2 NWi1:2 N1:2 NWo1:2 1 NWi0:1 N0:1 N0:1 NWo0:1 0 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 2 E2:3 3 E3:4 W3:4 3 3 3 W2:3 2 2 2 2 W1:2 NWi0:1 N0:1 N0:1 NWo0:1 0 0 0 0 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 2 NEo2:3 NEi2:3 NEo3:4 NWo3:4 3 NWi2:3 N2:3 NWo2:3 2 2 2 NWi1:2 NWo1:2 W0:1 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 2 2 NEo2:3 NEi2:3 NWi2:3 N2:3 NWo2:3 2 2 2 2 2 W1:2 NWi0:1 NWo0:1 0 0 0 0 0 0 0 0 0 0 1 1 1
+    0 E0:1 1 o1 NEo1:2 N1:2 NEi1:2 2 2 NEo2:3 NWo2:3 2 2 2 2 2 2 2 W1:2 W0:1 0 0 0 0 0 0 0 0 0 0 0 E0:1 o1 o1
+    0 E0:1 1 1 1 1 NEo1:2 NEi1:2 2 2 2 2 2 2 2 2 2 2 W1:2 W0:1 0 0 0 0 o0 o0 0 0 0 0 0 E0:1 o1 o1
+    0 E0:1 1 1 1 1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 sN1:2 sN1:2 N1:2 NWo1:2 W0:1 0 0 0 0 o0 o0 0 0 0 0 0 E0:1 o1 o1
+    0 E0:1 1 1 NWi0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 o1 o1 o1 o1 N0:1 NWo0:1 0 0 0 0 0 0 0 0 o0 o0 0 E0:1 o1 o1
+    0 E0:1 1 NWi0:1 NWo0:1 0 o0 o0 0 0 0 0 0 0 o1 o1 o1 o1 0 0 0 0 0 0 0 0 0 0 o0 o0 0 E0:1 o1 o1
+    0 E0:1 1 W0:1 0 0 o0 o0 0 0 o1 o1 o1 o1 o1 o1 o1 o1 0 0 0 0 0 0 0 0 0 0 0 0 0 E0:1 o1 o1
+    0 NEo0:1 N0:1 NWo0:1 0 o0 o0 0 0 0 o1 o1 o1 o1 o1 o1 o1 o1 0 0 0 0 0 0 0 0 0 0 0 0 0 E0:1 o1 o1
+    0 o0 o0 0 0 o0 o0 0 0 0 o0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 E0:1 o1 o1
+    0 o0 o0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 NEo0:1 N0:1 N0:1
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 0
+    0 0 0 0 0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]]},
+  EM_BIRTH_ISLAND_EXTERIOR = {30, 30, [[
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 SEo0:3 o3 o3 o3 SWo0:3 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 SEo0:1 E1:3 o3 o3 o3 W1:3 SWo0:1 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 SEo0:3 3 3 3 3 3 3 3 SWo0:3 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 SEo0:3 3 3 3 3 3 3 3 3 3 SWo0:3 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 SEo0:1 E1:3 3 3 3 3 3 3 3 3 3 W1:3 SWo0:1 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 SEo0:3 3 3 3 3 3 3 3 3 3 3 3 3 3 SWo0:3 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 SEo0:1 E1:3 3 3 3 3 3 3 3 3 3 3 3 3 3 W1:3 SWo0:1 0 0 0 0 0 0
+    0 0 0 0 0 0 SEo0:1 SEo1:3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 SWo1:3 SWo0:1 0 0 0 0 0
+    0 0 0 0 0 SEo0:1 SEo1:2 E2:3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 SWo1:3 SWo0:1 0 0 0 0
+    0 0 0 0 SEo0:1 SEo1:3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 W2:3 W1:2 SWo0:1 0 0 0
+    0 0 0 SEo0:1 SEo1:2 E2:3 3 o3 o3 o3 o3 3 3 3 3 3 3 3 3 3 o3 o3 o3 o3 3 SWo2:3 SWo1:2 SWo0:1 0 0
+    0 0 SEo0:1 SEo1:2 2 E2:3 3 o3 o3 o3 o3 3 3 3 3 3 3 3 3 3 o3 o3 o3 o3 3 W2:3 2 SWo1:2 SWo0:1 0
+    0 0 E0:1 E1:2 SEo2:3 3 3 o3 o3 o3 o3 3 3 3 3 3 3 3 3 3 o3 o3 o3 o3 3 3 SWo2:3 W1:2 W0:1 0
+    0 0 E0:1 E1:2 NEo2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 sN2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 NWo2:3 W1:2 W0:1 0
+    0 0 E0:1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 sN1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 W0:1 0
+    0 0 NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 sN0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]]},
+  EM_NAVEL_ROCK_EXTERIOR = {21, 24, [[
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 o0 o0 0 SEo0:2 2 2 2 2 2 2 2 2 2 SWo0:2 0 0 0 0 0
+    0 0 0 0 SEo0:1 2 NWi1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NEi1:2 2 SWo0:1 0 0 0 0
+    0 0 0 SEo0:1 E1:2 NWi1:2 NWo1:2 1 1 1 1 1 1 1 NEo1:2 NEi1:2 W1:2 SWo0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 1 1 SEo1:5 5 5 5 SWo1:5 1 o1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 o1 SEo1:3 E3:5 5 5 5 W3:5 SWo1:3 1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 1 E1:3 E3:5 5 5 5 W3:5 W1:3 1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 1 E1:3 NEo3:5 NEi3:5 5 NWi3:5 NWo3:5 W1:3 1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 o1 NEo1:3 NEi1:3 NEo3:5 N3:5 NWo3:5 NWi1:3 NWo1:3 1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 2 SWo1:2 1 NEo1:3 N1:3 N1:3 N1:3 NWo1:3 o1 SEo1:2 2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 NEo1:2 NEi1:2 2 SWo1:2 1 1 1 1 1 SEo1:2 2 NWi1:2 NWo1:2 W0:1 0 0 0
+    0 0 0 NEo0:1 NEi0:1 NEo1:2 N1:2 NWo1:2 1 1 1 1 1 NEo1:2 N1:2 NWo1:2 NWi0:1 NWo0:1 0 0 0
+    0 0 0 0 NEo0:1 N0:1 N0:1 N0:1 N0:1 sN0:1 sN0:1 sN0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 0 0 0
+    0 0 0 0 o0 o0 0 0 0 0 0 0 0 o0 o0 0 o0 o0 0 0 0
+    0 0 0 0 o0 o0 0 0 0 0 0 0 0 o0 o0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0
+    0 0 0 0 o0 o0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0
+    0 0 0 0 o0 o0 0 o0 o0 o0 o0 o0 o0 o0 0 o0 o0 0 0 0 0
+    0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 o0 o0 0 0 0 0
+    0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]]},
 }
 -- Places where the voxel mod's height map isn't what the game draws: a cell and how high it is, in the map's own words (a level, or the way a
 -- slope rises, from and to)
@@ -1760,7 +2149,7 @@ local LEVELS = {
     {23, 3, '20'}, {24, 3, '20'}, {23, 4, '20'}, {24, 4, '20'},
     {15, 6, '20'}, {16, 6, '20'}, {15, 7, '20'}, {16, 7, '20'},
     {23, 6, '20'}, {24, 6, '20'}, {23, 7, '20'}, {24, 7, '20'}},
-  EM_ROUTE125 = {{45, 15, '0'}, {46, 15, '0'}, {45, 16, '0'}, {46, 16, '0'},
+  EM_ROUTE125 = {{18, 5, '0'}, {17, 9, '0'}, {16, 11, '0'}, {45, 15, '0'}, {46, 15, '0'}, {45, 16, '0'}, {46, 16, '0'},
     {43, 17, '0'}, {44, 17, '0'}, {43, 18, '0'}, {44, 18, '0'},
     {47, 17, '0'}, {48, 17, '0'}, {47, 18, '0'}, {48, 18, '0'},
     {46, 27, '0'}, {47, 27, '0'}, {46, 28, '0'}, {47, 28, '0'}},
@@ -1783,7 +2172,7 @@ local LEVELS = {
     {71, 75, '1'}, {72, 75, '1'}, {71, 76, '1'}, {72, 76, '1'},
     {75, 75, '1'}, {76, 75, '1'}, {75, 76, '1'}, {76, 76, '1'},
     {76, 78, '2'}, {77, 78, '2'}, {76, 79, '2'}, {77, 79, '2'}},
-  EM_MOSSDEEP_CITY = {{6, 38, '1'}, {7, 38, '1'}, {6, 39, '1'}, {7, 39, '1'}, {78, 26, 'NWo0:0.5'}},
+  EM_MOSSDEEP_CITY = {{6, 38, '1'}, {7, 38, '1'}, {6, 39, '1'}, {7, 39, '1'}, {78, 26, 'NWo0:0.5'}, {60, 5, '0'}, {61, 5, 'o0'}},
   EM_ROUTE128 = {{79, 14, '0'}, {80, 14, '0'}, {79, 15, '0'}, {80, 15, '0'},
     {68, 28, '0'}, {69, 28, '0'}, {68, 29, '0'}, {69, 29, '0'},
     {73, 28, '0'}, {74, 28, '0'}, {73, 29, '0'}, {74, 29, '0'},
@@ -1812,6 +2201,7 @@ local LEVELS = {
 }
 function P.levels()
   local maps = voxel.V.data('gen3_heightmaps')
+  for id, map in pairs(HEIGHTS) do maps[id] = {map[1], map[2], map[3]} end
   for id, cells in pairs(LEVELS) do
     local map, tokens = maps[id], {}
     if map then
@@ -2027,7 +2417,7 @@ function P.build(id, module, padX, padZ, folder)
   H.Map.enter(id)
   local Grid, Mesh, Water, I, Art = module('grid'), module('mesh'), module('water'), module('instances'), module('art')
   local l = def.midLayout
-  local outdoor = def.mapType <= 3 or def.mapType == 5 or def.mapType == 6
+  local outdoor = def.mapType <= 3 or def.mapType == 5 or def.mapType == 6 or ISLANDS[id]
   if not outdoor then padX, padZ = 1, 1 end
   local x0, z0, x1, z1 = -padX, -padZ, l.width - 1 + padX, l.height - 1 + padZ
 
@@ -2313,7 +2703,9 @@ function P.build(id, module, padX, padZ, folder)
     if pair:sub(1, 9) ~= 'general__' or not outdoor and pair ~= 'general__lavaridge' or not wet and not liquid(pair, mid) then return end
     local low, high = min(a[2], b[2], c[2], d[2]), max(a[2], b[2], c[2], d[2])
     if low < 3 or high - low > 2 then return end
+    -- The rocket in Mossdeep and its towers stand on the grass at the cliff's edge. The voxel mod puts a piece of the sea there.
     local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
+    if pair == 'general__mossdeep' and mid == 0x170 and low > 100 then return ((cellAt(x, z - 1) or EMPTY).base or 0) < low - 16 and 0x002 or 0x001 end
     local on = cellAt(x, z)
     if not on or on.bldModel or on.civic or WET[on.mid] or liquid(on.pair, on.mid) or not (COAST[on.mid] or on.shape and ROCKY[on.shape.kind])
       -- What one can walk or surf on is no rock
@@ -3559,6 +3951,15 @@ function P.build(id, module, padX, padZ, folder)
       end
     end
   end
+  for name, at in pairs(outdoor and placed or EMPTY) do
+    for _, big in ipairs(voxel.mapOf(name).big) do
+      local x, z = big[1] + at.x, big[2] + at.y
+      if x >= x0 and x < x1 and z >= z0 and z < z1 then
+        plants[#plants + 1] = {'tree', x, ground(x * 16, z * 16 + 8), z + .8, big = true}
+        trees = trees + 1
+      end
+    end
+  end
   -- One tree for every two by two cells of a wood, on a grid that runs on from map to map
   for z = z0, z1 do for x = x0, x1 do
     if (x + g.originX) % 2 == 0 and (z + g.originZ) % 2 == 0 then
@@ -3851,8 +4252,10 @@ function P.build(id, module, padX, padZ, folder)
       local wide, tall, light = .92 * (.957 + .074 * n), .88 * (.936 + .135 * own.hash(sz, sx)), .953 + .077 * own.hash(sx + 31, sz - 9)
       -- The one a secret base can be in is low, wide and dark, as the game draws it, so that players can tell it apart
       if secrets[key(floor(px + .01) - 1, floor(pz))] then wide, tall, light = 1.02, .58, .74 end
-      I.place(g, own.pines[1 + floor(n * 3)], px + (n - .5) * .084, py, pz, wide, tall, .92, x0, z0 + treeV + treeDown, light)
-      g:contact(px, pz, 1.3, 1.23, .84, py > .024 and py or nil)
+      local deep, shade = .92, 1
+      if p.big then wide, tall, deep, shade = 1.55, 1.3, 1.45, 1.65 end
+      I.place(g, own.pines[1 + floor(n * 3)], px + (n - .5) * .084, py, pz, wide, tall, deep, x0, z0 + treeV + treeDown, light)
+      g:contact(px, pz, 1.3 * shade, 1.23 * shade, .84, py > .024 and py or nil)
     elseif what == 'grass' then
       I.place(g, cover.grass, px + .5, py, pz + .55 + .035 * math.sin(n * 19), 1, .92 + .16 * n, 1, x0 + s.u, z0 + s.v, 1)
       g:contact(px + .5, pz + .65, .85, .66, .29, py > .024 and py or nil)
