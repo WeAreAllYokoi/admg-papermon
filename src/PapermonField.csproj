@@ -51,7 +51,7 @@
     <Unzip SourceFiles="$(BaseIntermediateOutputPath)$(LoveZip)" DestinationFolder="$(IntermediateOutputPath)love" />
     <ItemGroup>
       <LoveFiles Include="$(IntermediateOutputPath)love\love-11.5-win64\*" Exclude="**\love.exe;**\*.ico;**\changes.txt" />
-      <BuilderFiles Include="..\builder\*.lua" />
+      <BuilderFiles Include="..\builder\**\*.lua" />
       <PapermonFiles Include="$(ThirdParty)papermon\*" />
       <VoxelFiles Include="$(ThirdParty)voxel-mod\**\*" />
       <ShaderFiles Include="$(ThirdParty)papermon\*.glsl" />
@@ -59,7 +59,7 @@
     <Copy SourceFiles="@(LoveFiles)" DestinationFolder="$(KitFolder)lovec" />
     <Copy SourceFiles="$(ThirdParty)love\more-licenses.txt" DestinationFolder="$(KitFolder)lovec" />
     <Copy SourceFiles="$(BaseIntermediateOutputPath)$(LoveAppImage);$(KitFolder)lovec\license.txt;$(ThirdParty)love\more-licenses.txt" DestinationFolder="$(KitFolder)love-linux" />
-    <Copy SourceFiles="@(BuilderFiles)" DestinationFolder="$(KitFolder)builder" />
+    <Copy SourceFiles="@(BuilderFiles)" DestinationFolder="$(KitFolder)builder\%(RecursiveDir)" />
     <Copy SourceFiles="@(VoxelFiles)" DestinationFolder="$(KitFolder)voxel-mod\%(RecursiveDir)" />
     <Copy SourceFiles="@(PapermonFiles)" DestinationFolder="$(KitFolder)papermon" />
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll;mod.json;..\LICENSE;..\ATTRIBUTION.md" DestinationFolder="$(PackageFolder)" />

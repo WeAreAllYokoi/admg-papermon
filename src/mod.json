@@ -9,8 +9,8 @@
     "WeAreAllYokoi"
   ],
   "minimum_recomp_version": "0.1.0",
-  "short_description": "Kanto and Hoenn in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
-  "description": "Kanto and Hoenn in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
+  "short_description": "Kanto, Hoenn and Johto in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
+  "description": "Kanto, Hoenn and Johto in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
   "dependencies": [
     "emerald-expansion-sdk:^0.2.19"
   ],
@@ -25,7 +25,7 @@
           "Off"
         ],
         "default": "On",
-        "description": "Off shows Kanto as the game draws it."
+        "description": "Off shows Kanto in 2D."
       },
       {
         "id": "hoenn-3d",
@@ -36,7 +36,18 @@
           "Off"
         ],
         "default": "On",
-        "description": "Off shows Hoenn as the game draws it."
+        "description": "Off shows Hoenn in 2D."
+      },
+      {
+        "id": "johto-3d",
+        "name": "Johto in 3D",
+        "type": "Enum",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "default": "On",
+        "description": "Off shows Johto in 2D."
       },
       {
         "id": "camera",

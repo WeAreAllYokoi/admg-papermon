@@ -29,7 +29,6 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
 
     // What one builder gets of the PC's free memory, for the largest maps, and what's left alone for everything else the PC runs
     private const long BuilderMemory = 3L << 30, Spare = 4L << 30;
-    private static readonly Region[] Regions = [Region.Kanto, Region.Hoenn];
 
     private Task _beside = Task.CompletedTask;
 
@@ -58,14 +57,14 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
     /// <summary>Builds what's missing beside the running game. Call it on the game's thread, which only reads the maps.</summary>
     public void StartIfNeeded(CancellationToken cancellation)
     {
-        var missing = Regions.Where(r => !IsBuilt(mod.CacheFolder, r) || !IsOffered(r)).ToArray();
-        if (missing.Length == 0)
-        {
-            return;
-        }
-
         try
         {
+            var missing = Region.All.Where(r => (!IsBuilt(mod.CacheFolder, r) || !IsOffered(r)) && new GameExport(game, r).CanBuild).ToArray();
+            if (missing.Length == 0)
+            {
+                return;
+            }
+
             var clock = Stopwatch.StartNew();
             var work = Read(mod.CacheFolder, missing);
             mod.Log.Info($"The maps of {string.Join(" and ", missing.Select(r => r.Id))} are read ({clock.ElapsedMilliseconds} ms) and are being built.");
@@ -115,7 +114,7 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
     public Task PrepareAsync(ViewPreparationContext context, IProgress<double> progress, CancellationToken cancellation)
     {
         // The game is read before anything is awaited, so that this stays on the thread the host called it on
-        var missing = Regions.Where(r => !IsBuilt(context.CacheFolder, r)).ToArray();
+        var missing = Region.All.Where(r => !IsBuilt(context.CacheFolder, r) && new GameExport(game, r).CanBuild).ToArray();
         return BuildAsync(context.CacheFolder, Read(context.CacheFolder, missing), progress, cancellation);
     }
 

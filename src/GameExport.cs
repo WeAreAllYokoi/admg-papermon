@@ -59,6 +59,7 @@ internal sealed class GameExport
     private readonly ExpansionGame _game;
     private readonly Region _region;
     private readonly Dictionary<uint, string> _names = [];
+    private readonly HashSet<uint> _johto = [];
     private readonly Lazy<MapVersions> _versions;
     private readonly Dictionary<string, string> _rooms = [];
 
@@ -66,7 +67,7 @@ internal sealed class GameExport
     {
         (_game, _region) = (game, region);
         _versions = new Lazy<MapVersions>(() => new MapVersions(game, PairName));
-        foreach (string header in Headers.Where(h => h.Length > 0 && region.Frlg))
+        foreach (string header in Headers.Where(h => h.Length > 0 && region != Region.Hoenn))
         {
             foreach (string suffix in new[] { "", "_Frlg", "Frlg" })
             {
@@ -78,14 +79,29 @@ internal sealed class GameExport
             }
         }
 
-        foreach (var (symbol, name) in EmeraldTilesets.Names.Where(_ => !region.Frlg))
+        foreach (var (symbol, name) in EmeraldTilesets.Names.Where(_ => region == Region.Hoenn))
         {
             if (game.Symbols.TryGetAddress("gTileset_" + symbol, out uint at))
             {
                 _names[at] = name;
             }
         }
+
+        foreach (var (symbol, name) in JohtoTilesets.Names)
+        {
+            if (game.Symbols.TryGetAddress("gTileset_" + symbol, out uint at))
+            {
+                _johto.Add(at);
+                _names[at] = name;
+            }
+        }
     }
+
+    /// <summary>
+    /// Whether the game has any map of the region, with all of its primary blocks. An SDK that takes Johto's tilesets for Emerald's reads
+    /// only 512 of their 640.
+    /// </summary>
+    public bool CanBuild => MapsOf(_region).FirstOrDefault() is { } map && _game.Maps.ReadTilesets(map).Primary.Attributes.Length >= _region.PrimaryCount;
 
     /// <summary>The maps written, by the name the game window knows each by, with their neighbours.</summary>
     public Dictionary<string, FieldEntry> Index { get; } = [];
@@ -101,7 +117,7 @@ internal sealed class GameExport
     {
         string atlas = Path.Combine(folder, "atlas");
         Directory.CreateDirectory(atlas);
-        var maps = _game.Maps.All.Where(m => m.IsFrlg == _region.Frlg && m.Width > 0 && m.PrimaryTileset != 0 && m.SecondaryTileset != 0).ToArray();
+        var maps = MapsOf(_region).ToArray();
         var names = maps.ToDictionary(m => m.Id.Value, EngineName);
         var pairs = new Dictionary<string, MapInfo>();
         var lua = new StringBuilder("return {");
@@ -115,6 +131,13 @@ internal sealed class GameExport
         }
 
         File.WriteAllText(Path.Combine(folder, "maps.lua"), lua.Append('}').ToString());
+
+        // Johto's blocks take their shapes from FireRed's, and what a shape needs that the map has no block for is FireRed's own picture
+        foreach (var map in _region == Region.Johto ? MapsOf(Region.Kanto) : [])
+        {
+            pairs.TryAdd(PairName(map), map);
+        }
+
         foreach (var (pair, map) in pairs)
         {
             WriteAtlas(atlas, pair, map);
@@ -123,11 +146,17 @@ internal sealed class GameExport
         ObjectPictures.Write(_game, folder);
     }
 
-    // A base map's name without what sets FireRed's apart, or a mod's map by its number
+    private IEnumerable<MapInfo> MapsOf(Region region) => _game.Maps.All.Where(m => m.Width > 0 && m.PrimaryTileset != 0 && m.SecondaryTileset != 0 &&
+        region == (IsJohto(m) ? Region.Johto : m.IsFrlg ? Region.Kanto : Region.Hoenn));
+
+    private bool IsJohto(MapInfo map) => _johto.Contains(map.PrimaryTileset);
+
+    // A base map's name without what sets FireRed's or Johto's apart, or a mod's map by its number
     private string EngineName(MapInfo map)
     {
         string name = map.Name is { } known ? known.Replace("MAP_", "", StringComparison.Ordinal) : $"ADDED_{map.Id.Value:X}";
-        return _region.Prefix + (name.EndsWith("_FRLG", StringComparison.Ordinal) ? name[..^5] : name);
+        string end = _region == Region.Johto ? "_HNS" : "_FRLG";
+        return _region.Prefix + (name.EndsWith(end, StringComparison.Ordinal) ? name[..^end.Length] : name);
     }
 
     private string PairName(MapInfo map) => PairName(map.PrimaryTileset, map.SecondaryTileset);
@@ -327,8 +356,10 @@ internal sealed class GameExport
 
     private void WriteAtlas(string folder, string pair, MapInfo map)
     {
+        // Johto's tilesets are divided as FireRed's are, but have Emerald's block attributes
+        bool split = map.IsFrlg || IsJohto(map);
         var (first, second) = _game.Maps.ReadTilesets(map);
-        int count = TilesetSheet.PrimaryCount(map.IsFrlg), palettes = TilesetSheet.PrimaryPalettes(map.IsFrlg);
+        int count = TilesetSheet.PrimaryCount(split), palettes = TilesetSheet.PrimaryPalettes(split);
         string firstName = TilesetName(map.PrimaryTileset), secondName = TilesetName(map.SecondaryTileset);
         var under = new byte[Blocks * 1024];
         var over = new byte[Blocks * 1024];
@@ -386,7 +417,7 @@ internal sealed class GameExport
 
     private int Behavior(int value, string tileset, int index)
     {
-        if (!_region.Frlg)
+        if (_region == Region.Hoenn)
         {
             return value;
         }

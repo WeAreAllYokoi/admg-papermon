@@ -1,0 +1,90 @@
+-- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
+-- Places where a map itself can't be built as it is: from x, y to x, y, then `solid` for cells that nobody can reach but the map leaves
+-- open, or a list of the blocks among them, `row` for the blocks that lie there instead, repeated from
+-- the left, `thing` for a row like those of `things.lua` (`of` limits it to one block), or `level` for how high rock lies that would
+-- be piled up on its neighbours, `ground` for how high ground lies that nobody can reach,
+-- or `open` for cliff that stays as the map leaves it (S.closed)
+local ledge = {high = 6}
+-- The sides of Mt. Silver's summit
+local sides = {}
+for _, n in ipairs({646, 651, 652, 653, 655, 661, 662, 663}) do sides[n] = true end
+-- The tan lower course of the Whirl Islands' rock, which stands on the ground
+local foot = {}
+for _, n in ipairs({280, 281, 29, 30, 37, 38, 315, 316, 317, 318, 319, 323, 324, 325, 326, 327, 331, 332, 333, 282}) do foot['whirlislands ' .. n] = true end
+-- Cliff Edge Gate's western room lies five steps above the other, at the top of its stairs. Its walls climb from there, and the rock with the
+-- stairs falls to the east.
+local gate = {{3, 6, 10, 26, ground = 1.875}, {0, 27, 10, 28, level = 1.5}, {24, 21, 25, 22, thing = {model = 'boulder', wet = true, under = 'cavedefault 170'}}}
+for z = 0, 26 do
+  local edge = z < 12 and 5 or z < 17 and 4 or z < 23 and 3 or 2
+  if z < 6 then gate[#gate + 1] = {z, z, 12, z, level = 3.75 - .375 * z} end
+  for x = 0, z < 6 and z - 1 or edge do gate[#gate + 1] = {x, z, x, z, level = z < 6 and 3.75 - .375 * x or 1.875 + .375 * (edge - x)} end
+end
+for i = 0, 3 do
+  local h = 1.5 - .375 * i
+  gate[#gate + 1] = {11 + i, 6 + i, 11 + i, 28, level = h}
+  gate[#gate + 1] = {11 + i, 7 + i, 11 + i, 11 + i, ground = h}
+end
+return {
+  -- The end of a low rail beside the wall
+  JO_ECRUTEAK_CITY_SAGE_OFFICE1 = {{17, 5, 17, 5, thing = {high = 6}}, {2, 5, 2, 5, thing = {high = 6}}},
+  -- Stones on top of a rock that nobody can reach: only its top
+  JO_WHIRL_ISLANDS_DESCENT = {{0, 0, 99, 199, level = .375, foot = foot}, {50, 13, 63, 23, level = .375, foot = foot, floor = true},
+    -- Openings in the terraces
+    {58, 17, 69, 30, ground = .75}, {61, 21, 63, 23, ground = .375},
+    -- Two islands' tops, which the map leaves open
+    {23, 89, 31, 93, solid = true}, {42, 90, 48, 95, solid = true},
+    {65, 43, 65, 43, row = {649}}, {64, 44, 66, 44, row = {641}}, {63, 45, 63, 45, row = {641}}, {65, 81, 65, 81, row = {641}},
+    {64, 82, 64, 82, row = {641}}, {63, 48, 63, 48, row = {967}}},
+  -- Rock that has to be as high as what goes on beside it
+  JO_MT_MORTAR_2F = {{17, 5, 19, 5, level = .375}},
+  JO_WHIRL_ISLANDS_LUGIA_CHAMBER = {{21, 36, 21, 37, level = 0}},
+  -- Rock beside the way out, which the map leaves open
+  JO_TOHJO_FALLS_CAVERN = {{38, 25, 53, 26, solid = true}, {35, 10, 35, 11, level = 0}},
+  JO_MT_SILVER_SUMMIT_DAY = {{0, 0, 99, 99, solid = sides}, {0, 21, 99, 21, level = -.375}},
+  JO_MT_SILVER_SUMMIT_NIGHT = {{0, 0, 99, 99, solid = sides}, {0, 21, 99, 21, level = -.375}},
+  -- The hill's back ledges, which trees and stones close off, and the terraces between them from the outside in
+  JO_MT_SILVER_SNOW = {{0, 0, 54, 63, solid = {[646] = true, [647] = true, [894] = true, [898] = true, [899] = true}},
+    {0, 18, 36, 49, ground = .75}, {0, 21, 32, 45, ground = 1.5}, {0, 24, 28, 41, ground = 2.25}},
+  -- The ledges on the south side climb like those on the other two
+  JO_MT_SILVER_1F_MOLTRES_ROOM = {{9, 26, 25, 26, level = .375}, {8, 27, 26, 27, level = .75}, {7, 28, 27, 28, level = 1.125}, {6, 29, 28, 29, level = 1.5},
+    {5, 30, 29, 30, level = 1.875}, {1, 33, 33, 33, level = 2.625}},
+  -- Tops of rock between the paths
+  JO_MT_SILVER_2F = {{12, 38, 34, 39, solid = true}, {14, 37, 34, 39, ground = .75}, {9, 44, 44, 45, solid = true}, {1, 49, 49, 49, level = 3},
+    -- The steps in the walls between them
+    {5, 5, 5, 45, level = 2.25}, {8, 8, 8, 42, level = 1.875}, {9, 9, 9, 42, level = 1.5}, {12, 13, 12, 39, level = 1.125}, {13, 13, 13, 39, level = .75}},
+  JO_UNION_CAVE_1F = {{16, 17, 16, 19, solid = true}},
+  JO_DARK_CAVE_SOUTH_SIDE = {{43, 15, 45, 20, level = 1.125}, {44, 16, 44, 20, ground = 1.5}, {34, 15, 36, 15, solid = true}, {34, 15, 36, 15, level = 1.125}, {34, 16, 36, 17, ground = 1.5}, {37, 12, 38, 17, ground = 1.5}, {37, 11, 38, 11, level = 1.5}},
+  -- Rock beside water, which lies as low as the water
+  JO_MT_SILVER_1F_WATERFALL_ROOM = {{6, 12, 9, 13, solid = true}, {6, 12, 10, 13, level = 0},
+    -- The wall over a doorway in the upper room
+    {50, 0, 50, 0, level = 3.75}, {50, 1, 50, 1, level = 3.375}, {50, 2, 50, 2, level = 3}, {50, 3, 50, 3, level = 2.625}, {50, 4, 50, 4, level = 1.875, rise = .75}, {50, 5, 50, 5, ground = 1.875}},
+  -- The rims of islands
+  JO_DRAGONS_DEN_CAVERN = {{36, 24, 40, 31, solid = {[873] = true, [675] = true}}, {38, 25, 39, 27, ground = .375}, {36, 30, 37, 30, ground = .375},
+    {45, 24, 45, 24, row = {872}}, {46, 24, 48, 24, solid = true}, {46, 25, 48, 28, ground = .375}},
+  JO_DARK_CAVE_NORTH_SIDE = {{42, 27, 48, 27, level = .375}, {42, 28, 49, 28, level = 0}, {45, 27, 45, 27, ground = .75}},
+  JO_CLIFF_EDGE_GATE = gate,
+  -- Rock beside the lava, level with the rim in front of it
+  JO_BLACKTHORN_CITY_GYM = {{9, 33, 16, 45, of = 'blackthorngym 145', thing = {high = 1}}},
+  JO_ICE_PATH_1F = {{10, 11, 10, 14, level = 0}},
+  JO_ICE_PATH_B1F = {{28, 45, 31, 45, level = 0}, {24, 29, 26, 30, ground = 0}},
+  -- The bank under a bridge, whose blocks are all left corners
+  JO_ROUTE45 = {{18, 12, 19, 12, row = {108}}},
+  -- The grass before the Dragon's Den lies as high as the town, and the wall goes on behind the lanterns
+  JO_BLACKTHORN_CITY = {{23, 12, 23, 12, row = {121}}, {30, 12, 30, 12, row = {121}}, {23, 12, 30, 12, level = .75}, {23, 13, 30, 16, ground = .75}},
+  -- Papermon settles this hill by its paths alone
+  JO_ROUTE42 = {{24, 0, 101, 10, open = true}},
+  -- The ends of two terraces, which trees close off
+  JO_MT_SILVER_MOUNTAIN_SIDE = {{21, 45, 25, 60, ground = 2.25}, {28, 50, 32, 60, ground = 1.5}},
+  JO_MT_MORTAR_1F_NORTH = {{16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}},
+  -- The lower half of the Gym's back wall
+  JO_GOLDENROD_CITY_GYM = {{0, 4, 99, 4, solid = true}},
+  -- Cliff tops
+  JO_CIANWOOD_CITY = {{9, 30, 10, 39, solid = true}},
+  -- The feet of the trees above the railway, without the tops of the row that the railway covers
+  -- And the railway itself, whose western end has trees painted under it
+  -- And a ledge that turns a corner
+  JO_ROUTE32 = {{20, 92, 20, 93, thing = ledge}, {19, 93, 19, 93, thing = ledge}, {0, 48, 7, 48, row = {36, 37}}, {0, 54, 7, 54, row = {14, 15}},
+    {0, 49, 7, 49, row = {786, 779, 786, 779, 780, 781, 779, 780}},
+    {0, 50, 7, 50, row = {744, 747, 744, 747, 748, 749, 747, 748}}, {0, 51, 7, 51, row = {752, 755, 752, 755, 756, 757, 755, 756}},
+    {0, 52, 7, 52, row = {760, 763, 760, 763, 764, 765, 763, 764}}, {0, 53, 7, 53, row = {768, 771, 768, 771, 772, 773, 771, 772}}},
+}

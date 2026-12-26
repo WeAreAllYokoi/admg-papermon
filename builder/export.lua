@@ -92,10 +92,12 @@ local function export(out, id, module, view, version)
   local W, D = g.x1 - g.x0 + 1, g.z1 - g.z0 + 1
   local list = {}
   local meta = {map = id, x0 = g.x0, z0 = g.z0, x1 = g.x1, z1 = g.z1, originX = g.originX, originZ = g.originZ,
-    width = g.layout.width, height = g.layout.height, mapType = g.def.mapType, primary = g.primary,
+    width = g.layout.width, height = g.layout.height, mapType = g.def.mapType,
+    -- A room of a region with a table borrows a FireRed tileset's name for its shapes. Its pictures are its own.
+    primary = g.def.midLayout.realPair or g.primary,
     outdoor = not not g.outdoor, cave = not not g.cave, climb = not not g.climb, setBack = g.setBack or nil, whole = not not g.whole,
     office = not not g.officeWall, narrowDeck = not not g.narrowDeck, springs = not not g.springs,
-    contactHeight = g.contactHeight or 2, datum = g.datum or 0, streetDepth = g.overlook and g.overlook.depth or 0,
+    contactHeight = g.contactHeight or 2, datum = g.datum or 0, streetDepth = g.overlook and g.overlook.depth or g.below or 0,
     textureWidth = g.texture.w, textureHeight = g.texture.h, viewDepth = Mesh.viewDepth(g), raised = g.upperBatch ~= nil,
     lit = g.lights ~= nil, doorFront = g.doorFront or .946}
   list[#list + 1] = {'VERT', vertexBytes(m.vertices)}
@@ -136,6 +138,7 @@ local function export(out, id, module, view, version)
     end
     meta.pairs[#meta.pairs + 1] = {name = name, count = n}
   end
+  if H.shapes then cells = H.shapes.placements(g, meta, cells) end
   -- Hoenn's sheet holds each tile wherever it was asked for: whole, or only its part under or over characters
   if g.sheet then
     local modes, by = {}, {}
@@ -199,6 +202,8 @@ local function export(out, id, module, view, version)
           for _, v in ipairs({x, z, c.plate or 0, c.ledgeSurface and #c.ledgeSurface or 0}) do ledges[#ledges + 1] = v end
           for _, p in ipairs(c.ledgeSurface or {}) do for i = 1, 3 do ledges[#ledges + 1] = p[i] end end
         end
+        -- A thing in a cave can have a door too
+        b = b or g.entrances and g.entrances[k]
         if b and c.beh >= 0x60 and c.beh <= 0x6f then
           local p = z + .946
           for _, v in ipairs({x, z, (b.support or 0) + (g.grade and g.grade(p) or 0), b.doorHeight or 1.24}) do doors[#doors + 1] = v end
@@ -265,6 +270,7 @@ return function(out, papermon, root, part, parts, only)
     local id = ids[n]
     H.short = false
     local ok, problem = xpcall(function()
+      if H.shapes then module = H.fresh(id, papermon) end
       -- Papermon builds this kind of office to another depth for each of its views, so the other two get a file of their own
       if not H.voxels and module('grid').canonical(H.maps()[id].midLayout.pair) == module('mesh').officePair then
         for view = 2, 3 do export(out, id, module, view) end

@@ -78,7 +78,7 @@ internal sealed class FieldContent : IWorldContent
         _changes = new ChangedField(mod, builder, key => _maps.TryGetValue(key, out var map) && !_off.GetValueOrDefault(map.Region.Id) ? map : null, Shown,
             Make, map => RenderingServer.CallOnRenderThread(Callable.From(() => Drop(map))), (region, entry) => FileOf(FieldPreparation.FolderOf(mod.CacheFolder, region), entry.File),
             (region, tilesets) => (names.TryGetValue(region.Id, out var known) ? known : names[region.Id] = new GameExport(game, region)).PairName(tilesets.First, tilesets.Second));
-        foreach (var region in new[] { Region.Kanto, Region.Hoenn })
+        foreach (var region in Region.All)
         {
             ReadSwitch(region);
         }
@@ -87,7 +87,7 @@ internal sealed class FieldContent : IWorldContent
         mod.Settings.Changed += id =>
         {
             ReadView();
-            foreach (var region in new[] { Region.Kanto, Region.Hoenn }.Where(r => r.Setting == id))
+            foreach (var region in Region.All.Where(r => r.Setting == id))
             {
                 ReadSwitch(region);
             }
@@ -191,7 +191,7 @@ internal sealed class FieldContent : IWorldContent
         byte[] tiles = _tiles;
         if (tiles.Length > 0 && map.Loaded(pair) is { } loaded && LiveArt.Alike(loaded, tiles))
         {
-            map.Repaint(pair, region.Frlg ? 640 : 512, tiles, loaded);
+            map.Repaint(pair, region.PrimaryCount, tiles, loaded);
             map.Painted = tiles;
         }
 
@@ -294,7 +294,7 @@ internal sealed class FieldContent : IWorldContent
             Player = player is { Visible: true } ? ActorPoses.Place(player) : null,
             PlayerUnder = player is not null && ActorPoses.IsUnder(player),
             FlashRadius = _shownSight,
-            FlashAtPlayer = !_maps[key].Region.Frlg,
+            FlashAtPlayer = _maps[key].Region == Region.Hoenn,
             View = _view,
             Healing = _healing,
             Mosaic = leaving ? 0 : _pulse,
@@ -373,7 +373,7 @@ internal sealed class FieldContent : IWorldContent
         {
             byte[] before = map.Painted ?? loaded;
             map.Painted = tiles;
-            _animating = Task.Run(() => map.Repaint(pair, region.Frlg ? 640 : 512, tiles, before));
+            _animating = Task.Run(() => map.Repaint(pair, region.PrimaryCount, tiles, before));
         }
     }
 

@@ -15,7 +15,13 @@ end
 -- Tilesets ------------------------------------------------------------------------------------------------------------
 local Tiles, behaviors = {_pairs = {}}, {}
 function Tiles.get(pair)
-  local ts = Tiles._pairs[pair]
+  if H.shapes and not Tiles._pairs[pair] then Tiles._pairs[pair] = H.shapes.sheet(pair, Tiles.plain) end
+  return Tiles._pairs[pair] or Tiles.plain(pair)
+end
+local plainPairs = {}
+-- A tileset pair as the setup wrote it
+function Tiles.plain(pair)
+  local ts = plainPairs[pair]
   if ts then return ts end
   local a = assert(loadstring(H.read(H.data .. '/atlas/' .. pair .. '.lua')))()
   local w, h = a.cols * 16, a.rows * 16
@@ -27,7 +33,8 @@ function Tiles.get(pair)
   ts.image:setFilter('nearest', 'nearest')
   ts.overImage:setFilter('nearest', 'nearest')
   behaviors[pair] = a.behaviors
-  Tiles._pairs[pair] = ts
+  plainPairs[pair] = ts
+  if not H.shapes then Tiles._pairs[pair] = ts end
   return ts
 end
 function Tiles.slotFor(ts, mid) return ts and ts.slots[mid] end
@@ -66,7 +73,7 @@ end
 -- Maps ----------------------------------------------------------------------------------------------------------------
 local Map = {world = {}, neighborList = {}}
 local function layout(id, m)
-  local a = behaviors[m.pair] or (Tiles.get(m.pair) and behaviors[m.pair])
+  local a = behaviors[m.pair] or (Tiles.plain(m.pair) and behaviors[m.pair])
   local indoor = m.mapType == 8 or m.mapType == 4 or m.mapType == 9
   local warps = {}
   for _, w in ipairs(m.warps) do warps[w.y * 1024 + w.x] = true end
@@ -80,17 +87,21 @@ local function layout(id, m)
   function l:collAt(x, y)
     if not inside(x, y) then return 255 end
     local v = m.blocks[y * m.width + x + 1]
-    return code(floor(v / 1024) % 4 ~= 0, a[v % 1024] or 0, indoor, warps[y * 1024 + x])
+    return code(floor(v / 1024) % 4 ~= 0, H.shapes and H.shapes.behavior and H.shapes.behavior(m.pair, v % 1024) or a[v % 1024] or 0, indoor, warps[y * 1024 + x])
   end
   function l:elevAt(x, y)
     if not inside(x, y) then return 0 end
     return floor(m.blocks[y * m.width + x + 1] / 4096)
   end
+  if H.shapes then return H.shapes.layout(l, m) end
   return l
 end
 local maps, raw
 function H.raw()
-  raw = raw or assert(loadstring(H.read(H.data .. '/maps.lua')))()
+  if not raw then
+    raw = assert(loadstring(H.read(H.data .. '/maps.lua')))()
+    if H.shapes then H.shapes.kinds(raw) end
+  end
   return raw
 end
 function H.maps()
@@ -138,11 +149,12 @@ function Map.computeWorld(all, root, hops, reachW, reachH)
 end
 function Map.worldMidAt(x, y, def)
   local l = def.midLayout
-  if x >= 0 and y >= 0 and x < l.width and y < l.height then return l:midAt(x, y), l.pair end
+  local function at(o, u, v) return o:midAt(u, v), o.pairAt and o:pairAt(u, v) or o.pair end
+  if x >= 0 and y >= 0 and x < l.width and y < l.height then return at(l, x, y) end
   for _, e in ipairs(Map.world) do
     local o = e.def.midLayout
     local u, v = x - e.ox, y - e.oy
-    if u >= 0 and v >= 0 and u < o.width and v < o.height then return o:midAt(u, v), o.pair end
+    if u >= 0 and v >= 0 and u < o.width and v < o.height then return at(o, u, v) end
   end
   return l:midAt(x, y), l.pair, true
 end
@@ -199,6 +211,18 @@ H.modules = {
   ['src.render.Pipelines'] = {list = function() return {} end, level = function() return H.level end},
 }
 local original = require
+-- Goes on to another map of a region with a table: its sheets and shapes are its own, so Papermon starts afresh
+function H.fresh(id, folder)
+  Tiles._pairs = {}
+  H.shapes.plain, H.shapes.tiles = Tiles.plain, Tiles
+  function H.shapes.behavior(pair, mid)
+    local a = behaviors[pair] or Tiles.plain(pair) and behaviors[pair]
+    return a and not H.shapes.halls.dry[pair .. ' ' .. mid] and a[mid] or 0
+  end
+  H.shapes.enter(id)
+  H.modules[G3 .. 'scripting.interaction_scripts'].behaviors = H.shapes.behaviors(behaviors)
+  return select(2, H.papermon(folder))
+end
 function H.install()
   _G.unpack = unpack or table.unpack
   _G.require = function(name)
@@ -218,7 +242,10 @@ function H.papermon(folder)
   H.folder = folder
   local pipeline
   local mod = {generation = 3, exports = {}, path = folder,
-    read = function(_, name) return H.read(folder .. '/' .. name) end,
+    read = function(_, name)
+      local text = H.read(folder .. '/' .. name)
+      return H.shapes and H.shapes.source(name, text) or text
+    end,
     events = {on = noop}, hooks = {wrap = noop},
     content = {render_pipelines = {register = function(_, _, def) pipeline = def end}}}
   -- main.lua keeps its module table to itself; the last line exposes it to this builder and changes nothing else

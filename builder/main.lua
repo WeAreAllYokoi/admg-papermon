@@ -15,6 +15,11 @@ function love.load(args)
     H.data = args[2]
     H.install()
     H.voxels = args[5] == 'hoenn' and 'voxel-mod' or nil
+    -- A region with a table of its own, which says what each of its blocks is
+    if love.filesystem.getInfo('regions/' .. args[5]) then
+      H.shapes = require('shapes')
+      H.shapes.load(args[5])
+    end
     require('export')(args[3], args[1], args[4], tonumber(args[6]), tonumber(args[7]), args[8])
   end, debug.traceback)
   if not ok then io.stderr:write(tostring(problem)) end

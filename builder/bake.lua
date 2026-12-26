@@ -68,6 +68,7 @@ function B.build(id, module, padX, padZ, level)
   local maps, def = H.maps(), H.maps()[id]
   H.Map.enter(id)
   local Grid, Mesh, Terrain, Water, Idle = module('grid'), module('mesh'), module('terrain'), module('water'), module('idle')
+  if H.shapes then H.shapes.cells(Grid) end
   local l = def.midLayout
   local cx, cz = math.floor(l.width / 2), math.floor(l.height / 2)
   local rx, rz = cx + 1 + padX, cz + 1 + padZ

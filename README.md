@@ -1,6 +1,6 @@
 # Papermon 3D Field
 
-Kanto and Hoenn in 3D, for Emerald Expansion on [ADMG-101](https://github.com/ADMG-101).
+Kanto, Hoenn and Johto in 3D, for Emerald Expansion on [ADMG-101](https://github.com/ADMG-101).
 
 **Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).**
 
@@ -17,11 +17,12 @@ Please visit the original:
 - [The launch trailer](https://github.com/Nexhas28/papermon/releases/download/v1.10.4/Papermon-Launch-Trailer.mp4)
 - [Nexhas28 on GitHub](https://github.com/Nexhas28)
 
-Thanks also to Petya Bouianov, whose Emerald voxel mod gives Hoenn its buildings and heights.
+Thanks also to Petya Bouianov, whose Emerald voxel mod gives Hoenn its buildings and heights, and to the makers of Pokémon Heart and Soul
+(https://github.com/PokemonHnS-Development/pokehns-expansion), whose Johto this is.
 
-Papermon's files are kept here unchanged. A few are adjusted as they're loaded: the circle of light in dark caves, and the colours of Hoenn's
-flowers and chairs. The mod adds what Papermon needs to run in ADMG-101: a renderer for the game window, a one-time setup that builds every
-map from the player's own game, and Hoenn. Any mistakes in that are ours, not Nexhas28's.
+Papermon's files are kept here unchanged. Some are adjusted as they're loaded: the circle of light in dark caves, the colours of Hoenn's
+flowers and chairs, and what Johto's own blocks need. The mod adds what Papermon needs to run in ADMG-101: a renderer for the game window, a
+one-time setup that builds every map from the player's own game, Hoenn and Johto. Any mistakes in that are ours, not Nexhas28's.
 
 ## What it does
 
@@ -29,6 +30,9 @@ map from the player's own game, and Hoenn. Any mistakes in that are ours, not Ne
   signs and ships.
 - Hoenn has the same light, water, trees, grass, bushes, grassy ledges and potted plants. Its buildings, rooms and heights come from the Emerald voxel mod by
   Petya Bouianov.
+- Johto has the same light, water, trees and grass, in its own colours, and autumn and cherry trees. Papermon's models are used wherever they
+  fit, such as its Pokémon Centers. The rest, such as Johto's towers, has models of our own. A game needs FireRed's maps too, because
+  Johto's shapes use some of FireRed's pictures.
 - F9 switches between 2D and 3D at any time in the field, and so does Settings > Presentation in the pause menu. The game remembers
   the choice.
 - Each region has its own setting. With a region turned off, the game draws it as it always has.
@@ -47,7 +51,7 @@ running game, which stays in 2D until each region is ready.
 | Folder | Holds |
 |---|---|
 | `src` | The mod: setup, what it reads from the game, and `Field`, the renderer |
-| `builder` | What runs Papermon's builders with no window, and Hoenn's maps |
+| `builder` | What runs Papermon's builders with no window, and Hoenn's and Johto's maps |
 | `viewer` | Draws chosen views outside the game, for comparing pictures, and checks that every built map loads |
 | `third_party` | Papermon, the Emerald voxel mod and LÖVE, each with its license |
 
