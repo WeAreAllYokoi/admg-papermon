@@ -66,7 +66,7 @@ local floor = 'blackthorngym 169'
 local rim = {high = 10, ground = {['blackthorngym 162'] = 'blackthorngym 145', ['blackthorngym 170'] = floor, ['blackthorngym 178'] = floor, ['blackthorngym 25'] = floor}}
 -- Mt. Mortar's platform with the ladder lies three steps above the ground round it. In the south six rows of rock and a flight of stairs lead up
 -- to it from ground as high as that, so each is half a step.
-local mortar = {{16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}, {48, 47, 60, 47, ground = 1.125}, {49, 48, 59, 48, ground = 1.5}, {50, 49, 58, 52, ground = 1.875},
+local mortar = {{24, 35, 24, 37, level = 0, rise = .75}, {23, 32, 23, 33, level = .375}, {23, 34, 23, 34, level = 0, rise = .75}, {16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}, {48, 47, 60, 47, ground = 1.125}, {49, 48, 59, 48, ground = 1.5}, {50, 49, 58, 52, ground = 1.875},
   {48, 54, 50, 57, solid = true}, {52, 53, 53, 58, stairs = {0, 1.125}}}
 for i = 0, 2 do
   mortar[#mortar + 1] = {47 + i, 48, 47 + i, 52, level = .75 + .375 * i}
@@ -75,6 +75,31 @@ end
 for i = 0, 5 do
   local west, east = i < 3 and 43 or 44 + i, i < 3 and 59 or 63 - i
   for _, q in ipairs({{west, 51}, {54, east}}) do mortar[#mortar + 1] = {q[1], 58 - i, q[2], 58 - i, level = .75 + .1875 * i, rise = .1875} end
+end
+-- Tohjo Falls: the rock behind the lower cave is as high as the rock round the river above. South of that it comes down in steps to the rock in front.
+local tohjo = {{70, 22, 70, 23, level = 0, rise = 1.5}}
+for z = 22, 27 do
+  local low, high = z < 24 and 1.5 or .375, .375 + .7 * (28 - z)
+  tohjo[#tohjo + 1] = {71, z, 71, z, row = {707}, level = low, rise = high - low}
+  tohjo[#tohjo + 1] = {72, z, 77, z, row = {708}, level = high - .7, rise = .7}
+end
+-- The south-eastern corner of the Whirl Islands comes down in the same way
+local whirl = {}
+for z = 21, 26 do
+  local high = .375 * (28 - z)
+  whirl[#whirl + 1] = {66, z, 66, z, row = {664}, level = .375, rise = high - .375}
+  whirl[#whirl + 1] = {67, z, 69, z, row = {665}, level = high - .375, rise = .375}
+end
+-- Victory Road: the rock in front of the southern room is two steps higher than in the west, and climbs to that so slowly that nobody sees it
+local victory = {}
+for x = 1, 22 do
+  victory[#victory + 1] = {x, 45, x, 49, level = .75 * x / 23}
+end
+-- Its northern row stays low as far as the open path reaches, or it would hide the legs of whoever walks there
+for x = 15, 22 do victory[#victory + 1] = {x, 44, x, 44, level = .75 * (x - 14) / 9} end
+local function join(a, b)
+  for _, q in ipairs(b) do a[#a + 1] = q end
+  return a
 end
 return {
   -- The end of a low rail beside the wall
@@ -87,8 +112,13 @@ return {
     {23, 89, 31, 93, solid = true}, {42, 90, 48, 95, solid = true},
     {65, 43, 65, 43, row = {649}}, {64, 44, 66, 44, row = {641}}, {63, 45, 63, 45, row = {641}}, {65, 81, 65, 81, row = {641}},
     {64, 82, 64, 82, row = {641}}, {63, 48, 63, 48, row = {967}}},
+  -- The rock at both sides goes on past the edge of the map
+  JO_TOHJO_FALLS_GIOVANNI_ROOM = {{0, 9, 0, 10, row = {711}}, {10, 9, 10, 10, row = {710}}},
+  -- Boulders on the floor
+  JO_WHIRL_ISLANDS_B1F = {{78, 66, 80, 66, ground = 0}, {77, 67, 78, 67, ground = 0}, {77, 68, 77, 68, ground = 0}, {74, 67, 74, 67, ground = 0}},
+  JO_WHIRL_ISLANDS_B2F = whirl,
   -- Plain ground, and the edge of a ledge
-  JO_SLOWPOKE_WELL_B1F = {{15, 12, 15, 12, free = true, ground = 0}, {17, 10, 17, 10, free = true, ground = .375}, {19, 14, 20, 15, ground = .375}, {12, 13, 13, 13, ground = .375}},
+  JO_SLOWPOKE_WELL_B1F = {{29, 30, 31, 31, row = {710}}, {15, 12, 15, 12, free = true, ground = 0}, {17, 10, 17, 10, free = true, ground = .375}, {19, 14, 20, 15, ground = .375}, {12, 13, 13, 13, ground = .375}},
   -- The wall behind the northern hall starts at its floor
   JO_MT_MORTAR_1F_SOUTH = {{20, 2, 65, 2, level = 0}, {19, 1, 66, 1, level = .375}, {18, 0, 67, 0, level = .75},
     -- The south-western heights, which stand on the floor to their east
@@ -100,9 +130,9 @@ return {
   JO_WHIRL_ISLANDS_LUGIA_CHAMBER = {{21, 36, 21, 37, level = 0}},
   -- The river lies as high as the waterfalls that it feeds, and the island two courses higher. At the end the rock beside the way out,
   -- which the map leaves open.
-  JO_TOHJO_FALLS_CAVERN = {{24, 7, 68, 11, ground = 1.875}, {36, 10, 56, 11, ground = 2.625}, {57, 10, 57, 11, level = 2.25}, {35, 10, 35, 11, level = 2.25},
+  JO_TOHJO_FALLS_CAVERN = join({{24, 7, 68, 11, ground = 1.875}, {36, 10, 56, 11, ground = 2.625}, {57, 10, 57, 11, level = 2.25}, {35, 10, 35, 11, level = 2.25},
     {29, 12, 34, 12, fall = true}, {58, 12, 64, 12, fall = true}, {28, 12, 28, 12, solid = true, level = 1.875}, {57, 12, 57, 12, solid = true, level = 1.875},
-    {38, 25, 53, 26, solid = true}},
+    {38, 25, 53, 26, solid = true}}, tohjo),
   JO_MT_SILVER_SUMMIT_DAY = {{0, 0, 99, 99, solid = sides, apart = true}, {0, 21, 99, 21, level = -.375}},
   JO_MT_SILVER_SUMMIT_NIGHT = {{0, 0, 99, 99, solid = sides, apart = true}, {0, 21, 99, 21, level = -.375}},
   -- The hill's back ledges, which trees and stones close off, and the terraces between them from the outside in
@@ -144,13 +174,13 @@ return {
     {18, 0, 59, 2, level = 1.5}, {39, 3, 58, 3, level = 1.5}, {59, 0, 61, 31, level = 1.5}},
   JO_VICTORY_ROAD_KANTO_1F = {{15, 22, 17, 25, level = 0}, {8, 8, 8, 8, row = {650}}, {0, 8, 8, 24, level = 0}},
   -- Stones in front of a ridge and the rock south of them, on the higher ground
-  JO_VICTORY_ROAD_KANTO_B2F = {{13, 28, 15, 28, ground = 1.125}, {11, 28, 12, 30, ground = 1.125}, {12, 29, 12, 31, level = 1.125}, {13, 29, 13, 29, level = 1.125}},
+  JO_VICTORY_ROAD_KANTO_B2F = join({{32, 48, 33, 49, row = {710}}, {32, 48, 32, 49, level = 1.125}, {33, 48, 39, 49, level = 1.5}, {23, 44, 27, 44, level = .75}, {23, 45, 31, 49, level = .75}, {13, 28, 15, 28, ground = 1.125}, {11, 28, 12, 30, ground = 1.125}, {12, 29, 12, 31, level = 1.125}, {13, 29, 13, 29, level = 1.125}}, victory),
   -- The way out lies on the floor
   JO_DRAGONS_DEN_ENTRANCE = {{5, 16, 5, 16, ground = 0}},
   JO_ICE_PATH_1F = {{10, 11, 10, 14, level = 0}},
   JO_ICE_PATH_B1F = {{0, 23, 30, 23, ground = .75}, {0, 24, 30, 24, level = .75}, {0, 24, 30, 24, ground = 1.125}, {31, 23, 34, 24, solid = true}, {31, 23, 34, 24, level = 1.125}, {28, 45, 31, 45, level = 0}, {24, 29, 26, 30, ground = 0}},
   -- The bank under a bridge, whose blocks are all left corners
-  JO_ROUTE45 = {{18, 12, 19, 12, row = {108}}},
+  JO_ROUTE45 = {{14, 9, 15, 9, level = .375}, {18, 12, 19, 12, row = {108}}},
   -- The grass before the Dragon's Den lies as high as the town, and the wall goes on behind the lanterns
   -- In the south of Blackthorn City, the shelf at the water is two steps high and the hill behind it another two.
   JO_BLACKTHORN_CITY = {{23, 12, 23, 12, row = {121}}, {30, 12, 30, 12, row = {121}}, {23, 12, 30, 12, level = .75}, {23, 13, 30, 16, ground = .75}, {2, 58, 6, 58, level = 1.125, rise = .75},

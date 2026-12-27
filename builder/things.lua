@@ -168,7 +168,7 @@ local function ground(g, cells, x, z, own, named)
   end
 end
 
--- The columns a room's block has a picture in. Outside a side wall it's black.
+-- The columns a room's block has a picture in, and the row that ends at. Outside a side wall and in front of a front wall it's black.
 local function inside(p)
   local function black(u)
     for j = 0, 15 do if p[j * 16 + u] ~= 0 then return false end end
@@ -177,7 +177,9 @@ local function inside(p)
   local l, r = 0, 16
   while l < 15 and black(l) do l = l + 1 end
   while r > l + 1 and black(r - 1) do r = r - 1 end
-  return l, r
+  local last = 256
+  while last > 16 and p[last - 1] == 0 do last = last - 1 end
+  return l, r, math.ceil(last / 16)
 end
 function T.side(g, x, z)
   local l, r = inside(picture(block(g, x, z)))
@@ -405,10 +407,10 @@ function T.draw(m, g, x, z, water, module)
     local drawn = water and wet and water(m, g, x, z, under.c)
     if wet and under.named then m:floor(x, z, 1, 1, drawn and .004 or 0, under.x, under.z, 1, 20) return true end
     if drawn then return true end
-    -- Not outside a room, where a side wall's picture is black
-    local l, r = 0, 16
-    if not g.outdoor then l, r = inside(picture(block(g, x, z))) end
-    m:floor(x + l / 16, z, (r - l) / 16, 1, 0, under.x + l / 16, under.z)
+    -- Not outside a room, where a wall's picture is black
+    local l, r, front = 0, 16, 16
+    if not g.outdoor then l, r, front = inside(picture(block(g, x, z))) end
+    m:floor(x + l / 16, z, (r - l) / 16, front / 16, 0, under.x + l / 16, under.z)
     return true
   end
   if t.rule.floor then named(m, g, x, z, t.rule.floor) end

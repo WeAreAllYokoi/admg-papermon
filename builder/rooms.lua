@@ -134,7 +134,7 @@ function R.rule(g, x, z) return g.rules and g.rules[g.key(x, z)] end
 -- Finds the models of `fixtures.lua` in a room. Their cells become plain floor or wall, so that Papermon makes the room as if they weren't
 -- there. Returns what draws them afterwards.
 local function fixtures(m, g)
-  local found, taken, over = {}, {}, {}
+  local found, taken, over, rug = {}, {}, {}, {}
   g.bare = {}
   for z = g.z0, g.z1 do for x = g.x0, g.x1 do
     local _, _, name = things.block(g, x, z)
@@ -162,7 +162,7 @@ local function fixtures(m, g)
             if not taken[k] and e and e.coll ~= 0 and not S.fixtures[select(3, things.block(g, x + i + q, z + j)) or ''] then taken[k] = {e.mid} end
           end
           taken[k] = taken[k] or true
-        else taken[k] = f.wall and f.wall[j + 1] or true end
+        else taken[k] = f.wall and f.wall[j + 1] or true rug[k] = f.rug end
       end end
       for _, q in ipairs(f.around and f.around(wide, at) or {}) do taken[g.key(x + q[1], z + q[2])] = q[3] or true end
     end
@@ -217,6 +217,11 @@ local function fixtures(m, g)
         g.bare[k] = c.mid
       else
         local at = beside(x, z)
+        -- A rug under a table, by Papermon's number: the map may show no square of it that's bare
+        if at and rug[k] then
+          local u, v = g:sampleOr(rug[k], x, z, c.pair)
+          at = {c = {mid = rug[k]}, x = u, z = v}
+        end
         if at then c.mid, c.coll, c.beh, from[k] = at.c.mid, 0, 0, at end
       end
     end

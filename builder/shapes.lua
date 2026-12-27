@@ -44,7 +44,7 @@ function S.load(region)
   S.unknown, S.halls, S.shifted = {}, read('halls'), {}
   S.halls.flat, S.halls.maps = S.halls.flat or {}, S.halls.maps or {}
   S.halls.trims, S.halls.rocky = S.halls.trims or {}, S.halls.rocky or {}
-  S.halls.shown, S.halls.dry = S.halls.shown or {}, S.halls.dry or {}
+  S.halls.shown, S.halls.dry, S.halls.caps = S.halls.shown or {}, S.halls.dry or {}, S.halls.caps or {}
 end
 -- Towers and ruins the game calls caves are rooms, with floors and walls and no rock. So is a room it calls a town.
 function S.kinds(raw)
@@ -557,6 +557,10 @@ function S.source(name, text)
     change('local paint=red and 0xad272f or 0x315e9d', 'local paint=p.paint and p.paint[1] or red and 0xad272f or 0x315e9d')
     change('local shadow=red and 0x791f34 or 0x294e82', 'local shadow=p.paint and p.paint[2] or red and 0x791f34 or 0x294e82')
     change('local tile=red and 0xcf4f42 or 0x538ec8', 'local tile=p.paint and p.paint[3] or red and 0xcf4f42 or 0x538ec8')
+  elseif name == 'outskirts.lua' then
+    -- Rock that climbs too slowly to be seen (mends.lua) isn't a cliff past the edge of its map either
+    change('        if top-bottom>eps then\n            mask=0', '        if top-bottom>.06 then\n            mask=0')
+    change('        if mask==15 then\n', '        if mask==15 then\n            if top-bottom>eps then h={top,top,top,top} end\n')
   elseif name == 'terrain.lua' then
     -- Things rebuilt from their own picture
     change('if c.distant then return end\n    local id=c.mid', [[if c.distant then return end
@@ -618,6 +622,7 @@ function S.source(name, text)
     -- A cave's door high in a cliff belongs to its own ledge
     change('13/16/g.bankHeight,15/16) end', '13/16/g.bankHeight,15/16,c.bankBase and c.bankBase-(c.plate or 0)) end')
   elseif name == 'interior.lua' then
+    change('Partitions.voidEdge or Partitions.edge', 'Partitions.voidEdge or require("shapes").cap() or Partitions.edge')
     change('fill(x-1,z-1,3,3,1)', 'fill(x-1,z-1,3,3,require("shapes").boards(g))')
     -- The lighthouse's lamp room has a house's table and chairs
     change('local home=pair=="player_house" or pair=="house"\n\n', 'local home=pair=="player_house" or pair=="house" or pair=="building__rom_082d4f2c"\n\n')
@@ -722,6 +727,9 @@ function S.source(name, text)
         if low>0 then g:at(x,z).flow=function() return low end end
         g:stand(x,z,y(z+.66)-low)
     else g:at(x,z).flow,g.high=y,true end]])
+    -- The shore between a border of trees and one of sea has the ground that's under those trees. Papermon's block 8 can stand for a town's paving
+    change('local i,j=g:sampleOr(id,x,z,c.pair)\n            i,j=i-x,j-z', 'local i,j=require("shapes").lawn(g,x,z,c.pair,id)\n            i,j=i-x,j-z')
+    change('local i,j=g:sampleOr(8,x,z,c.pair)\n        m:floor(x,z,1,1,0,i,j)', 'local i,j=require("shapes").lawn(g,x,z,c.pair,8)\n        m:floor(x,z,1,1,0,i,j)')
     -- Johto's river edge stands for FireRed's pond edge, but has the sea's own blue in its picture
     change('if not t.inland then return end', 'if not t.inland or require("shapes").river(g,x,z) then return end')
   elseif name == 'fieldflora.lua' then
@@ -1172,6 +1180,7 @@ function S.rock(g, x, z, c)
   end
   return c.pair
 end
+function S.cap() return S.halls.caps[S.map()] end
 function S.trim(g) return S.halls.trims[g.def.midLayout.realPair:match('__(.+)$')] end
 -- A round body with its picture projected on it from the front, so that it moves when the game animates its tiles. `rings` go up: radius,
 -- height, and the row of the picture there. `cx` and `cz` are its middle, `u` the picture's middle column.
@@ -2126,6 +2135,12 @@ function S.turf(g, x, z)
     g.turfs[name] = found or false
   end
   return found or nil
+end
+function S.lawn(g, x, z, pair, id)
+  local best, most = id == 8 and S.turf(g, x, z), S.fills(g).most
+  if id == 8 and not best and most and most.soil > 1 then best = most end
+  if best then return best.x, best.z end
+  return g:sampleOr(id, x, z, pair)
 end
 -- The grounds of a map that can cover a surface: each lies somewhere with its own kind, or one of the same colours, on all four sides. The
 -- edge of a path doesn't.

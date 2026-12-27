@@ -1,6 +1,6 @@
 -- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 -- Things in rooms that FireRed doesn't have, as models. Each goes by the block at its north-west corner: `wide` and `high` are its blocks,
--- `wall` the blocks of the wall it hangs on, from the top (otherwise it stands on the floor), `over` puts it on what's there, `free` may lean its top against a wall. Measures are pixels: x from the left, y up, z to the south.
+-- `wall` the blocks of the wall it hangs on, from the top (otherwise it stands on the floor), `over` puts it on what's there, `free` may lean its top against a wall, `rug` is the floor under it. Measures are pixels: x from the left, y up, z to the south.
 return function(F, module)
 local list = {}
 local ink, white, porcelain, grey = 0x52526b, 0xffffff, 0xe5e8e8, 0xb5b5a5
@@ -437,6 +437,12 @@ end}
 list['lighthouse 334'] = {wide = 2, high = 2, draw = function(p) module('worktops').bed(module('parts').at(p.m, p.g, p.x + .5, p.z, p.u + .5, p.v), 'bed') end}
 list['playershouse 24'] = {wide = 1, high = 4, foot = 2, wall = {168 - 640, 176 - 640}, draw = partition}
 list['houselab 204'] = {wide = 1, high = 2, wall = {168 - 640, 176 - 640}, draw = clock(16)}
+-- The dining table with an open book on it
+list['houselab 133'] = {wide = 2, high = 2, rug = 0x12c, draw = function(p)
+  local h = module('domestic').tableSet(p)
+  p:case(8, h, 3, 24, h + 1.5, 16.5, .4, 0xc55a4a)
+  p:top(8, 24, 3, 16.5, h + 1.55, 8, 3, 16, 11, 1.07)
+end}
 -- The cut corners of the League's lobby are floor
 for _, n in ipairs({33, 34}) do list['pokemoncenterwhite ' .. n] = {wide = 1, high = 1, map = 'JO_INDIGO_PLATEAU_POKEMON_CENTER', draw = function() end} end
 for _, n in ipairs({139, 140}) do list['johtobuilding ' .. n] = {wide = 1, high = 2, foot = 1, draw = plant} end

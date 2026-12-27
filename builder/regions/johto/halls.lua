@@ -29,6 +29,8 @@ return {
   maps = {JO_NEW_BARK_TOWN_LAB = true},
   -- The colours of walls that aren't in FireRed's
   trims = {pokemoncenterwhite = {wall = 0xf4f4f0, base = 0xd6d6ce, accent = 0xe6e6de, line = 0xffffff, rail = 0xb5a5ad, skirt = 0xf4f4f0}},
+  -- The colour on top of walls whose picture has no cap, where the caps beside them have another than Papermon's
+  caps = {JO_GOLDENROD_CITY_UNDERGROUND_TUNNEL = 0xadada5},
   -- Blocks FireRed's tileset has the floor under furniture in and this one hasn't, and the floor to show there
   under = {JO_GOLDENROD_CITY_FLOWER_SHOP = {[0x2a3] = 648}},
   -- The dark under a Gym's floor, which never lies under a thing
