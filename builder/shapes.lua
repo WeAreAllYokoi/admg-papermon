@@ -536,6 +536,7 @@ function S.source(name, text)
         kind=mid==outer]])
     change('local a,b=g:sampleOr(0x71,x,z,c.pair)', 'local a,b=g:sampleOr(0x71,x,z,require("shapes").rock(g,x,z,c))')
   elseif name == 'steps.lua' then
+    change('    local h=c.plate or 0\n', '    if c.flow then return c.flow(z) end\n    local h=c.plate or 0\n')
     -- Stairs that end halfway down their block, with grass below
     change('if stripe[at]<stripe[at+stride/2] then', 'local whole=n\n    n=require("shapes").treads(function(j) return Art.pixel(ts,t,pixels/2,j) end,at,n,stride)\n    if stripe[at]<stripe[at+stride/2] then')
     -- That grass is ground like the rest
@@ -543,6 +544,15 @@ function S.source(name, text)
     elseif last<z+1 then section(]])
     change('dark=v*stride/2}', 'dark=v*stride/2,lawn=n<whole}')
   elseif name == 'water.lua' then
+    -- A waterfall whose pool is raised but whose upper water isn't higher keeps its own height, and one below a bridge starts at the bridge
+    change('elseif lip and lip.water and (lip.plate or 0)>0 then fall=lip.plate end',
+      'elseif lip and (lip.water or g:at(x,top).outlet) and (lip.plate or 0)>low then fall,hump=lip.plate or 0,false\n    else fall,hump=low+fall,(lip and lip.plate or 0)<=low end')
+    change('local low=pool and pool.plate or 0', 'local low,hump=pool and pool.plate or 0,true')
+    -- Whoever surfs up it is as high as the water at their feet (steps.lua). Where the upper water is no higher, they only go over the hump.
+    change('g:stand(x,z,y(z+.66))', [[if hump then
+        if low>0 then g:at(x,z).flow=function() return low end end
+        g:stand(x,z,y(z+.66)-low)
+    else g:at(x,z).flow,g.high=y,true end]])
     -- Johto's river edge stands for FireRed's pond edge, but has the sea's own blue in its picture
     change('if not t.inland then return end', 'if not t.inland or require("shapes").river(g,x,z) then return end')
   elseif name == 'fieldflora.lua' then
@@ -1505,7 +1515,36 @@ function S.level(g, cells)
     if q.ground then
       for z = q[2], q[4] do for x = q[1], q[3] do
         local c = g:at(x, z)
-        if c and not c.void and not c.bankEdges and c.mid ~= 137 then c.plate = q.ground end
+        if c and not c.void and not c.bankEdges and c.mid ~= 137 and c.beh ~= 0x13 then c.plate = q.ground end
+      end end
+    end
+    if q.fall then
+      for z = q[2], q[4] do for x = q[1], q[3] do
+        local c = g:at(x, z)
+        c.beh, c.outlet = 0x13, true
+      end end
+    end
+    if q.lift then
+      for z = q[2], q[4] do for x = q[1], q[3] do
+        local c = g:at(x, z)
+        if c and c.beh ~= 0x13 and not c.lifted then
+          c.lifted = true
+          if not c.bankEdges then c.plate = (c.plate or 0) + q.lift
+          elseif (c.bankBase or 0) < q.lift then c.bankBase = (c.bankBase or 0) + q.lift end
+        end
+      end end
+    end
+    if q.courses then
+      S.maker = S.maker or require('things')(S, H, owner)
+      S.courses = S.courses or read('courses')
+      S.courses(g, q.courses, S.maker.block)
+    end
+    if q.stairs then
+      local low, high = unpack(q.stairs)
+      local rise = (high - low) / (q[4] - q[2] + 1)
+      for z = q[2], q[4] do for x = q[1], q[3] do
+        local s = g:at(x, z).steps
+        if s then s.low = low + (q[4] - z) * rise s.high, s.rise = s.low + rise, rise / s.profile.count end
       end end
     end
     if q.straight then
@@ -1518,6 +1557,7 @@ function S.level(g, cells)
         local c, x, z = unpack(cells[i])
         if x >= q[1] and z >= q[2] and x <= q[3] and z <= q[4] and not c.void then
           c.bankRise = q.rise
+          if q.wet then c.plate = q.level end
           local name = (q.floor or q.foot) and select(3, S.maker.block(g, x, z))
           if q.floor and (name == 'whirlislands 17' or name == 'whirlislands 1') then
             c.bankBase, c.bankEdges, c.plate = nil, nil, nil

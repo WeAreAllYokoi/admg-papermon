@@ -6,6 +6,9 @@
 -- (`like` names the cell whose picture it has under a house or a watchtower),
 -- `apart` for a map whose slopes stay as they are (S.even),
 -- `straight` for rock that Papermon would bend down to open ground under a building,
+-- `courses` for a high cliff (courses.lua), whose heights are in courses of .375, `lift` for how much higher the ground lies and the rock that isn't
+-- that high yet, `stairs` for the heights of a flight's foot and top, `fall` for a river that has to fall on to the water below,
+-- `wet` beside `level` for a corner of rock with water in its picture,
 -- `free` for ground that the map blocks,
 -- or `perch` for a roof's cells that a Pokemon stands on: true, or how high it stands where the roof starts further south or its height there is wrong
 local ledge = {high = 6}
@@ -144,6 +147,28 @@ return {
   JO_ECRUTEAK_CITY = {{23, 38, 23, 38, perch = true}, {41, 38, 41, 38, perch = true}, {40, 20, 41, 20, perch = true}, {20, 9, 24, 11, perch = true}, {2, 53, 5, 54, solid = true}},
   JO_GOLDENROD_CITY = {{28, 33, 29, 33, perch = true}, {41, 10, 41, 10, perch = true}, {22, 27, 23, 27, perch = true}, {44, 32, 45, 32, perch = true}, {42, 19, 43, 19, perch = 1.35}},
   JO_MAHOGANYTOWN = {{8, 1, 10, 1, row = {113, 113, 117}}, {8, 2, 10, 2, ground = .75, like = {7, 1}}, {31, 3, 33, 3, row = {124}}, {8, 16, 8, 16, perch = true}},
+  -- Route 47's cliff. The land above it, as far as one can see past the map's edges, lies twelve courses over the sea.
+  JO_ROUTE47 = {{-40, -60, 160, 24, lift = 4.5}, {-40, 25, -1, 40, lift = 4.5}, {courses = {from = 25, -- `lift` raises the rows above, and the planner has raised the eastern cliff's already
+    {0, 0, 47, 28, 12, 13}, {48, 0, 81, 24, 12, 14}, {82, 0, 119, 24, 12, 15},
+    -- The western cliff with its two ledges
+    {0, 29, 47, 44, 13, 13}, {0, 45, 47, 50, 6, 6}, {0, 51, 47, 52, 3, 3}, {0, 53, 47, 60, 0, 0},
+    -- The first bridge and the meadow behind it
+    {48, 25, 62, 40, 12, 13}, {48, 41, 62, 60, 0, 0}, {48, 41, 49, 42, 12, 12},
+    -- The upper path with its big rock, and the lower one to the south
+    {63, 25, 75, 46, 12, 12}, {63, 25, 75, 27, 14, 14}, {63, 28, 66, 46, 12, 14}, {71, 33, 75, 46, 9, 9}, {63, 47, 75, 60, 0, 0}, {69, 47, 73, 48, 9, 9},
+    {65, 39, 67, 41, 12, 13, whole = true}, {63, 36, 63, 37, 12, 13, whole = true}, {63, 38, 63, 41, 12, 12}, {63, 47, 69, 47, foot = 9},
+    -- The second waterfall
+    {76, 25, 81, 30, 12, 12}, {76, 31, 81, 38, 9, 9}, {76, 39, 81, 60, 0, 0},
+    -- The eastern cliff
+    {82, 25, 119, 47, 9, 9}, {82, 25, 101, 39, 9, 15}, {102, 25, 119, 30, 9, 15}, {82, 28, 86, 31, 12, 12}, {82, 32, 86, 47, 9, 9},
+    {82, 48, 119, 60, 0, 0}, {103, 43, 119, 60, 0, 0}, {106, 40, 119, 60, 0, 0}}},
+    -- The river falls on from the second bridge to the sea's height
+    {76, 39, 81, 41, fall = true},
+    -- Pokemon on top of the rock
+    {100, 31, 100, 31, perch = true}, {64, 24, 64, 24, perch = true}, {38, 29, 46, 37, perch = true},
+    {82, 27, 86, 27, level = 4.875, rise = .75}, {82, 28, 86, 28, level = 4.5},
+    {36, 26, 36, 28, level = 4.5, rise = .1875, wet = true}, {37, 26, 37, 28, level = 4.6875, rise = .1875}, {37, 25, 37, 25, level = 4.5, rise = .375, wet = true}, {49, 25, 49, 25, level = 4.5, wet = true},
+    {52, 41, 52, 43, stairs = {0, 4.5}}, {52, 37, 52, 37, stairs = {4.5, 4.875}}, {-40, -60, 160, 80, straight = true}},
   -- Mt. Silver's rock keeps straight courses over the Pokemon Center.
   JO_MT_SILVER_OUTSIDE = {{24, 11, 24, 11, perch = true}, {23, 9, 27, 9, level = 1.125, rise = .375}, {18, 0, 40, 11, straight = true}},
   JO_NATIONAL_PARK_NORMAL = {{13, 51, 14, 51, perch = true}, {42, 16, 42, 16, perch = 1.3}},
