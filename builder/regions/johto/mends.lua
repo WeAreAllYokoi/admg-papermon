@@ -5,6 +5,7 @@
 -- be piled up on its neighbours and `rise` for how much higher its top is, `ground` for how high ground lies that nobody can reach
 -- (`like` names the cell whose picture it has under a house or a watchtower),
 -- `apart` for a map whose slopes stay as they are (S.even),
+-- `straight` for rock that Papermon would bend down to open ground under a building,
 -- `free` for ground that the map blocks,
 -- or `perch` for a roof's cells that a Pokemon stands on: true, or how high it stands where the roof starts further south or its height there is wrong
 local ledge = {high = 6}
@@ -115,7 +116,11 @@ return {
   -- The bank under a bridge, whose blocks are all left corners
   JO_ROUTE45 = {{18, 12, 19, 12, row = {108}}},
   -- The grass before the Dragon's Den lies as high as the town, and the wall goes on behind the lanterns
-  JO_BLACKTHORN_CITY = {{23, 12, 23, 12, row = {121}}, {30, 12, 30, 12, row = {121}}, {23, 12, 30, 12, level = .75}, {23, 13, 30, 16, ground = .75}, {2, 58, 6, 58, level = 1.125, rise = .75}},
+  -- In the south of Blackthorn City, the shelf at the water is two steps high and the hill behind it another two.
+  JO_BLACKTHORN_CITY = {{23, 12, 23, 12, row = {121}}, {30, 12, 30, 12, row = {121}}, {23, 12, 30, 12, level = .75}, {23, 13, 30, 16, ground = .75}, {2, 58, 6, 58, level = 1.125, rise = .75},
+    {38, 53, 46, 55, solid = true}, {34, 55, 37, 55, level = 0, rise = .75}, {37, 53, 58, 53, level = 0, rise = .75}, {37, 54, 46, 55, level = 0, rise = .75},
+    {37, 56, 58, 56, level = .75, rise = .75}, {35, 56, 35, 56, level = 1.125, rise = .375}, {36, 56, 36, 56, level = 0, rise = 1.5},
+    {47, 56, 47, 56, level = 1.125, rise = .375}, {47, 54, 58, 54, level = .75, rise = .75}, {47, 55, 47, 55, level = .75, rise = .75}},
   -- The ground at Mt. Mortar's upper entrance, three steps up like the stairs beside it. The rock
   -- round the lower entrance in the east is one step high, as its arch needs, and the course over it two. At the
   -- foot of the eastern stairs the rim runs straight past the slope behind it.
@@ -139,7 +144,8 @@ return {
   JO_ECRUTEAK_CITY = {{23, 38, 23, 38, perch = true}, {41, 38, 41, 38, perch = true}, {40, 20, 41, 20, perch = true}, {20, 9, 24, 11, perch = true}, {2, 53, 5, 54, solid = true}},
   JO_GOLDENROD_CITY = {{28, 33, 29, 33, perch = true}, {41, 10, 41, 10, perch = true}, {22, 27, 23, 27, perch = true}, {44, 32, 45, 32, perch = true}, {42, 19, 43, 19, perch = 1.35}},
   JO_MAHOGANYTOWN = {{8, 1, 10, 1, row = {113, 113, 117}}, {8, 2, 10, 2, ground = .75, like = {7, 1}}, {31, 3, 33, 3, row = {124}}, {8, 16, 8, 16, perch = true}},
-  JO_MT_SILVER_OUTSIDE = {{24, 11, 24, 11, perch = true}},
+  -- Mt. Silver's rock keeps straight courses over the Pokemon Center.
+  JO_MT_SILVER_OUTSIDE = {{24, 11, 24, 11, perch = true}, {23, 9, 27, 9, level = 1.125, rise = .375}, {18, 0, 40, 11, straight = true}},
   JO_NATIONAL_PARK_NORMAL = {{13, 51, 14, 51, perch = true}, {42, 16, 42, 16, perch = 1.3}},
   JO_OLIVINE_CITY = {{9, 24, 9, 24, perch = true}, {11, 11, 11, 11, perch = 2.75}},
   JO_ROUTE31 = {{3, 8, 3, 8, perch = true}},

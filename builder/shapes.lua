@@ -516,6 +516,7 @@ function S.source(name, text)
     -- A sign stands on the ground round it
     change('return substrate(m,g,x,z,c)\nend\nreturn Street', 'return not support and require("shapes").ground(m,g,x,z) or substrate(m,g,x,z,c)\nend\nreturn Street')
   elseif name == 'banks.lua' then
+    change('    if c.warp then\n', '    if c.warp and not c.straight then\n')
     change('        if g.outdoor then hollows(g) end\n    end', '        if g.outdoor then require("shapes").unstone(g) hollows(g) end\n    end\n    require("shapes").level(g,cells)\n    if g.outdoor then require("shapes").raise(g,Water.wet) require("shapes").top(g,Water.wet) end')
     change('    -- Different supports can reach the same patch of unbroken rock.', '    if g.outdoor then require("shapes").even(g,cells) end\n    -- Different supports can reach the same patch of unbroken rock.')
     change('    if g.cave and g.climb then basins(g) end', '    if g.cave then require("shapes").lower(g,cells) end\n    require("shapes").level(g,cells)\n    if g.cave then require("shapes").top(g,Water.wet) end\n    if g.cave and g.climb then basins(g) end')
@@ -1506,6 +1507,11 @@ function S.level(g, cells)
         local c = g:at(x, z)
         if c and not c.void and not c.bankEdges and c.mid ~= 137 then c.plate = q.ground end
       end end
+    end
+    if q.straight then
+      for _, k in ipairs(cells) do
+        if k[2] >= q[1] and k[3] >= q[2] and k[2] <= q[3] and k[3] <= q[4] then k[1].straight = true end
+      end
     end
     if q.level then
       for i = #cells, 1, -1 do
