@@ -132,7 +132,8 @@ return {
     {50, 0, 50, 0, level = 3.75}, {50, 1, 50, 1, level = 3.375}, {50, 2, 50, 2, level = 3}, {50, 3, 50, 3, level = 2.625}, {50, 4, 50, 4, level = 1.875, rise = .75}, {50, 5, 50, 5, ground = 1.875}},
   -- The rims of islands
   JO_DRAGONS_DEN_CAVERN = {{36, 24, 40, 31, solid = {[873] = true, [675] = true}}, {38, 25, 39, 27, ground = .375}, {36, 30, 37, 30, ground = .375},
-    {45, 24, 45, 24, row = {872}}, {46, 24, 48, 24, solid = true}, {46, 25, 48, 28, ground = .375}},
+    {45, 24, 45, 24, row = {872}}, {46, 24, 48, 24, solid = true}, {46, 25, 48, 28, ground = .375},
+    {13, 40, 13, 44, level = 0}},
   JO_DARK_CAVE_NORTH_SIDE = {{14, 37, 16, 37, level = 0}, {15, 38, 16, 38, level = 0}, {15, 39, 20, 39, level = 0}, {19, 40, 20, 40, level = 0}, {19, 41, 28, 41, level = 0},
     {42, 27, 48, 27, level = .375}, {42, 28, 49, 28, level = 0}, {45, 27, 45, 27, ground = .75}},
   JO_CLIFF_EDGE_GATE = gate,
@@ -216,7 +217,8 @@ return {
   JO_LAKE_OF_RAGE_LOW_TIDE = {{47, 37, 49, 41, ground = .375, like = {51, 40}}},
   -- Pieces of rock that the map lets people walk on: a hill's corner on Route 23, a slope beside Route 40's gate, and half a hill in Ecruteak City
   JO_ROUTE40 = {{14, 7, 14, 11, solid = true}},
-  JO_ROUTE23 = {{17, 17, 18, 17, level = .375}, {19, 17, 19, 17, solid = true, level = 0, rise = .75}},
+  -- Near the southern end lie two rows of Indigo Plateau's stairs that nobody can reach. As stairs they'd raise the whole route.
+  JO_ROUTE23 = {{10, 152, 12, 153, solid = true}, {17, 17, 18, 17, level = .375}, {19, 17, 19, 17, solid = true, level = 0, rise = .75}},
   -- The rim where Route 26 and its northern part join: it stays level where the slopes behind it end. And a Pokemon on a roof
   JO_ROUTE26 = {{1, 0, 5, 0, level = 2.25}},
   JO_ROUTE26NORTH = {{11, 2, 11, 2, perch = true}, {0, 30, 5, 30, level = 2.25}},

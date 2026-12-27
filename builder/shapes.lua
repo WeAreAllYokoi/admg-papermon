@@ -465,7 +465,7 @@ function S.source(name, text)
     -- The top of a rock whose height is known is ground at that height. Drawn as a wall it would stand on itself.
     change('            elseif c.cliff then', [[            elseif c.plate and c.cliff and not (c.bankEdges or c.mouth or c.panel or c.outlet) then m:floor(x,z,1,1,0,x,z,light)
             elseif c.cliff then]])
-    change('    Banks.smooth(m,g)\nend', '    m.floor=nil\n    Banks.smooth(m,g)\n    require("shapes").carve(m,g)\n    restore()\nend')
+    change('    Banks.smooth(m,g)\nend', '    m.floor=nil\n    Banks.smooth(m,g)\n    require("shapes").carve(m,g)\n    require("shapes").footing(g)\n    restore()\nend')
   elseif name == 'strata.lua' then
     -- A cave's door high in a cliff belongs to its own ledge
     change('13/16/g.bankHeight,15/16) end', '13/16/g.bankHeight,15/16,c.bankBase and c.bankBase-(c.plate or 0)) end')
@@ -1415,6 +1415,22 @@ function S.tide(m, g, Water)
     if c and c.tide then c.water = true end
   end end
 end
+
+-- Whoever stands on rock stands on its own top. Papermon puts them a single step above the lowest ground, wherever the rock itself lies.
+-- Doors and ledges keep their own height.
+function S.footing(g)
+  local s = g.survey or g
+  for z = s.z0, s.z1 do
+    for x = s.x0, s.x1 do
+      local c = g:at(x, z)
+      if c and c.bankEdges and (c.bankBase or 0) ~= 0 and not (c.plate or c.steps or c.apron or c.deck or c.approach or c.bankDoor)
+        and (c.support or g.bankHeight) == g.bankHeight then
+        c.plate, c.support = c.bankBase + (c.bankRise or c.lowBank or g.bankHeight), nil
+      end
+    end
+  end
+end
+
 -- Cuts the water in the picture of a rock's rounded corner out of the rock, pixel by pixel. The sea lies under it.
 function S.carve(m, g)
   if not g.sea then return end
