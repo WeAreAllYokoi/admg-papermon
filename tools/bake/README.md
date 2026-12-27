@@ -121,7 +121,7 @@ names the tree. A trunk has to be redder than it's green or blue.
 
 | File | What it has shapes for |
 |---|---|
-| `wild.py` | Wild land: great trees, palms, ferns, flower beds, water plants, cacti, snowy trees, rocks and beach finds |
+| `wild.py` | Wild land: great trees, palms, ferns, bushes, flower beds, water plants, cacti, snowy trees, rocks and beach finds |
 | `plants.py` | Other plants and rocks, benches, umbrellas and small things |
 | `falls.py` | Waterfalls and lava falls |
 | `rims.py` | The stones round a healing spring |
