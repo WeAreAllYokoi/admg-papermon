@@ -36,14 +36,15 @@ for x = 1, 62 do
   if x > 2 and x < 61 then shelf[#shelf + 1] = {x, 26, x, 26, level = 0, rise = rise} end
   shelf[#shelf + 1] = {x, 27, x, x > 1 and 29 or 27, level = rise, rise = rise}
 end
--- Route 28: the western hill is seven steps high and has four painted ones, so they are one, two, two and two. The third rim comes down from
--- its slope to the height of the others.
+-- The corner of the hill in the east climbs from halfway up, or it stands in front of the rim beside it
+shelf[#shelf + 1] = {64, 19, 64, 19, level = 1.125, rise = 1.125}
+-- Route 28: the hill is seven steps high and has four painted ones, so they are one, two, two and two, on both sides of the valley and at its
+-- southern end. Behind the eastern side the lowest rim climbs to the height it has further east.
 local hill = {{1, 27, 18, 27, level = .375, rise = .75}, {-7, 28, 17, 28, level = 1.125, rise = .75}, {18, 28, 18, 32, level = .375, rise = .75},
-  {17, 29, 17, 33, level = 1.125, rise = .75}, {16, 29, 16, 34, level = 1.875, rise = .75}}
-for x = 18, 28 do
-  local t = (28 - x) / 10
-  hill[#hill + 1] = {x, 33, x, 33, level = .375 * t, rise = .375 * (1 + t)}
-end
+  {17, 29, 17, 33, level = 1.125, rise = .75}, {16, 29, 16, 34, level = 1.875, rise = .75}, {30, 27, 30, 31, level = 0, rise = .375},
+  {31, 28, 31, 31, level = .375, rise = .75}, {32, 28, 32, 32, level = 1.125, rise = .75}, {33, 28, 33, 33, level = 1.875, rise = .75},
+  {19, 32, 31, 32, level = .375, rise = .75}, {18, 33, 32, 33, level = 1.125, rise = .75}, {17, 34, 33, 34, level = 1.875, rise = .75}}
+for x = 31, 39 do hill[#hill + 1] = {x, 27, x, 27, level = .125 * (x - 30), rise = .375} end
 -- Route 48's river lies a step higher east of its tenth column. It rises to that over those ten.
 local ramp = {{10, 12, 10, 13, ground = .375}}
 for x = 0, 9 do ramp[#ramp + 1] = {x, 10, x, 13, ground = .0375 * x} end
@@ -108,9 +109,11 @@ return {
   -- The grass before the Dragon's Den lies as high as the town, and the wall goes on behind the lanterns
   JO_BLACKTHORN_CITY = {{23, 12, 23, 12, row = {121}}, {30, 12, 30, 12, row = {121}}, {23, 12, 30, 12, level = .75}, {23, 13, 30, 16, ground = .75}},
   -- The ground at Mt. Mortar's upper entrance, three steps up like the stairs beside it. The rock
-  -- round the lower entrance in the east is one step high, as its arch needs, and the course over it two.
+  -- round the lower entrance in the east is one step high, as its arch needs, and the course over it two. At the
+  -- foot of the eastern stairs the rim runs straight past the slope behind it.
   JO_ROUTE42 = {{53, 3, 55, 4, ground = 1.125}, {52, 2, 52, 4, level = 1.125}, {53, 2, 55, 2, level = 1.125}, {55, 5, 55, 5, level = 1.125},
-    {73, 10, 85, 10, level = 0}, {74, 9, 85, 9, level = .375, rise = .75}},
+    {73, 10, 85, 10, level = 0}, {74, 9, 85, 9, level = .375, rise = .75},
+    {72, 14, 72, 15, level = 0}, {73, 15, 73, 15, level = 0, rise = .75}, {72, 16, 73, 16, row = {108}}},
   -- The ends of two terraces, which trees close off
   JO_MT_SILVER_MOUNTAIN_SIDE = {{21, 45, 25, 60, ground = 2.25}, {28, 50, 32, 60, ground = 1.5}},
   JO_MT_MORTAR_1F_NORTH = {{16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}},
@@ -131,19 +134,23 @@ return {
   JO_MT_SILVER_OUTSIDE = {{24, 11, 24, 11, perch = true}},
   JO_NATIONAL_PARK_NORMAL = {{13, 51, 14, 51, perch = true}, {42, 16, 42, 16, perch = 1.3}},
   JO_OLIVINE_CITY = {{9, 24, 9, 24, perch = true}, {11, 11, 11, 11, perch = 2.75}},
-  JO_ROUTE26NORTH = {{11, 2, 11, 2, perch = true}},
   JO_ROUTE31 = {{3, 8, 3, 8, perch = true}},
   JO_VIOLET_CITY = {{6, 28, 7, 28, row = {28, 29}}, {22, 33, 22, 33, perch = true}, {38, 32, 38, 32, perch = true}, {41, 34, 41, 34, perch = true}},
   -- Watchtowers on a hill: the ground under them and behind Mahogany Town's, and a Pokemon on one
   JO_ROUTE43 = {{6, 55, 8, 55, ground = .75, like = {5, 52}}, {6, 33, 8, 37, ground = .375, like = {5, 35}}, {28, 21, 30, 25, ground = .375, like = {27, 25}}, {7, 35, 7, 35, perch = 2.7}},
   JO_LAKE_OF_RAGE = {{47, 37, 49, 41, ground = .375, like = {51, 40}}},
   JO_LAKE_OF_RAGE_LOW_TIDE = {{47, 37, 49, 41, ground = .375, like = {51, 40}}},
+  -- The rim where Route 26 and its northern part join: it stays level where the slopes behind it end. And a Pokemon on a roof
+  JO_ROUTE26 = {{1, 0, 5, 0, level = 2.25}},
+  JO_ROUTE26NORTH = {{11, 2, 11, 2, perch = true}, {0, 30, 5, 30, level = 2.25}},
   -- Cliff tops
   JO_CIANWOOD_CITY = {{9, 30, 10, 39, solid = true}, {15, 49, 15, 49, perch = true}},
   -- The feet of the trees above the railway, without the tops of the row that the railway covers
   -- And the railway itself, whose western end has trees painted under it
   -- And a ledge that turns a corner
-  JO_ROUTE32 = {{20, 92, 20, 93, thing = ledge}, {19, 93, 19, 93, thing = ledge}, {0, 48, 7, 48, row = {36, 37}}, {0, 54, 7, 54, row = {14, 15}},
+  -- And the slopes beside the northern meadow, two steps each, so that they meet the terrace south of them
+  JO_ROUTE32 = {{28, 27, 28, 34, level = 0, rise = .75}, {29, 27, 29, 34, level = .75, rise = .75},
+    {20, 92, 20, 93, thing = ledge}, {19, 93, 19, 93, thing = ledge}, {0, 48, 7, 48, row = {36, 37}}, {0, 54, 7, 54, row = {14, 15}},
     {0, 49, 7, 49, row = {786, 779, 786, 779, 780, 781, 779, 780}},
     {0, 50, 7, 50, row = {744, 747, 744, 747, 748, 749, 747, 748}}, {0, 51, 7, 51, row = {752, 755, 752, 755, 756, 757, 755, 756}},
     {0, 52, 7, 52, row = {760, 763, 760, 763, 764, 765, 763, 764}}, {0, 53, 7, 53, row = {768, 771, 768, 771, 772, 773, 771, 772}}},
