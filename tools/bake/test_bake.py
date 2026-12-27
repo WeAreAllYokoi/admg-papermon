@@ -16,7 +16,7 @@ import buildings
 import field
 import wild
 from buildings import House
-from ground import DAMP, Ground
+from ground import BROWN, DAMP, Ground
 from mesh import CROWN, FAN, FOAM, GROUND, HANGING, LEAF, SOLID, Mesh
 from plants import CAMERA
 from rims import raise_rim
@@ -350,11 +350,40 @@ class BakeTest(unittest.TestCase):
         inside, outside = faces(True), faces(False)
         tone = inside[:, :, 9:12] / outside[:, :, 9:12]
         other = np.isin(np.floor(inside[:, :, 2].mean(1)), (24, 25))  # the rows of snow and earth
-        for kind in (GROUND, SOLID):
-            rock = tone[(inside[:, 0, 8] == kind) & ~other]
-            self.assertGreater(len(rock), 0)
-            self.assertLess(abs(rock - DAMP).max(), 0.001)
+        rock = {kind: tone[(inside[:, 0, 8] == kind) & ~other] for kind in (GROUND, SOLID)}
+        self.assertLess(abs(rock[GROUND] - DAMP).max(), 0.001)
+        self.assertGreater(len(rock[SOLID]), 0)
+        # the light comes from the front and the left outdoors, and from behind and the left in a cave
+        plain = self.warmth(outside, -1, 0)
+        self.assertAlmostEqual(self.warmth(outside, 0, 1), plain, delta=0.06)
+        self.assertGreater(self.warmth(outside, 1, 0), plain + 0.2)
+        rounded = outside.reshape(-1, 16)
+        rounded = rounded[(rounded[:, 8] == SOLID) & (rounded[:, 6] > 0.7) & (rounded[:, 7] > 0.3)]
+        front = rounded[abs(rounded[:, 5]) < 0.05]
+        self.assertGreater(len(front), 0)
+        self.assertLess((front[:, 9] / front[:, 11]).max(), plain + 0.02, "its rounded top goes with it")
+        cave = DAMP[0] / DAMP[2] * plain
+        self.assertAlmostEqual(self.warmth(inside, -1, 0), cave, delta=0.06)
+        for way in ((0, 1), (1, 0)):
+            self.assertGreater(self.warmth(inside, *way), cave + 0.2)
         self.assertEqual(set(tone[other].ravel().tolist()), {1})
+
+    def test_brown_rock_stays_brown_in_the_shade(self):
+        """Its east side is always in the shade and gets all of the warmth, the west one half of it."""
+        scene = self.scene()
+        ground = Ground(scene, Terrain(scene), Sheet(), (0, 0, WIDE, DEEP))
+        corners, triangles = ground.mesh.arrays()
+        faces, (warm,) = corners[triangles.reshape(-1, 3)], ground.warm.values()
+        full, half = ((1 + k * warm * BROWN) for k in (1, 0.5))
+        wanted = full[0] / full[2] / (half[0] / half[2])
+        self.assertGreater(wanted, 1.2)
+        self.assertAlmostEqual(self.warmth(faces, 1, 0) / self.warmth(faces, -1, 0), wanted, delta=0.04)
+
+    def warmth(self, faces, x, z):
+        """How much redder than blue the steep rock that faces a way is multiplied by."""
+        rock = faces[faces[:, 0, 8] == SOLID].reshape(-1, 16)
+        steep = rock[rock[:, 5] * x + rock[:, 7] * z > 0.8]
+        return float((steep[:, 9] / steep[:, 11]).mean())
 
     def test_leaves_lose_their_ink(self):
         """Leaves of one colour with few lines, or of two with many, lose only the lines, whatever lies at the foot."""
