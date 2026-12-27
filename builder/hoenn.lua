@@ -483,6 +483,9 @@ function M.claim(cells)
     -- A boulder two blocks wide is taken off the ground, so that this is level there. It's put back as a round stone further on.
     ['lib/Gen3Blocks.lua'] = function(t)
       t = swap(t, "local forced=Rock.FACE_TILE[Rock.mapId or '']", "local forced=Rock.FACE_TILE[c.homeMap or Rock.mapId or '']")
+      -- A boulder at the map's edge isn't let down to the sea behind it
+      t = swap(t, "     if nb and not (nb.shape and nb.shape.stoneMask) and ((nb.collision or 0)==0 or (nb.shape and nb.shape.kind=='water')) then",
+        "     if nb and nb.hmap and not (nb.shape and nb.shape.stoneMask) and ((nb.collision or 0)==0 or (nb.shape and nb.shape.kind=='water')) then")
       -- The end of Route 114's green rock that's level with the rest is plain rock on top, without the picture of a wall
       t = swap(t, "     if a and c.shape and c.shape.stoneMask then", [[
      if not a and c.pair=='general__fallarbor' and (c.mid==0x23A or c.mid==0x242) and (c.heightmapBase or 0)>0 then
@@ -1193,8 +1196,24 @@ local voxel, own, cover, seats
 local AT_SEA = {}
 for _, mid in ipairs({0x150, 0x151, 0x158, 0x159, 0x172, 0x174, 0x175, 0x176, 0x17D, 0x17E}) do AT_SEA[mid] = true end
 -- Whole stretches of rock whose heights in the voxel mod's height map are a jumble: where they start, and each cell in the map's own words. A dot
--- leaves a cell as it is. Worked out from the blocks, which show where a wall goes up.
+-- leaves a cell as it is. Worked out from the blocks, which show where a wall goes up. A stretch that's only in one version of a map also has a
+-- cell and the block that has to be there.
 local TERRACES = {
+  -- The sea in the south-west is the one the western half has, not a block higher
+  EM_BATTLE_FRONTIER_OUTSIDE_EAST = {
+    {0, 28, [[
+      N1.5:3 N1.5:3 N1.5:3 N1.5:3 NEi1.5:3
+      N0:1.5 N0:1.5 N0:1.5 NEi0:1.5 E1.5:3
+      0 0 0 E0:1.5 E1.5:3
+      0 0 0 E0:1.5 E1.5:3
+      0 0 0 E0:1.5 E1.5:3
+      0 0 0 E0:1.5 E1.5:3
+      0 0 0 E0:1.5 NEo1.5:3 N1.5:3 N1.5:3 N1.5:3 N1.5:3 N1.5:3 N1.5:3
+      0 0 0 NEo0:1.5 N0:1.5 N0:1.5 N0:1.5 N0:1.5 N0:1.5 N0:1.5 N0:1.5
+      0 0 0 0 0 0 0 0 0 0 0
+      0 0 0 0 0 0 0 0 0 0 0
+      0 0 0 0 0 0 0 0 0 0 0]]},
+  },
   EM_EVER_GRANDE_CITY = {
     {22, 78, [[
       . 1 .
@@ -1796,6 +1815,15 @@ local TERRACES = {
       . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
   },
   EM_ROUTE131 = {
+    -- The rock with the way to Sky Pillar, in the version of the map that has it
+    {27, 0, [[
+      NEo0:1 NEi0:1 1 E1:2 NEo2:3 NEi2:3 3 o3 3 3 3 3 o3 3 3 W2:3 W1:2 1 W0:1
+      . NEo0:1 NEi0:1 NEo1:2 NEi1:2 E2:3 3 3 3 3 3 3 3 3 NWi2:3 NWo2:3 W1:2 NWi0:1 NWo0:1
+      . 0 E0:1 1 E1:2 NEo2:3 NEi2:3 3 3 3 o3 3 NWi2:3 N2:3 NWo2:3 2 W1:2 W0:1 0
+      0 0 E0:1 1 NEo1:2 NEi1:2 NEo2:3 NEi2:3 o3 3 3 NWi2:3 NWo2:3 2 NWi1:2 N1:2 NWo1:2 W0:1 0
+      0 0 NEo0:1 NEi0:1 1 NEo1:2 NEi1:2 NEo2:3 N2:3 N2:3 N2:3 NWo2:3 2 NWi1:2 NWo1:2 NWi0:1 N0:1 NWo0:1 0
+      0 0 0 NEo0:1 NEi0:1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 1 W0:1 0 0 0
+      0 0 0 0 NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 0 0 0]], {36, 6, 0x0A7}},
     {8, 30, [[
       1 1 1
       E0:1 1 W0:1
@@ -2258,8 +2286,10 @@ function P.levels()
     if map then
       for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
       for _, stretch in ipairs(stretches) do
-        local z = stretch[2]
-        for row in stretch[3]:gmatch('[^\n]+') do
+        local z, only = stretch[2], stretch[4]
+        local raw = only and H.raw()[id]
+        local there = not only or raw and bit.band(raw.blocks[only[2] * map[1] + only[1] + 1] or 0, 0x3FF) == only[3]
+        for row in (there and stretch[3] or ''):gmatch('[^\n]+') do
           local x = stretch[1]
           for token in row:gmatch('%S+') do
             if token ~= '.' then tokens[z * map[1] + x + 1] = token end
