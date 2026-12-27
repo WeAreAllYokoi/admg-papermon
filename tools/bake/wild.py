@@ -13,7 +13,7 @@ from sheet import TILE
 GRASS = 312, -0.5, 0.008, -0.156, 0.5, 0.735, 0.423  # Papermon's tall grass: its corners and its box
 EARTHY = 1.14, 1.0, 0.84  # what brown rock is multiplied by, against the blue of shade
 RUDDY = 1.06, 1.0, 0.92  # the same for rock that's redder as drawn
-ROSY = np.array((1.2, 1.04, 1.0))  # and for pink and red flowers in a bed
+ROSY = np.array((1.2, 1.04, 1.0))  # and for a red shell, and pink and red flowers in a bed
 CAMERA_UP = 0.773  # how much of a thing's height is seen from the game's camera
 
 
@@ -384,21 +384,51 @@ def palm(shape, rows, tall):
 
 def rosette(count, long, rise, width):
     """Leaves that spread from one point. They sway, and part round a walker's feet."""
+    lengths = 3
 
     def make(pixels):
         m = Mesh()
         for k, (n, far, up) in enumerate(((count, 1, 1), (count - 3, 0.55, 1.35))):
             for i in range(n):
                 turn = TAU * (i + 0.5 * k) / n
-                frond(m, (0, 0.01, 0), turn, (long * far, rise * up, rise * up * 0.95, width), (WHITE, WHITE), 3)
+                frond(m, (0, 0.01, 0), turn, (long * far, rise * up, rise * up * 0.95, width), (WHITE, WHITE), lengths)
         v, i = m.arrays()
-        picture, box = filled(pixels)
-        worn = dress(v, box, picture, (0, -0.4, 0))
+        picture = leaf_strip(pixels)
+        worn = dress(v, (0, 0, TILE, TILE), picture, (0, -0.4, 0))
+        # `frond` gives each length of a leaf two faces, one for each side of its rib, from the rib out to the edge
+        face, corner = np.divmod(np.arange(len(v)), 4)
+        along = (face // 2 % lengths + np.isin(corner, (1, 2))) / lengths
+        worn[:, 3] = (np.where(face % 2, 8, 0) + np.where(corner < 2, 0.05, 1.95)) / TILE
+        worn[:, 4] = (15.6 - 12 * along) / TILE  # the renderer holds a leaf still at its picture's lowest row
         worn[:, 8] = FAN
-        worn[:, 4] = np.where(v[:, 1] < 0.03, 0.97, np.minimum(worn[:, 4], 0.9))
         return picture, [(worn, i)]
 
     return make
+
+
+def leaf_strip(pixels):
+    """
+    One leaf in four of a picture's greens, from its root in the lowest row up to its tip: a bright side in the left
+    half and a shaded one in the right, each with its rib first and then its edge. A plant's own picture has all its
+    leaves at once, and would put pieces of several on each.
+    """
+    red, green, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
+    colours = pixels[(pixels[..., 3] > 0) & (green > red) & (green > blue)]
+    if not len(colours):
+        raise ValueError("its picture has no green in it")
+    colours = colours[np.argsort(colours[:, :3].astype(int).sum(1), kind="stable")]
+    dark, deep, light, bright = colours[[round(q * (len(colours) - 1)) for q in (0.15, 0.5, 0.75, 0.95)]]
+    strip = np.zeros((TILE, TILE, 4), "u1")
+    for low, high, *sides in (
+        (11, 16, dark, dark, dark, dark),
+        (9, 11, light, deep, deep, dark),
+        (5, 9, bright, light, light, dark),
+        (0, 5, bright, light, deep, deep),
+    ):
+        # the shaded rib starts a column early, as the renderer blends across a pixel's border
+        strip[low:high] = np.repeat(sides, (1, 6, 2, 7), axis=0)
+    strip[..., 3] = 255
+    return strip
 
 
 def taller(make, by):
@@ -696,6 +726,46 @@ def starfish():
     return m
 
 
+def scallop():
+    """A shell that lies on its open side: a ribbed fan that widens to the front, with two ears at its hinge."""
+    m, across = Mesh(), 14
+    rows = (
+        (-0.34, 0.24, 0.15),
+        (-0.2, 0.28, 0.23),
+        (-0.04, 0.39, 0.29),
+        (0.12, 0.47, 0.29),
+        (0.26, 0.47, 0.22),
+        (0.36, 0.41, 0.11),
+        (0.4, 0.36, 0.0),
+    )
+    fan = []
+    for z, half, high in rows:
+        turns = [math.pi * i / across for i in range(across + 1)]
+        # every other point lies lower, which makes the ribs, but not at the hinge, where the ears close the shell
+        fan.append(
+            [
+                (
+                    -half * math.cos(a),
+                    high * math.sin(a) * (0.72 if i % 2 and z > -0.3 else 1),
+                    z + 0.1 * math.sin(a) * (z > 0),
+                )
+                for i, a in enumerate(turns)
+            ]
+        )
+    for near, far in zip(fan, fan[1:], strict=False):
+        for i in range(across):
+            m.tri((near[i], near[i + 1], far[i + 1]), WHITE, up=True)
+            m.tri((near[i], far[i + 1], far[i]), WHITE, up=True)
+    top, back = (0, 0.15, -0.32), (0, 0.1, -0.52)
+    for side in (-1, 1):
+        neck, tip, end = (side * 0.23, 0.08, -0.3), (side * 0.43, 0.02, -0.38), (side * 0.36, 0.02, -0.5)
+        for corners in ((top, neck, tip), (top, tip, end), (top, end, back)):
+            m.tri(corners, WHITE, up=True)
+    for corners in m.corners:
+        corners[:, 2] *= 1.1
+    return m
+
+
 def not_sand(red, green, blue):
     """The colours of a shell or a starfish, with the ink it's drawn in."""
     return (blue > red + 10) | (green > red + 10) | (red > green + 20)
@@ -844,7 +914,7 @@ def makers(models):
         ],
         0.13,
     )
-    shell = solid([heaped([(0, 0, 0, 0.3, 1), (0, 0.16, -0.08, 0.2, 1)], 0.05)], (0, -0.1, 0))
+    shell = washed(solid([scallop], (0, -0.4, 0), soft=0.9), not_sand)
     return {
         "Giant rooted tree": rooted,
         "Tree standing in water": foam(rooted, 1.0),
@@ -886,8 +956,8 @@ def makers(models):
         "Cactus": solid([cactus], (0, 0.9, 0), (0, 44), 0.7),
         "Red mushrooms": warmed(solid([mushrooms], (0, 0.1, 0), soft=0.8), (1.36, 1.1, 1.0)),
         "Driftwood": washed(solid([driftwood], (0, 0, 0), soft=0.8), lambda r, g, b: (r > g + 6) & (g < b + 12)),
-        "Green shell": washed(bigger(shell, 1.35), not_sand),
-        "Red shell": washed(bigger(shell, 1.35), not_sand),
+        "Green shell": shell,
+        "Red shell": warmed(shell, ROSY),
         "Starfish": washed(solid([starfish], (0, -0.5, 0), soft=0.9), not_sand),
         "Brown rock in the sea": unfoamed(foam(warmed(solid([sea_rock], (0, 0, 0)), RUDDY), 0.8)),
         "Grey rock in the sea": unfoamed(foam(solid([sea_rock], (0, 0, 0)), 0.8)),
