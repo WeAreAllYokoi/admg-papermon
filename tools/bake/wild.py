@@ -553,13 +553,13 @@ def _pixel(pixels, choice, share):
 
 
 def snag(pixels):
-    """What's left of a dead tree: a thin crooked trunk with broken twigs."""
+    """What's left of a dead tree: a crooked trunk that spreads at its foot, with broken branches."""
     m = Mesh()
 
     def at(x, y, z=0.0):
         return (x - 8) / TILE, (27 - y) / TILE / CAMERA_UP, z
 
-    trunk(m, [at(8, 28), at(8, 22), at(8.5, 16), at(8, 12)], [0.24, 0.15, 0.14, 0.12], [WHITE], 8)
+    trunk(m, [at(8, 28), at(8, 22), at(8.5, 16), at(8, 12)], [0.34, 0.23, 0.2, 0.16], [WHITE], 8)
     for line in (
         [(8, 14), (5.5, 10, 0.05), (5.5, 5, 0.1), (6.5, 1, 0.05)],
         [(8, 13), (10.5, 9, -0.08), (11.5, 5, -0.1), (14, 1, -0.05)],
@@ -570,10 +570,10 @@ def snag(pixels):
         [(9, 22), (12, 21, 0.08), (14, 23, 0.1)],
         [(10.5, 9, -0.08), (13, 9, 0.1), (14.5, 6, 0.14)],
     ):
-        trunk(m, [at(*p) for p in line], np.linspace(0.085, 0.02, len(line)), [WHITE], 5)
+        trunk(m, [at(*p) for p in line], np.linspace(0.13, 0.035, len(line)), [WHITE], 6)
     for a in (0.4, 1.6, 2.9, 4.1, 5.4):
-        x, _, z = ring(0.42, 0, a)
-        trunk(m, [(x * 0.3, 0.2, z * 0.3), (x, -0.03, z)], [0.1, 0.03], [WHITE], 5)
+        x, _, z = ring(0.52, 0, a)
+        trunk(m, [(x * 0.3, 0.26, z * 0.3), (x, -0.03, z)], [0.15, 0.05], [WHITE], 5)
     v, i = m.arrays()
     picture, box = filled(without(pixels, 22, lambda r, g, b: g > r - 4))
     return picture, [(dress(v, box, picture, (0, 0.8, 0), 0.8), i)]
@@ -875,7 +875,7 @@ def makers(models):
         "Brown boulder": warmed(solid([heap], (0, 0, 0)), EARTHY),
         "Pointed rock": warmed(solid([small], (0, 0, 0)), RUDDY),
         "Rounded rock": warmed(solid([round_rock], (0, 0, 0)), EARTHY),
-        "Autumn tree": conical((1.14, 1.08, 1)),
+        "Autumn tree": conical((1.2, 1.0, 0.8)),
         "Snowy tree": conical((0.9, 0.94, 1)),
         "Tree with red fruit": mottled(hang(red, lambda r, g, b: r > g + 60, fruit(rgb(226, 48, 44), 0.15), -0.1)),
         "Hibiscus": mottled(
