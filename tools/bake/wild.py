@@ -163,11 +163,12 @@ def roots(count, top, foot, tall, thick):
     return m
 
 
-def tree(crown, wood, rows, middle, low=(), foot_hue=unwooded, green=True):
+def tree(crown, wood, rows, middle, low=(), foot_hue=unwooded, tint=None):
     """
     A crown over a trunk. `rows` are a picture's height and its rows where the crown ends and where the wood starts and
     ends. A picture of another height is divided the same way.
-    `middle` is the height the light runs round, and `low` has leaves at the foot, worn from the same rows.
+    `middle` is the height the light runs round, and `low` has leaves at the foot, worn from the same rows. A crown
+    that isn't green has a `tint`.
     """
 
     def make(pixels):
@@ -178,7 +179,7 @@ def tree(crown, wood, rows, middle, low=(), foot_hue=unwooded, green=True):
         v, i = crown().arrays()
         leaves = dress(v, box, picture, (0, middle, 0), 0.6)
         # the renderer cools what it knows as leaves, which only suits green ones
-        leaves[:, 8], leaves[:, 9:12] = LEAF if green else CROWN, v[:, 9:12] * (1.12 if green else (1.14, 1.08, 1))
+        leaves[:, 8], leaves[:, 9:12] = LEAF if tint is None else CROWN, v[:, 9:12] * (tint or 1.12)
         picture = np.concatenate([picture, bark])
         w, j = wood().arrays()
         stem = dress(w, base, bark, (0, middle * 0.3, 0), 0.8)
@@ -211,8 +212,8 @@ def bush(crown, hue):
         picture, box = filled(uninked(green, len(green)))
         v, i = crown().arrays()
         leaves = dress(v, box, picture, (0, 0.2, 0), 0.6)
-        # leaves this low are shaded as the underside of a tree
-        leaves[:, 8], leaves[:, 9:12] = LEAF, v[:, 9:12] * 1.3
+        # the picture's dark outline is gone, so the leaves are a deeper green, or they'd melt into the grass
+        leaves[:, 8], leaves[:, 9:12] = LEAF, v[:, 9:12] * (0.62, 1.0, 0.8)
         return picture, [(leaves, i)]
 
     return make
@@ -489,27 +490,66 @@ def afloat(pixels):
     return a, [m.arrays()]
 
 
-def floating(make):
-    def more(pixels):
-        picture, made = make(pixels)
-        for v, _ in made:
-            v[:, 8] = AFLOAT
-        return picture, made
+def lily(pixels):
+    """
+    A giant water lily: a bright round leaf with a raised rim, and a flower on it. Leaf and rim have the brightest and
+    the middle one of the picture's greens, and the flower its brightest yellow, as outlines and foam are drawn too.
+    """
+    red, green, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
+    there = pixels[..., 3] > 0
+    # foam is nearly as blue as it's green
+    leafy = there & (green > red) & (green > 1.15 * blue)
+    yellow = there & (red > green)
+    missing = [name for name, found in (("green leaf", leafy), ("yellow or red flower", yellow)) if not found.any()]
+    if missing:
+        raise ValueError(f"its picture has no {' and no '.join(missing)}")
+    floor, rim, petal = _pixel(pixels, leafy, 1), _pixel(pixels, leafy, 0.5), _pixel(pixels, yellow, 1)
+    m, n = Mesh(), 20
+    part = 0, 0, pixels.shape[1] / TILE, pixels.shape[0] / TILE
 
-    return more
+    def face(points, tint, at, up=(0, 0, 0)):
+        a, b, c = np.array(points[:3])
+        facing = unit(np.cross(c - a, b - a))
+        m.add(
+            points,
+            unit(facing * (1 if facing[1] >= 0 else -1) + np.array(up)),
+            AFLOAT,
+            WHITE * tint,
+            [at] * len(points),
+            part,
+        )
 
+    def oval(r, y, turn):
+        x, y, z = ring(r, y, turn)
+        return x, y, z * 0.86
 
-def dish():
-    """A thick round leaf with a flower in its middle."""
-    m, n = Mesh(), 16
-    trunk(m, [(0, 0.0, 0), (0, 0.12, 0)], [0.6, 0.66], [WHITE], n)
     for i in range(n):
-        a, b = TAU * i / n, TAU * (i + 1) / n
-        m.tri(((0, 0.08, 0), ring(0.66, 0.12, a), ring(0.66, 0.12, b)), WHITE, up=True)
-    ball(m, (0, 0.13, -0.12), 0.16, squash=1.2, rough=0.1, grid=(5, 9))
-    for corners in m.corners:
-        corners[:, 2] *= 0.82
-    return m
+        a, b, light = TAU * i / n, TAU * (i + 1) / n, 0.93 if i % 2 else 1.05
+        face((oval(0.6, 0.05, a), oval(0.6, 0.05, b), (0, 0.04, 0)), light, floor, (0, 1, 0))
+        face((oval(0.6, 0.05, a), oval(0.6, 0.05, b), oval(0.7, 0.17, b), oval(0.7, 0.17, a)), light * 0.92, rim)
+        outer = oval(0.74, 0.17, a), oval(0.74, 0.17, b), oval(0.68, -0.06, b), oval(0.68, -0.06, a)  # in the water
+        face((oval(0.7, 0.17, a), oval(0.7, 0.17, b), *outer[1::-1]), 1.25, rim, (0, 1, 0))
+        # lit as if it leaned back, or it would be dark all round
+        out = np.array((math.cos((a + b) / 2), 0.35, math.sin((a + b) / 2)))
+        m.add(outer, unit(out), AFLOAT, WHITE * 0.95, [rim] * 4, part)
+    golden = np.array((1.12, 1.0, 0.72))  # a stronger yellow than the picture's, which is pale beside the leaf
+    for count, far, tall, turn, tint in ((8, 0.3, 0.14, 0, 0.88), (6, 0.2, 0.24, 0.3, 1.0), (4, 0.09, 0.28, 0, 1.12)):
+        for i in range(count):
+            a = TAU * i / count + turn
+            root, tip = np.array(ring(0.03, 0.08, a, 0, -0.06)), np.array(ring(far, 0.08 + tall, a, 0, -0.06))
+            side = np.array((-math.sin(a), 0, math.cos(a))) * far * 0.36
+            middle = root + (tip - root) * 0.55
+            face((root, middle - side, tip, middle + side), golden * tint, petal, (0, 0.8, 0.3))
+    corners, triangles = m.arrays()
+    corners[:, :3] *= 0.93  # as wide as it's drawn
+    return pixels, [(corners, triangles)]
+
+
+def _pixel(pixels, choice, share):
+    """The place in a picture of one of the pixels in `choice`, from the darkest (0) to the brightest (1)."""
+    ys, xs = np.nonzero(choice)
+    k = np.argsort(pixels[ys, xs, :3].astype(int).sum(1), kind="stable")[round(share * (len(ys) - 1))]
+    return (xs[k] + 0.5) / TILE, (ys[k] + 0.5) / TILE
 
 
 def snag(pixels):
@@ -763,7 +803,9 @@ def makers(models):
     def reddish(r, g, b):
         return r > g
 
-    cones = tree(cone, lambda: roots(7, 0.24, 0.62, 1.35, 0.14), (64, 49, 48, 59), 2.2, green=False)
+    def conical(tint):
+        return tree(cone, lambda: roots(7, 0.24, 0.62, 1.35, 0.14), (64, 49, 48, 59), 2.2, tint=tint)
+
     red = tree(globe_low, lambda: roots(6, 0.24, 0.52, 1.0, 0.13), (48, 37, 36, 44), 1.5)
     sea_rock = heaped(
         [
@@ -829,12 +871,12 @@ def makers(models):
         "Blades of grass": cards,
         **{f"{colour} flowers": bed for colour in ("White", "Pink", "Red", "Yellow", "Purple")},
         "Water lilies": afloat,
-        "Lily pad with a flower": floating(solid([dish], (0, -0.2, 0), soft=0.8)),
+        "Lily pad with a flower": lily,
         "Brown boulder": warmed(solid([heap], (0, 0, 0)), EARTHY),
         "Pointed rock": warmed(solid([small], (0, 0, 0)), RUDDY),
         "Rounded rock": warmed(solid([round_rock], (0, 0, 0)), EARTHY),
-        "Autumn tree": cones,
-        "Snowy tree": cones,
+        "Autumn tree": conical((1.14, 1.08, 1)),
+        "Snowy tree": conical((0.9, 0.94, 1)),
         "Tree with red fruit": mottled(hang(red, lambda r, g, b: r > g + 60, fruit(rgb(226, 48, 44), 0.15), -0.1)),
         "Hibiscus": mottled(
             hang(

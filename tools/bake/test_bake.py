@@ -16,7 +16,7 @@ import field
 import wild
 from buildings import House
 from ground import DAMP, Ground
-from mesh import FOAM, GROUND, HANGING, LEAF, SOLID, Mesh
+from mesh import CROWN, FOAM, GROUND, HANGING, LEAF, SOLID, Mesh
 from rims import raise_rim
 from scene import Scene
 from sheet import GLASS, LAMP, MOLTEN, SEAS, THINGS, TILE, Sheet
@@ -452,6 +452,62 @@ class BakeTest(unittest.TestCase):
                 picture[8:12, 8:12, :3] = colour
                 _, [(corners, _)] = make(picture)
                 self.assertEqual(int((corners[:, 9] > 1).sum()), 4 * warm)
+
+    def test_giant_lily_leaves_ink_and_foam_out(self):
+        """Its leaf, rim and flower each have one colour of the picture, and none has the outline's or the foam's."""
+        ink, foam, dark, rim, leaf, ochre, petal = (
+            (12, 12, 12),
+            (173, 223, 214),
+            (32, 56, 16),
+            (104, 136, 56),
+            (80, 200, 90),
+            (208, 176, 64),
+            (232, 200, 120),
+        )
+        picture = np.zeros((32, 32, 4), "u1")
+        for row, colour in enumerate((ink, foam, dark, rim, rim, leaf, ochre, petal)):
+            picture[8 + row, 4:28] = *colour, 255
+        _, [(corners, triangles)] = wild.makers(None)["Lily pad with a flower"](picture)
+        x, y = (corners[:, 3:5] * TILE).astype(int).T
+        self.assertEqual(set(map(tuple, picture[y, x, :3].tolist())), {leaf, rim, petal})
+        far, shown = np.hypot(corners[:, 0], corners[:, 2]), {}
+        for name, colour in (("leaf", leaf), ("rim", rim), ("petal", petal)):
+            shown[name] = (picture[y, x, :3] == colour).all(1)
+        self.assertTrue(shown["leaf"][far == 0].all() and shown["rim"][far > 0.66].all())
+        self.assertTrue(0.6 < far.max() < 0.75)
+        leaf_top, rim_top, petal_top = (corners[on, 1].max() for on in shown.values())
+        self.assertTrue(leaf_top < rim_top < petal_top)
+        self.assertLess(corners[:, 1].min(), 0, "it stands on the water, not in it")
+
+    def test_giant_lily_needs_a_leaf_and_a_flower(self):
+        make, picture = wild.makers(None)["Lily pad with a flower"], np.zeros((32, 32, 4), "u1")
+        for colour, missing in (
+            ((0, 0, 0, 0), "leaf and no .* flower"),
+            ((144, 208, 16, 255), "flower"),
+            ((232, 200, 120, 255), "leaf"),
+        ):
+            picture[:] = colour
+            with self.subTest(colour), self.assertRaisesRegex(ValueError, missing):
+                make(picture)
+
+    def test_bush_is_a_deeper_green_than_its_picture(self):
+        """Its leaves lose more red and blue than green, or it would melt into the grass it stands on."""
+        picture = np.full((32, 32, 4), (60, 140, 50, 255), "u1")
+        crown = wild.Mesh()
+        wild.ball(crown, (0, 0.5, 0), 0.5)
+        _, [(leaves, _)] = wild.bush(lambda: crown, lambda r, g, b: r > g)(picture)
+        self.assertTrue((leaves[:, 9] < leaves[:, 10]).all() and (leaves[:, 11] < leaves[:, 10]).all())
+        self.assertLess(leaves[:, 10].max(), 1.1)
+
+    def test_snow_is_cool_and_autumn_warm(self):
+        picture = np.full((64, 48, 4), (200, 200, 200, 255), "u1")
+        picture[49:] = 150, 80, 50, 255
+        for name, warm in (("Snowy tree", False), ("Autumn tree", True)):
+            with self.subTest(name):
+                _, [(corners, _)] = wild.makers(None)[name](picture)
+                crown = corners[corners[:, 8] == CROWN]
+                red, blue = crown[:, 9], crown[:, 11]
+                self.assertTrue((red > blue if warm else red < blue).all())
 
     def test_reds_and_browns_are_warmed(self):
         picture = np.full((32, 32, 4), 150, "u1")
