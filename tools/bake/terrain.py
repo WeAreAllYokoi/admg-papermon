@@ -277,6 +277,10 @@ class Terrain:
             low = [(a, b) for a, b in around if self.height[b, a] < h - 0.6]
             if low and (x, y) not in self.ramps:
                 self._cut(x, y, self._foot(x, y, low) | self._corner(x, y, low))
+        for x, y in self.ramps:  # after them, the sides of slopes, which get lower along the way
+            beside = [(x, b) for b in (y - 1, y + 1) if self.inside(x, b) and (x, b) not in self.ramps]
+            if beside:
+                self._cut(x, y, self._foot(x, y, beside))
 
     def _foot(self, x, y, low):
         """The points on the edge of the lower ground round a square, and its height there."""
@@ -312,7 +316,11 @@ class Terrain:
             for i in range(POINTS + 1):
                 p, top = (x * POINTS + i, y * POINTS + j), self.plane(x, y, i / POINTS, j / POINTS)
                 d, base = min((math.hypot(p[0] - a, p[1] - b), q) for (a, b), q in foot.items())
+                if (x, y) in self.ramps:
+                    base = min(base, top)  # the ground beside a slope can be higher than the lower end of it
                 drop = min(top - base, 1)  # it leans back and rounds over at its top, however high it is
+                wide = max(drop, 0.01) if (x, y) in self.ramps else 1  # the rock beside a slope narrows to nothing
+                d /= wide
                 if d == 0:
                     row.append(base)
                     far.append(math.hypot(top - base - 0.3 * drop, 0.25) + 0.62)
