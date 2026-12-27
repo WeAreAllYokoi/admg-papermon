@@ -18,6 +18,9 @@ internal static class FieldPieces
     public const float Close = 1e-5f;
     private const int InstanceFloats = Gpu.InstanceBytes / 4;
 
+    /// <summary>Where in a plant's numbers the row of its picture is, and how many rows are enough for any picture. Rocks and statues are placed as plants are.</summary>
+    private const int PlantRow = 8, PlantRows = 4;
+
     /// <summary>What one of these cells holds of a built map. With <paramref name="closed"/>, walls on their far edges too.</summary>
     public static BlockFile Cut(BlockFile map, CellRect[] cells, bool closed = false)
     {
@@ -27,7 +30,10 @@ internal static class FieldPieces
         uint[] kept = mesh.Inside(solid, cells), clear = mesh.Inside(glass, cells);
         var (vertices, indices) = mesh.Compact([.. kept, .. clear]);
 
-        // Only the rows of the sheet that these cells use
+        var near = new Nearby(cells);
+        bool Here(float x, float z) => near.Holds(x, z);
+
+        // Only the rows of the sheet that these cells use, their plants included
         float top = 1, bottom = 0;
         for (int i = 0; i < vertices.Length; i += Floats)
         {
@@ -35,6 +41,11 @@ internal static class FieldPieces
             bottom = Math.Max(bottom, Math.Max(vertices[i + V], vertices[i + SampleBottom]));
         }
 
+        _ = Instances(map, meta, r => Here(r[0], r[2]), r =>
+        {
+            float row = MathF.Floor(r[PlantRow]) * 16 / meta.TextureHeight;
+            (top, bottom) = (Math.Min(top, row), Math.Max(bottom, Math.Min(1, row + PlantRows * 16f / meta.TextureHeight)));
+        });
         int first = bottom < top ? 0 : Math.Clamp((int)(top * meta.TextureHeight) / 16 * 16, 0, meta.TextureHeight - 1);
         int end = bottom < top ? 16 : Math.Clamp(((int)MathF.Ceiling(bottom * meta.TextureHeight) + 15) / 16 * 16, first + 1, meta.TextureHeight);
         for (int i = 0; i < vertices.Length; i += Floats)
@@ -53,9 +64,7 @@ internal static class FieldPieces
         var (pictures, pixels) = Pictures(map, meta, first, end);
         (blocks["TILE"], blocks["MODE"], blocks["PICS"]) = (Bytes(tiles), modes, pixels);
         blocks["TRIM"] = Rows(map, "TRIM", 6, r => r[1] >= first && r[1] < end, r => r[1] -= first);
-        var near = new Nearby(cells);
-        bool Here(float x, float z) => near.Holds(x, z);
-        var (models, instances) = Instances(map, meta, r => Here(r[0], r[2]), _ => { });
+        var (models, instances) = Instances(map, meta, r => Here(r[0], r[2]), r => r[PlantRow] -= first / 16f);
         blocks["INST"] = instances;
         foreach (var (name, size) in Stamped)
         {
@@ -165,7 +174,7 @@ internal static class FieldPieces
             lists["TRIM"].Add(Rows(piece.File, "TRIM", 6, _ => true, r => r[1] += row));
             lists["LEDG"].Add(Ledges(piece.File, Here, piece.MoveX, piece.MoveZ));
 
-            // Stamps and model places count from their map's own corner
+            // Stamps count from their map's own corner
             int alongX = piece.MoveX + other.X0 - meta.X0, alongZ = piece.MoveZ + other.Z0 - meta.Z0;
             foreach (var (name, size) in Stamped)
             {
@@ -189,8 +198,7 @@ internal static class FieldPieces
             {
                 r[0] += piece.MoveX;
                 r[2] += piece.MoveZ;
-                r[7] += alongX;
-                r[8] += alongZ;
+                r[PlantRow] += row / 16f;
             }));
             feet.AddRange(other.Feet.Where(f => Here(f[0], f[1])).Select(f => new[] { f[0] + piece.MoveX, f[1] + piece.MoveZ, f[2] }));
             inFront.AddRange((other.InFront ?? []).Where(c => Here(c[0], c[1])).Select(c => new[] { c[0] + piece.MoveX, c[1] + piece.MoveZ, c[2] }));
