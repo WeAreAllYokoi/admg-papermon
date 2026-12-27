@@ -304,6 +304,9 @@ local function voxels(folder)
       {"   local fv2=FORTREE_V2 and def and def.id=='EM_FORTREE_CITY'\n   local fortreeOutside=fv2 and not (c.cx>=0", "   local fv2=FORTREE_V2 and def and (c.homeMap or def.id)=='EM_FORTREE_CITY'\n   local fortreeOutside=fv2 and not (c.homeMap=='EM_FORTREE_CITY' or c.cx>=0"},
       {"(fortreeOutside and 0 or -(c.base or 0))", "(fortreeOutside and 0 or (c.homeMap=='EM_FORTREE_CITY' and c.joinHeight or 0)-(c.base or 0))"},
       {"(fv2 and not fortreeOutside) and 0 or (c.base or 0)", "(fv2 and not fortreeOutside) and (c.homeMap=='EM_FORTREE_CITY' and c.joinHeight or 0) or (c.base or 0)"},
+      -- A wood has a tree on every second square of a row. Each map counts its own, so that a map beside it has them in the same places.
+      {"local k=0;while can(-k-1,0) and k<512 do k=k+1 end", "local k,two,crowded=WOOD_ROW(cells,c,can)"},
+      {"if rowHere and k%2==0 then bigX=can(1,0) and 16 or 8 end", "if rowHere and k%2==0 and not crowded then bigX=two and 16 or 8 end"},
       {"local drop=FORTREE_V2 and def and def.id=='EM_FORTREE_CITY' and", "local drop=FORTREE_V2 and def and (def.id=='EM_FORTREE_CITY' or c.homeMap=='EM_FORTREE_CITY') and"},
       {"if FORTREE_V2 and def and def.id=='EM_FORTREE_CITY' and not c.stageHidden", "if FORTREE_V2 and def and (def.id=='EM_FORTREE_CITY' or c.homeMap=='EM_FORTREE_CITY') and not c.stageHidden"},
       {"local ftree=FORTREE_V2 and def and def.id=='EM_FORTREE_CITY' and", "local ftree=FORTREE_V2 and def and (def.id=='EM_FORTREE_CITY' or c.homeMap=='EM_FORTREE_CITY') and"},
@@ -463,9 +466,16 @@ local function voxels(folder)
       return swap(t, 'box(X+x,h1-1,zf-d,X+x+1,h1,zf,bodySw or swatch(x,y))',
         'if y<top+3 or h1<4 then local k=x<8 and ({0,1,3,0,3,0})[x-1] or 15-({0,1,3,0,3,0})[14-x] box(X+x,h1-1,zf-d,X+x+1,h1,zf,swatch(k,4)) end')
     end,
-    -- The way down in Sootopolis's gym is a hole in the floor, not a ladder that stands on it
+    -- Under the trees and tall grass on Mirage Island is grass. Its tileset is the caves', whose ground is a cave's floor.
+    ['lib/Gen3EmeraldShapes.lua'] = function(t)
+      t = 'local PLANTS={} for _,m in ipairs({0x00D,0x00E,0x00F,0x016,0x017,0x0C6,0x0C7}) do PLANTS[m]=true end\n' .. t
+      return swap(t, ' local ground=(sec and sec.ground) or G.grass', " local ground=not (secondary=='cave' and PLANTS[mid]) and sec and sec.ground or G.grass")
+    end,
+    -- A ladder down is a hole in the floor, as the game draws it, not a ladder that stands on it like the ones up
     ['lib/Gen3TileShape.lua'] = function(t)
-      return swap(t, 'if behavior==0x61 then', "if behavior==0x61 and not (mid==0x21C and tostring(secondary):find('sootopolis_gym')) then")
+      t = 'local HOLES={sootopolis_gym={[0x21C]=true},cave={[0x205]=true,[0x23F]=true,[0x33D]=true},meteor_falls={[0x20D]=true},'
+        .. 'mirage_tower={[0x205]=true,[0x23F]=true},navel_rock={[0x23F]=true}}\n' .. t
+      return swap(t, 'if behavior==0x61 then', 'if behavior==0x61 and not (HOLES[secondary] or {})[mid] then')
     end,
     -- Mossdeep's trees overlap. The block with one tree's lower left and the next one's upper right doesn't start a tree: its mirror image
     -- does. The voxel mod has the two the wrong way round, and doesn't know the blocks of a tree on a shoal or on sand.
@@ -983,6 +993,31 @@ function M.ledgeFaceUV(]])
   -- Papermon's camera looks down at this angle; a face with this shade is wound the way it faces already
   local lean = math.rad(90 - 48.68)
   E.PALM = isPalm
+  -- How many squares of the wood in the same map are to the left of this one, also past the edge of what's built; whether the next square
+  -- belongs to it too; and whether it's a single square with another map's wood to its left that ends in a single tree as well. A tree there
+  -- would stand only one square from that one.
+  local WOOD = {[0x0C6] = true, [0x0C7] = true, [0x0CE] = true}
+  local function within(c)
+    local m = c.homeMap and HOST.maps['MAP_' .. c.homeMap:sub(4)]
+    return m and c.homeX >= 0 and c.homeY >= 0 and c.homeX < m.width and c.homeY < m.height and m
+  end
+  local function run(cells, c, can, from)
+    local first = cells[(c.cx + from) .. ':' .. c.cy]
+    local home, k = within(first), 0
+    local function same(dx)
+      local n = cells[(c.cx + from + dx) .. ':' .. c.cy]
+      if n then return can(from + dx, 0) and n.homeMap == first.homeMap and within(n) == home end
+      return home and first.homeX + dx >= 0 and first.homeX + dx < home.width and WOOD[home.mid(first.homeX + dx, first.homeY)]
+    end
+    while k < 512 and same(-k - 1) do k = k + 1 end
+    return k, same(1)
+  end
+  function E.WOOD_ROW(cells, c, can)
+    local k, two = run(cells, c, can, 0)
+    local left = cells[(c.cx - 1) .. ':' .. c.cy]
+    local beside = k == 0 and not two and left and can(-1, 0) and within(left)
+    return k, two, beside and run(cells, c, can, -1) % 2 == 0
+  end
   -- Whether a mod changed the blocks of this map
   function E.CHANGED(id) return H.raw()[id] and H.raw()[id].from ~= nil end
   function E.LAB(top)
@@ -1366,6 +1401,9 @@ local INNER = {EM_TRAINER_HILL_ENTRANCE = 1, EM_TRAINER_HILL_1F = 2, EM_TRAINER_
 -- side, how much less for each pixel towards the middle}
 local SLANTED = {EM_TRADE_CENTER = {8, 8, .5}, EM_BATTLE_COLOSSEUM_2P = {8, 8, .5}, EM_BATTLE_COLOSSEUM_4P = {8, 8, .5}, EM_RECORD_CORNER = {8, 8, .5},
   EM_UNION_ROOM = {0, 8, .5}, EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM = {0, 46, 1}}
+-- Rooms with black beside their walls, against the dark blue round the room
+local BLACK = {EM_BATTLE_FRONTIER_RANKING_HALL = true, EM_MAUVILLE_CITY_GYM = true, EM_MOSSDEEP_CITY_GYM = true, EM_EVER_GRANDE_CITY_HALL_OF_FAME = true,
+  EM_TRAINER_HILL_1F = true, EM_TRAINER_HILL_2F = true, EM_TRAINER_HILL_3F = true, EM_TRAINER_HILL_4F = true}
 WALLS.EM_BATTLE_FRONTIER_LOUNGE1 = {{0, 8, 2, 2}, plain = {[1] = 0x3C5}}
 for _, who in ipairs({'SIDNEYS', 'PHOEBES', 'GLACIAS', 'DRAKES'}) do WALLS['EM_EVER_GRANDE_CITY_' .. who .. '_ROOM'] = {{0, 12, 3, 3}} end
 for n = 1, 5 do WALLS['EM_EVER_GRANDE_CITY_HALL' .. n] = {{0, 10, 3, 3}, y = 24} end
@@ -2083,6 +2121,28 @@ local TERRACES = {
       NEo0:1 NEi0:1 1 1 1 1 1 1 1 1 1 1 .
       . NEo0:1 N0:1 NEi0:1 1 1 1 1 1 1 NWi0:1 N0:1 NWo0:1
       . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
+    -- Mirage Island. Only this version of the map has stairs here.
+    {25, 2, [[
+      0 0 0 0 0 0 0 0 0 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 0 0 0 0 0 0 0 0 0
+      0 0 0 0 0 0 0 0 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 0 0 0 0 0 0 0 0
+      0 0 0 0 0 0 0 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 0 0 0 0 0 0 0
+      0 0 0 0 0 0 E2:3 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 W2:3 0 0 0 0 0 0
+      0 0 0 0 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 0 0 0 0
+      0 0 0 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 0 0 0
+      . 0 E2:3 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 W2:3 0 .
+      . E1:2 E2:3 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 W2:3 W1:2 .
+      E0:1 E1:2 E2:3 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 W2:3 W1:2 W0:1
+      E0:1 E1:2 E2:3 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 W2:3 W1:2 W0:1
+      E0:1 E1:2 E2:3 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 W2:3 W1:2 W0:1
+      E0:1 E1:2 E2:3 NEo3:4 N3:4 N3:4 N3:4 NEi3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 NWi3:4 N3:4 N3:4 N3:4 NWo3:4 W2:3 W1:2 W0:1
+      E0:1 E1:2 NEo2:3 N2:3 N2:3 N2:3 NEi2:3 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 NWi2:3 N2:3 N2:3 N2:3 NWo2:3 W1:2 W0:1
+      E0:1 NEo1:2 N1:2 N1:2 N1:2 NEi1:2 E2:3 E3:4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 W3:4 W2:3 NWi1:2 N1:2 N1:2 N1:2 NWo1:2 W0:1
+      NEo0:1 N0:1 N0:1 N0:1 NEi0:1 E1:2 E2:3 NEo3:4 N3:4 N3:4 N3:4 NEi3:4 4 4 4 4 4 4 4 4 4 4 NWi3:4 N3:4 N3:4 N3:4 NWo3:4 W2:3 W1:2 NWi0:1 N0:1 N0:1 N0:1 NWo0:1
+      0 0 0 0 E0:1 E1:2 NEo2:3 N2:3 N2:3 N2:3 NEi2:3 NEo3:4 N3:4 N3:4 NEi3:4 4 4 4 4 NWi3:4 N3:4 N3:4 NWo3:4 NWi2:3 N2:3 N2:3 N2:3 NWo2:3 W1:2 W0:1 0 0 0 0
+      0 0 0 0 E0:1 NEo1:2 N1:2 N1:2 N1:2 NEi1:2 NEo2:3 N2:3 N2:3 NEi2:3 NEo3:4 N3:4 sN3:4 sN3:4 N3:4 NWo3:4 NWi2:3 N2:3 N2:3 NWo2:3 NWi1:2 N1:2 N1:2 N1:2 NWo1:2 W0:1 0 0 0 0
+      0 0 0 0 NEo0:1 N0:1 N0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 NEi1:2 NEo2:3 N2:3 N2:3 sN2:3 sN2:3 N2:3 N2:3 NWo2:3 NWi1:2 N1:2 N1:2 NWo1:2 NWi0:1 N0:1 N0:1 N0:1 NWo0:1 0 0 0 0
+      0 0 0 0 0 0 0 0 NEo0:1 N0:1 N0:1 NEi0:1 NEo1:2 N1:2 N1:2 N1:2 sN1:2 sN1:2 N1:2 N1:2 N1:2 NWo1:2 NWi0:1 N0:1 N0:1 NWo0:1 0 0 0 0 0 0 0 0
+      0 0 0 0 0 0 0 0 0 0 0 NEo0:1 N0:1 N0:1 N0:1 N0:1 sN0:1 sN0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 0 0 0 0 0 0 0 0 0 0 0]], {41, 18, 0x204}},
   },
   EM_ROUTE131 = {
     {0, 31, [[
@@ -3136,6 +3196,10 @@ function P.build(id, module, padX, padZ, folder)
     -- The doorway in Sky Pillar's top is painted on its wall
     voxel.V.require('Gen3ShapesByMap').shapes.EM_SKY_PILLAR_TOP = {
       [0x23C] = {kind = 'flat', reviewedSurface = true}, [0x24C] = {kind = 'cliff', height = 32, ground = 0x234, cap = 0x24C, side = 0x24C}}
+    -- The corners of the border at the way into Mauville's Gym lie flat, like the rest of it
+    local shocks = voxel.V.require('Gen3ShapesByMap').shapes
+    shocks.EM_MAUVILLE_CITY_GYM = shocks.EM_MAUVILLE_CITY_GYM or {}
+    for _, mid in ipairs({0x234, 0x235}) do shocks.EM_MAUVILLE_CITY_GYM[mid] = {kind = 'flat', reviewedSurface = true} end
     -- Two narrow pockets in the Fossil Maniac's tunnel have its floor, which the voxel mod takes for the top of the rock
     voxel.V.require('Gen3ShapesByMap').shapes.EM_ROUTE114_FOSSIL_MANIACS_TUNNEL = {[0x279] = {kind = 'flat', reviewedSurface = true}, [0x315] = {kind = 'flat', reviewedSurface = true}}
     local maze = voxel.V.require('Gen3ShapesByMap').shapes.EM_DEWFORD_TOWN_GYM
@@ -3492,6 +3556,8 @@ function P.build(id, module, padX, padZ, folder)
   local RIM_WALL = {[0x070] = 0x073, [0x088] = 0x073, [0x0A0] = 0x073, [0x072] = 0x075, [0x08A] = 0x075, [0x0A2] = 0x075, [0x078] = 0x07B, [0x090] = 0x07B,
     [0x0A8] = 0x07B, [0x079] = 0x07C, [0x091] = 0x07C, [0x0A9] = 0x07C, [0x07A] = 0x07D, [0x092] = 0x07D, [0x0AA] = 0x07D,
     [0x17A] = 0x073, [0x17C] = 0x075, [0x182] = 0x07B, [0x184] = 0x07D, [0x166] = 0x073, [0x167] = 0x075, [0x16E] = 0x07B, [0x16F] = 0x07D}
+  -- The far corners of Mirage Island. From 0x200 on they're other blocks in other tilesets.
+  local MIRAGE_WALL = {[0x172] = 0x073, [0x174] = 0x075, [0x285] = 0x073, [0x27D] = 0x073, [0x286] = 0x075, [0x27E] = 0x075}
   -- The same on Routes 113 and 114: the green rock, and red rock on ash
   local GREEN_TOP = {[0x201] = 0x071, [0x202] = 0x071, [0x203] = 0x071, [0x220] = 0x241, [0x221] = 0x241, [0x222] = 0x241, [0x238] = 0x241, [0x239] = 0x241, [0x23A] = 0x241}
   local GREEN_WALL = {[0x209] = 0x073, [0x20B] = 0x075, [0x211] = 0x07B, [0x213] = 0x07D, [0x228] = 0x243, [0x240] = 0x243, [0x258] = 0x243, [0x22A] = 0x245,
@@ -3499,7 +3565,7 @@ function P.build(id, module, padX, padZ, folder)
   local function rim(pair, mid, a, b, c, d)
     local green = pair == 'general__fallarbor' and mid >= 0x200
     local top, wall = RIM_TOP[mid] and 0x071, RIM_WALL[mid]
-    if green then top, wall = GREEN_TOP[mid], GREEN_WALL[mid] end
+    if green then top, wall = GREEN_TOP[mid], GREEN_WALL[mid] elseif id == 'EM_ROUTE130' and pair == 'general__cave' then wall = wall or MIRAGE_WALL[mid] end
     if not outdoor or pair:sub(1, 9) ~= 'general__' or not (top or wall) then return end
     d = d or c
     local low, high = min(a[2], b[2], c[2], d[2]), max(a[2], b[2], c[2], d[2])
@@ -4829,28 +4895,100 @@ function P.build(id, module, padX, padZ, folder)
       end
     end end
   end
-  -- This hall's empty blocks are black. Nothing is built for them, so that they're like everything round the hall.
-  if id == 'EM_BATTLE_FRONTIER_RANKING_HALL' then
-    local empty, kept = {}, {}
-    for _, f in ipairs(faces) do
-      local tile = f[6] and f[6].tile
-      local black = false
-      if tile and tile[1]:sub(1, 10) == 'building__' then
-        local at = tile[1] .. tile[2]
-        if empty[at] == nil then
-          local ts = H.Tiles.get(tile[1])
-          local slot = Art.tile(ts, tile[2])
-          empty[at] = slot and true or false
-          for n = 0, slot and 255 or -1 do
-            local v = Art.pixel(ts, slot, n % 16, floor(n / 16))
-            if v % 16777216 > 0 then empty[at] = false break end
+  -- In these rooms the picture is black beside the walls, in quarters of a block. Nothing is built for those, so that they're like everything
+  -- round the room.
+  if BLACK[id] then
+    local quarters, kept = {}, {}
+    local function black(tile)
+      local at = tile[1] .. tile[2]
+      if quarters[at] == nil then
+        local ts = H.Tiles.get(tile[1])
+        local slot, own, any = Art.tile(ts, tile[2]), {}, false
+        for q = 0, slot and 3 or -1 do
+          own[q] = true
+          for n = 0, 63 do
+            if Art.pixel(ts, slot, q % 2 * 8 + n % 8, floor(q / 2) * 8 + floor(n / 8)) % 16777216 > 0 then own[q] = false break end
           end
+          any = any or own[q]
         end
-        black = empty[at]
+        quarters[at] = any and own
       end
-      if not black then kept[#kept + 1] = f end
+      return quarters[at]
+    end
+    for _, f in ipairs(faces) do
+      local where = f[6]
+      local tile = where and where.tile
+      local own = tile and tile[1]:sub(1, 10) == 'building__' and black(tile)
+      if not own then
+        kept[#kept + 1] = f
+      else
+        local a, b, c, d = f[2], f[3], f[4], f[5] or f[4]
+        local function across(p) return (p[4] * where.cols - where.cu) * 16 end
+        local function down(p) return (p[5] * where.rows - where.cv) * 16 end
+        local function near(m, n) return abs(m - n) < .01 end
+        -- Which of the picture's directions goes from the first corner to the second, and which on from there
+        local first, second = across, down
+        if not near(down(a), down(b)) then first, second = down, across end
+        local function cuts(from, to)
+          return (from < 7.99 and to > 8.01 or from > 8.01 and to < 7.99) and {0, (8 - from) / (to - from), 1} or {0, 1}
+        end
+        local square = f[5] and near(second(a), second(b)) and near(second(c), second(d)) and near(first(a), first(d)) and near(first(b), first(c))
+        local S, T = square and cuts(first(a), first(b)) or {0, 1}, square and cuts(second(a), second(d)) or {0, 1}
+        local function corner(m, n)
+          local q = {}
+          for k = 1, 5 do
+            local one, two = a[k] + (b[k] - a[k]) * m, d[k] + (c[k] - d[k]) * m
+            q[k] = one + (two - one) * n
+          end
+          q[6] = a[6]
+          return q
+        end
+        for m = 1, #S - 1 do for n = 1, #T - 1 do
+          local part = {}
+          for k, v in pairs(f) do part[k] = v end
+          if #S + #T > 4 then part[2], part[3], part[4], part[5] = corner(S[m], T[n]), corner(S[m + 1], T[n]), corner(S[m + 1], T[n + 1]), corner(S[m], T[n + 1]) end
+          local u, v = 0, 0
+          for k = 2, f[5] and 5 or 4 do u, v = u + across(part[k]), v + down(part[k]) end
+          local count = f[5] and 4 or 3
+          if not own[(u / count >= 8 and 1 or 0) + (v / count >= 8 and 2 or 0)] then kept[#kept + 1] = part end
+        end end
+      end
+    end
+    for n = 1, max(#faces, #kept) do faces[n] = kept[n] end
+  end
+  -- The voxel mod's side walls beside the way into Mauville's Gym stand in the dark, away from the border
+  if id == 'EM_MAUVILLE_CITY_GYM' then
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local x, z = (f[2][1] + f[4][1]) / 2, (f[2][3] + f[4][3]) / 2
+      if f[6] and f[6].tile or z < 284 or x < 4 or x > 156 or x > 20 and x < 140 then kept[#kept + 1] = f end
     end
     for n = 1, #faces do faces[n] = kept[n] end
+  end
+  -- On Trainer Hill's floors a white wall runs from the back to the front on both sides of the black part. The voxel mod ends it a block too
+  -- early, with floor in the gap and inside the wall.
+  if id:find('^EM_TRAINER_HILL_%dF$') then
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local a, c = f[2], f[4]
+      local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
+      local inside = max(a[2], f[3][2], c[2]) < .1 and (x >= 4 and x <= 10 and z >= 0 and z < 4 or z == 4 and (x == 4 or x == 5 or x == 9 or x == 10))
+      if not inside then kept[#kept + 1] = f end
+    end
+    for n = 1, #faces do faces[n] = kept[n] end
+    for _, L in ipairs({64, 168}) do
+      local R = L + 8
+      for _, part in ipairs({{48, 64}, {64, 76}}) do
+        local N, S = part[1], part[2]
+        local long = S - N
+        piece(0x328, {L, 32, N, 8, 0}, {R, 32, N, 16, 0}, {R, 32, S, 16, long}, {L, 32, S, 8, long})
+        for n, mid in ipairs({0x321, 0x329}) do
+          local top = 48 - n * 16
+          piece(mid, {L, top, N, 0, 0}, {L, top, S, long, 0}, {L, top - 16, S, long, 16}, {L, top - 16, N, 0, 16})
+          piece(mid, {R, top, S, 0, 0}, {R, top, N, long, 0}, {R, top - 16, N, long, 16}, {R, top - 16, S, 0, 16})
+        end
+      end
+    end
   end
   -- The voxel mod stands two posts beside the short passages between these cabins, where the picture has nothing
   if id:find('^EM_ABANDONED_SHIP_ROOMS') then
