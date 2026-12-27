@@ -480,6 +480,13 @@ function M.claim(cells)
   if m.mid==0x17A or m.mid==0x17C or m.mid==0x079 or m.mid==0x0A9 then return end end end
 ]])
     end,
+    -- The hills and the sky far below Navel Rock's top are flat ground, not rock as high as the top
+    ['lib/Gen3Cave.lua'] = function(t)
+      return swap(t, "   local pit,boulder=M.PIT[c.pair],M.BOULDER[c.pair]\n", [[
+   local pit,boulder=M.PIT[c.pair],M.BOULDER[c.pair]
+   if c.pair=='general__navel_rock' and cells['0:0'] and cells['0:0'].mid==0x33C then pit={[0x33C]=1,[0x343]=1,[0x344]=1,[0x345]=1,[0x346]=1,[0x347]=1,[0x34C]=1,[0x35B]=1,[0x35C]=1,[0x35D]=1,[0x363]=1,[0x365]=1} end
+]])
+    end,
     -- A boulder two blocks wide is taken off the ground, so that this is level there. It's put back as a round stone further on.
     ['lib/Gen3Blocks.lua'] = function(t)
       t = swap(t, "local forced=Rock.FACE_TILE[Rock.mapId or '']", "local forced=Rock.FACE_TILE[c.homeMap or Rock.mapId or '']")
@@ -495,6 +502,20 @@ function M.claim(cells)
   if wall>T+16.25 then face(emit,M.ledgeFaceUV(c,cells,uvFor) or fuv,M.SHADE[3],x,z+1,x+16,z+1,0,-1,T+16,wall,nil,true) end
  end
 ]])
+      -- The rock of Navel Rock's top: the picture for the top of each block, and the one for its side. Its own has the hills or the sky in it
+      -- where the rock ends. Left to choose from what's nearby, the rock takes the hills' picture.
+      t = swap(t, "function M.ledgeFaceUV(", [[
+-- Meteor Falls' loose rocks, and the ends of its cliffs and ledges, have their own picture on top. The lower corners take the row above them,
+-- since theirs has the front of the rock in it. 0x219 is that front.
+M.POINTED={[0x28D]=0x28D,[0x28E]=0x28E,[0x295]=0x295,[0x296]=0x296,[0x29D]=0x295,[0x29E]=0x296,[0x219]=0x219}
+M.TOWER={}
+for top,list in pairs({[0x210]={0x210,0x350,0x358,0x370},[0x212]={0x212,0x352,0x35A,0x372},[0x211]={0x351},[0x218]={0x218},[0x21A]={0x21A},
+ [0x219]={0x219,0x393,0x394,0x39B,0x39C},[0x3C1]={0x3C1,0x3A3,0x3A4},[0x36C]={0x36C,0x3AB,0x3AC}}) do
+ for _,mid in ipairs(list) do M.TOWER[mid]={top,top>0x300 and top or 0x219} end
+end
+function M.ledgeFaceUV(]])
+      t = swap(t, "fuv=M.ledgeFaceUV(c,cells,uvFor) or fuv end -- a notched corner tile: the ridge's clean rock instead\n",
+        "fuv=M.ledgeFaceUV(c,cells,uvFor) or fuv end\n if tower then fuv=uvFor(c.ts,tower[2]) end\n")
       -- The top of a rock takes the picture of what's nearby when its own has something dark or blue in it. In Seafloor Cavern's two rooms with a
       -- current that put plain ground on the walls, and took the line off the edge of the ground above them (0x276). Block 0x286 is the foot of a wall,
       -- with water in its picture, which showed above the sea too. 0x281 is the same rock without water.
@@ -504,7 +525,11 @@ function M.claim(cells)
         .. " local uv=best and cropWater(ts,best,uvFor(ts,best)) or nil\n c[slot]=uv")
       t = swap(t, " if c.ts and c.mid and wet(c.ts,c.mid)>.005 then lid=lidUV0(c,cells,uvFor,c.mass and massStats(c.mass) or nil,true) or lid\n elseif c.floor and", [[
  local cavern=c.pair=='general__pacifidlog' and c.shape.kind or nil
- if cavern and c.mid==0x276 then lid=uvFor(c.ts,c.mid)
+ local tower=c.pair=='general__navel_rock' and cells['0:0'] and cells['0:0'].mid==0x33C and M.TOWER[c.mid]
+ local own=c.pair=='general__meteor_falls' and M.POINTED[c.mid]
+ if tower then lid=uvFor(c.ts,tower[1])
+ elseif own then lid=uvFor(c.ts,own)
+ elseif cavern and c.mid==0x276 then lid=uvFor(c.ts,c.mid)
  elseif cavern and c.mid==0x286 then lid=uvFor(c.ts,0x281)
  elseif c.ts and c.mid and wet(c.ts,c.mid)>.005 then lid=lidUV0(c,cells,uvFor,c.mass and massStats(c.mass) or nil,true) or lid
  elseif cavern~='caveWall' and c.floor and]])
@@ -639,6 +664,11 @@ function M.claim(cells)
     ['lib/Gen3Outdoor.lua'] = function(t) return swap(t, 'M.HEDGE_JOIN=6', 'M.HEDGE_JOIN=0') end,
     -- Blocks of Magma Hideout's ground and cliffs with a glint on them are no rocks
     ['data/gen3_emerald_auto.lua'] = function(t)
+      -- The hills and the sky below Navel Rock's top don't take the height of the rock beside them. Only its top has these blocks.
+      local first, last = t:find("%['navel_rock'%]={.-},\n  }")
+      local rock = t:sub(first, last)
+      for _, mid in ipairs({'0x33C,', '0x343,', '0x344,', '0x345,', '0x34C,', '0x35C,'}) do rock = swap(rock, mid, '') end
+      t = t:sub(1, first - 1) .. rock .. t:sub(last + 1)
       -- The walls of Seafloor Cavern's two rooms with a current. The table has them as rock, which nothing reads from it, so they got no slopes.
       t = swap(t, "  ['pacifidlog']={floor=0x263,\n", "  ['pacifidlog']={floor=0x263,\n   caveWall={0x275,0x277,0x278,0x27A,0x27D,0x27F,0x280,0x281,0x282,0x285,0x286,0x287,"
         .. "0x288,0x289,0x28A,0x28D,0x28E,0x28F,0x290,0x292,0x297,0x29C,0x2C3,0x2C5},\n")
@@ -2198,6 +2228,8 @@ local HEIGHTS = {
 local LEVELS = {
   -- The wall round a doorway goes on over it
   EM_MAGMA_HIDEOUT_2F_3R = {{16, 0, '11'}, {16, 1, 'N10:11'}, {37, 18, 'E1:2'}},
+  -- Two pointed rocks have both halves at one height, above the ground behind them, and a block of rock is higher than the ground on every side of it
+  EM_METEOR_FALLS_1F_2R = {{9, 14, 'E2:3'}, {10, 14, 'W2:3'}, {11, 18, 'W0:1'}, {15, 15, 'E1:2'}, {15, 16, 'E1:2'}, {15, 17, 'E1:2'}, {16, 15, '2'}, {17, 15, '2'}, {16, 16, '2'}, {17, 16, '2'}, {16, 17, '2'}, {17, 17, '2'}, {15, 18, 'NEo1:2'}, {16, 18, 'N1:2'}, {17, 18, 'N1:2'}, {18, 18, 'NWo1:2'}},
   -- The island's rock is two blocks high with the sea round it at its foot, and the south shore is one
   EM_SEAFLOOR_CAVERN_ROOM6 = {{12, 9, '0'}, {13, 9, '0'}, {14, 9, '0'}, {15, 9, '0'}, {16, 9, '0'}, {17, 9, '0'}, {13, 10, '0'}, {14, 10, '0'}, {12, 7, 'NEo1:2'},
     {13, 7, 'N1:2'}, {15, 7, 'N1:2'}, {16, 7, 'NWo1:2'}, {11, 8, 'NEo0:1'}, {12, 8, 'N0:1'}, {13, 8, 'N0:1'}, {15, 8, 'N0:1'}, {16, 8, 'N0:1'},
@@ -2299,6 +2331,8 @@ local LEVELS = {
     {22, 28, 'E1.5:2'}, {22, 29, 'E1.5:2'}, {22, 30, 'E1.5:2'},
   },
 }
+-- The hills and the sky below Navel Rock's top
+local BELOW = {[0x33C] = true, [0x343] = true, [0x344] = true, [0x345] = true, [0x346] = true, [0x347] = true, [0x34C] = true, [0x35B] = true, [0x35C] = true, [0x35D] = true, [0x363] = true, [0x365] = true}
 -- The upper half of the doorways in Seafloor Cavern and two caves like it
 local ARCH = {general__cave = 0x2FE, general__pacifidlog = 0x289}
 function P.levels()
@@ -2311,6 +2345,15 @@ function P.levels()
       for _, c in ipairs(cells) do tokens[c[2] * map[1] + c[1] + 1] = c[3] end
       map[3] = table.concat(tokens, ' ')
     end
+  end
+  local top = maps.EM_NAVEL_ROCK_TOP
+  if top then
+    local tokens = {}
+    for token in top[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+    for i, block in ipairs(H.raw().EM_NAVEL_ROCK_TOP.blocks) do
+      if BELOW[bit.band(block, 0x3FF)] then tokens[i] = '0' end
+    end
+    top[3] = table.concat(tokens, ' ')
   end
   -- A doorway's upper half is a dark arch in the wall. The height map has it level with the floor, which left a gap in the rock. As part of the
   -- wall, the voxel mod stands an arch there.
