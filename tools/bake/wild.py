@@ -384,21 +384,51 @@ def palm(shape, rows, tall):
 
 def rosette(count, long, rise, width):
     """Leaves that spread from one point. They sway, and part round a walker's feet."""
+    lengths = 3
 
     def make(pixels):
         m = Mesh()
         for k, (n, far, up) in enumerate(((count, 1, 1), (count - 3, 0.55, 1.35))):
             for i in range(n):
                 turn = TAU * (i + 0.5 * k) / n
-                frond(m, (0, 0.01, 0), turn, (long * far, rise * up, rise * up * 0.95, width), (WHITE, WHITE), 3)
+                frond(m, (0, 0.01, 0), turn, (long * far, rise * up, rise * up * 0.95, width), (WHITE, WHITE), lengths)
         v, i = m.arrays()
-        picture, box = filled(pixels)
-        worn = dress(v, box, picture, (0, -0.4, 0))
+        picture = leaf_strip(pixels)
+        worn = dress(v, (0, 0, TILE, TILE), picture, (0, -0.4, 0))
+        # `frond` gives each length of a leaf two faces, one for each side of its rib, from the rib out to the edge
+        face, corner = np.divmod(np.arange(len(v)), 4)
+        along = (face // 2 % lengths + np.isin(corner, (1, 2))) / lengths
+        worn[:, 3] = (np.where(face % 2, 8, 0) + np.where(corner < 2, 0.05, 1.95)) / TILE
+        worn[:, 4] = (15.6 - 12 * along) / TILE  # the renderer holds a leaf still at its picture's lowest row
         worn[:, 8] = FAN
-        worn[:, 4] = np.where(v[:, 1] < 0.03, 0.97, np.minimum(worn[:, 4], 0.9))
         return picture, [(worn, i)]
 
     return make
+
+
+def leaf_strip(pixels):
+    """
+    One leaf in four of a picture's greens, from its root in the lowest row up to its tip: a bright side in the left
+    half and a shaded one in the right, each with its rib first and then its edge. A plant's own picture has all its
+    leaves at once, and would put pieces of several on each.
+    """
+    red, green, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
+    colours = pixels[(pixels[..., 3] > 0) & (green > red) & (green > blue)]
+    if not len(colours):
+        raise ValueError("its picture has no green in it")
+    colours = colours[np.argsort(colours[:, :3].astype(int).sum(1), kind="stable")]
+    dark, deep, light, bright = colours[[round(q * (len(colours) - 1)) for q in (0.15, 0.5, 0.75, 0.95)]]
+    strip = np.zeros((TILE, TILE, 4), "u1")
+    for low, high, *sides in (
+        (11, 16, dark, dark, dark, dark),
+        (9, 11, light, deep, deep, dark),
+        (5, 9, bright, light, light, dark),
+        (0, 5, bright, light, deep, deep),
+    ):
+        # the shaded rib starts a column early, as the renderer blends across a pixel's border
+        strip[low:high] = np.repeat(sides, (1, 6, 2, 7), axis=0)
+    strip[..., 3] = 255
+    return strip
 
 
 def taller(make, by):

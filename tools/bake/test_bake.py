@@ -16,7 +16,7 @@ import field
 import wild
 from buildings import House
 from ground import DAMP, Ground
-from mesh import CROWN, FOAM, GROUND, HANGING, LEAF, SOLID, Mesh
+from mesh import CROWN, FAN, FOAM, GROUND, HANGING, LEAF, SOLID, Mesh
 from plants import CAMERA
 from rims import raise_rim
 from scene import Scene
@@ -829,6 +829,34 @@ class BakeTest(unittest.TestCase):
                 picture[8:16, 8:16, :3] = hanging.get(name, (220, 60, 60))
                 _, ((corners, _),) = make[name](picture)
                 self.assertEqual(set(corners[:, 8].astype(int).tolist()), expected)
+
+    def test_fern_leaves_are_lit_from_root_to_tip(self):
+        """Each leaf has the picture's greens and no soil: dark at its root, bright along its rib, one side shaded."""
+        soil, dark, deep, light, bright = (152, 128, 88), (24, 48, 24), (72, 112, 64), (112, 160, 72), (160, 200, 88)
+        picture = np.zeros((16, 16, 4), "u1")
+        for row, colour in enumerate((soil, soil, dark, dark, dark, deep, deep, deep, light, light, bright, bright)):
+            picture[row + 2, 2:14] = *colour, 255
+        for name in ("Fern", "Forest fern"):
+            with self.subTest(name):
+                worn, [(corners, _)] = wild.makers(None)[name](picture)
+                rows = [list(map(tuple, worn[row, (0, 1, 8, 9), :3].tolist())) for row in (15, 10, 7, 3)]
+                self.assertEqual(rows[:2], [[dark] * 4, [light, deep, deep, dark]])
+                self.assertEqual(rows[2:], [[bright, light, light, dark], [bright, light, deep, deep]])
+                self.assertTrue((worn[..., 3] == 255).all() and (corners[:, 8] == FAN).all())
+                x, y = (corners[:, 3:5] * TILE).astype(int).T
+                far = np.hypot(corners[:, 0], corners[:, 2])
+                columns = {}  # by place, away from the root, where opposite leaves share corners
+                for place, column in zip(corners[far > 0.15, :3].tolist(), x[far > 0.15].tolist(), strict=True):
+                    columns.setdefault(tuple(place), set()).add(column)
+                self.assertEqual(
+                    set(map(frozenset, columns.values())), {frozenset({0, 8}), frozenset({1}), frozenset({9})}
+                )
+                rib = np.isin(x, (0, 8)) & (np.arange(len(x)) < 8 * 6 * 4)  # of the eight long leaves
+                along = sorted(set(zip(far[rib].round(3).tolist(), y[rib].tolist(), strict=True)))
+                self.assertEqual([row for _, row in along], [15, 11, 7, 3])
+        with self.assertRaisesRegex(ValueError, "no green"):
+            make = wild.makers(None)["Fern"]
+            make(np.full((16, 16, 4), (152, 128, 88, 255), "u1"))
 
     def test_shell_is_a_ribbed_fan_with_ears(self):
         """It's flat, widest near its front, narrow at its neck, wide again at its two ears, and ribbed."""
