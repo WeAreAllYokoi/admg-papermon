@@ -1512,7 +1512,7 @@ function S.level(g, cells)
         local c, x, z = unpack(cells[i])
         if x >= q[1] and z >= q[2] and x <= q[3] and z <= q[4] and not c.void then
           c.bankRise = q.rise
-          local _, _, name = S.maker.block(g, x, z)
+          local name = (q.floor or q.foot) and select(3, S.maker.block(g, x, z))
           if q.floor and (name == 'whirlislands 17' or name == 'whirlislands 1') then
             c.bankBase, c.bankEdges, c.plate = nil, nil, nil
             table.remove(cells, i)

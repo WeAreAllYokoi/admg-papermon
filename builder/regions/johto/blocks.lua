@@ -1,6 +1,7 @@
 -- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 -- Which FireRed block each of Johto's blocks stands for (see shapes.lua). Outdoors and in caves, a block that no table lists is drawn flat.
 -- 186 and 187, the ends of a slope on a rim, are meant to be crossed in johtogeneral and johtonortheast: their pictures are the other way round.
+-- Route 23's kantogeneral uses both for the same corner.
 return {
   ['azaleatown'] = {
     [0] = 1, [1] = 1, [2] = 1, [3] = 1, [36] = 1, [37] = 1, [38] = 1, [39] = 1, [44] = 1, [45] = 1, [46] = 1,
@@ -612,7 +613,7 @@ return {
     [104] = 104, [105] = 105, [106] = 106, [107] = 107, [108] = 108, [109] = 109, [112] = 112, [113] = 113,
     [114] = 114, [115] = 115, [117] = 117, [120] = 120, [121] = 121, [122] = 122, [123] = 123, [124] = 124,
     [125] = 125, [159] = 159, [169] = 169, [178] = 178, [179] = 179, [180] = 180, [181] = 181, [186] = 186,
-    [187] = 187, [194] = 194, [212] = 212, [213] = 213, [231] = 231, [236] = 236, [237] = 237, [268] = 268,
+    [187] = 186, [194] = 194, [212] = 212, [213] = 213, [231] = 231, [236] = 236, [237] = 237, [268] = 268,
     [269] = 269, [270] = 270, [276] = 276, [277] = 277, [278] = 278, [284] = 284, [285] = 285, [286] = 286,
     [299] = 299, [301] = 301, [302] = 302, [347] = 347,
   },
