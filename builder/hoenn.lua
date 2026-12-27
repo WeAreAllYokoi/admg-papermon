@@ -307,7 +307,10 @@ local function voxels(folder)
     -- The Trick House's fourth puzzle and Trainer Hill's mazes have one level floor, whose low walls it takes for the edges of higher ground
     text, a = text:gsub("\n V%.require%('Gen3Blocks'%)%.restoreHeights%(cells%)\n", "\n if def and (def.id=='EM_ROUTE110_TRICK_HOUSE_PUZZLE4' or def.id:find('^EM_TRAINER_HILL_[1-4]F$')) then\n"
       .. "  cache.floorRegions=nil for _,c in pairs(cells)do c.base=0;c.floorHigh=nil;c.slope=nil;if c.floor then c.floor.height=0;c.floor.slope=nil end;if c.prop then c.prop.groundHeight=0 end end\n"
-      .. " elseif not (def and Decks.MAPS[def.id]) then V.require('Gen3Blocks').restoreHeights(cells) end\n")
+      .. " elseif not (def and Decks.MAPS[def.id]) then V.require('Gen3Blocks').restoreHeights(cells) end\n"
+      -- One block of this square's floor has elevation 0, and the voxel mod took it for a slope down to the corner behind it
+      .. " if def and def.id=='EM_BATTLE_PYRAMID_SQUARE08' then for _,c in pairs(cells)do if c.mid==0x28D then\n"
+      .. "  c.base=16;c.floorHigh=nil;c.slope=nil;local f=c.floor;if f then f.height=16;f.slope=nil;f.low=nil;f.high=nil end end end end\n")
     assert(a == 1, 'the voxel mod has changed: the decks')
     return text
   end,
@@ -328,7 +331,12 @@ local function voxels(folder)
         .. "   if own then return not own[math.floor(r*255+.5)*65536+math.floor(g*255+.5)*256+math.floor(b*255+.5)] end\n   if pal then\n    local c=cells")
     end,
     -- The room builder keeps its wallpaper to itself
-    ['lib/InteriorDiorama.lua'] = function(t) return (t:gsub('return M%s*$', 'M.wallpaper=texture\nreturn M\n')) end,
+    ['lib/InteriorDiorama.lua'] = function(t)
+      -- A side wall starts an eighth of a pixel early, so past an empty corner its last step was a wall that thin, with both of its posts
+      t = swap(t, "     if open and not l then l=a elseif not open and l then run(l,math.min(a,finish));l=nil end",
+        "     if open and not l then if a<finish-.5 then l=a end elseif not open and l then run(l,math.min(a,finish));l=nil end")
+      return (t:gsub('return M%s*$', 'M.wallpaper=texture\nreturn M\n'))
+    end,
     -- It makes a ball, such as the two on a Pokémon Center's counter, of bars that run from front to back, which draw each pixel of
     -- the picture out into a stripe. Here it's a round one that wears the picture on the side the camera sees.
     ['lib/Gen3Furniture.lua'] = function(t) return swap(t, 'Pixel.append(p,x,z,pixel,colours,source,box,sample)', 'Pixel.append(p,x,z,pixel,colours,source,box,sample,emit)') end,
@@ -505,11 +513,11 @@ function M.claim(cells)
       -- The rock of Navel Rock's top: the picture for the top of each block, and the one for its side. Its own has the hills or the sky in it
       -- where the rock ends. Left to choose from what's nearby, the rock takes the hills' picture.
       t = swap(t, "function M.ledgeFaceUV(", [[
--- Meteor Falls' loose rocks, and the ends of its cliffs and ledges, have their own picture on top. The lower corners take the row above them,
+-- Meteor Falls' loose rocks, and the ends of its cliffs and ledges, have their own picture on top. The lower corners take the middle row,
 -- since theirs has the front of the rock in it. 0x219 is that front.
 M.POINTED={[0x28D]=0x28D,[0x28E]=0x28E,[0x295]=0x295,[0x296]=0x296,[0x29D]=0x295,[0x29E]=0x296,[0x219]=0x219}
 M.TOWER={}
-for top,list in pairs({[0x210]={0x210,0x350,0x358,0x370},[0x212]={0x212,0x352,0x35A,0x372},[0x211]={0x351},[0x218]={0x218},[0x21A]={0x21A},
+for top,list in pairs({[0x210]={0x210,0x350,0x358,0x370},[0x212]={0x212,0x352,0x35A,0x372},[0x218]={0x218},[0x21A]={0x21A},
  [0x219]={0x219,0x393,0x394,0x39B,0x39C},[0x3C1]={0x3C1,0x3A3,0x3A4},[0x36C]={0x36C,0x3AB,0x3AC}}) do
  for _,mid in ipairs(list) do M.TOWER[mid]={top,top>0x300 and top or 0x219} end
 end
@@ -1241,6 +1249,17 @@ WALLS.EM_BATTLE_FRONTIER_BATTLE_PALACE_LOBBY = {{0, 24, 5, 5}}
 WALLS.EM_BATTLE_FRONTIER_BATTLE_PYRAMID_LOBBY = {{0, 1, 4, 4}, {2, 2, 6, 6}, {3, 11, 4, 4}, {12, 12, 6, 6}, {13, 14, 4, 4}, y = 48, deck = true}
 WALLS.EM_BATTLE_FRONTIER_RANKING_HALL = {{3, 4, 7, 3}, {5, 11, 5, 3}, {12, 13, 7, 3}, {14, 18, 9, 3}, {19, 20, 7, 3}, {21, 22, 4, 3}, {23, 29, 3, 3},
   {30, 31, 4, 3}, {32, 33, 7, 3}, {34, 38, 9, 3}, {39, 40, 7, 3}, {41, 47, 5, 3}, {48, 49, 7, 3}}
+WALLS.EM_LILYCOVE_CITY_DEPARTMENT_STORE_ELEVATOR = {{0, 4, 3, 3}, clip = 8}
+WALLS.EM_SLATEPORT_CITY_OCEANIC_MUSEUM_1F = {{0, 19, 2, 2}}
+WALLS.EM_BATTLE_FRONTIER_BATTLE_TOWER_MULTI_CORRIDOR = {{0, 16, 2, 2}}
+WALLS.EM_TRADE_CENTER = {{0, 11, 3, 3}, clip = 8}
+WALLS.EM_BATTLE_COLOSSEUM_2P = {{0, 13, 3, 3}, clip = 8}
+WALLS.EM_BATTLE_COLOSSEUM_4P = WALLS.EM_BATTLE_COLOSSEUM_2P
+WALLS.EM_RECORD_CORNER = {{3, 16, 2, 2}}
+-- Rooms whose pictures are black past their slanted corners: {how much of the first and last blocks is black too, how deep a corner is at the
+-- side, how much less for each pixel towards the middle}
+local SLANTED = {EM_TRADE_CENTER = {8, 8, .5}, EM_BATTLE_COLOSSEUM_2P = {8, 8, .5}, EM_BATTLE_COLOSSEUM_4P = {8, 8, .5}, EM_RECORD_CORNER = {8, 8, .5},
+  EM_UNION_ROOM = {0, 8, .5}, EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM = {0, 46, 1}}
 WALLS.EM_BATTLE_FRONTIER_LOUNGE1 = {{0, 8, 2, 2}, plain = {[1] = 0x3C5}}
 for _, who in ipairs({'SIDNEYS', 'PHOEBES', 'GLACIAS', 'DRAKES'}) do WALLS['EM_EVER_GRANDE_CITY_' .. who .. '_ROOM'] = {{0, 12, 3, 3}} end
 for n = 1, 5 do WALLS['EM_EVER_GRANDE_CITY_HALL' .. n] = {{0, 10, 3, 3}, y = 24} end
@@ -3119,6 +3138,23 @@ function P.build(id, module, padX, padZ, folder)
     if room then
       Room.setOpenings(room, cache.openings)
       room.openedSides = {false, false, true, false}
+      -- The outer halves of these rooms' first and last blocks are empty
+      local side = SLANTED[id] and SLANTED[id][1] or 0
+      if side > 0 then
+        local b = room.bounds
+        room.bounds = {b[1] + side, b[2], b[3] - side, b[4]}
+        -- The empty blocks beside the room would get a second wall there
+        local void = {}
+        for at in pairs(room.voidCells or EMPTY) do
+          local x = tonumber(at:match('^%-?%d+')) * 16
+          if x >= b[1] and x < b[3] then void[at] = true end
+        end
+        room.voidCells = next(void) and void
+      elseif id == 'EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM' then
+        -- Its front corners are empty blocks, and each would get a piece of wall that stands alone
+        local b = room.bounds
+        room.bounds, room.voidCells = {b[1], b[2], b[3], b[4] - 16}, nil
+      end
       for _, side in ipairs({1, 2, 4}) do
         local v, i = Room.geometry(room, side, false)
         if v and #v > 0 then
@@ -4094,6 +4130,46 @@ function P.build(id, module, padX, padZ, folder)
         end
       end
     end
+  end
+
+  -- What's black past a slanted corner goes: at the back the wall behind fills the corner, and at the front the floor ends there
+  local slant = SLANTED[id]
+  if slant then
+    local walls = WALLS[id] or {{0, l.width - 1, 2, 2}}
+    local x0, x1 = walls[1][1] * 16 + slant[1], (walls[#walls][2] + 1) * 16 - slant[1]
+    local z1 = (id == 'EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM' and l.height or l.height - 1) * 16
+    local top = walls[1][4] * 16 - (walls.clip or 0)
+    -- What's left of a face where `inside` isn't negative
+    local function cut(poly, inside)
+      local out = {}
+      for n, a in ipairs(poly) do
+        local b = poly[n % #poly + 1]
+        local p, q = inside(a), inside(b)
+        if p >= 0 then out[#out + 1] = a end
+        if p >= 0 and q < 0 or p < 0 and q >= 0 then
+          local t, v = p / (p - q), {}
+          for k = 1, #a do v[k] = a[k] + (b[k] - a[k]) * t end
+          out[#out + 1] = v
+        end
+      end
+      return out
+    end
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local poly, low, high = {f[2], f[3], f[4], f[5]}, 1e9, -1e9
+      for _, q in ipairs(poly) do low, high = min(low, q[2]), max(high, q[2]) end
+      if f[6].tile and (high - low > .5 or high < 1 or low > top - 1) then
+        local flat = high < 1
+        for _, across in ipairs({function(q) return q[1] - x0 end, function(q) return x1 - q[1] end}) do
+          poly = cut(poly, function(q) return across(q) end)
+          poly = cut(poly, function(q) return (flat and z1 - q[3] or top - q[2]) + across(q) * slant[3] - slant[2] end)
+        end
+        for n = 3, #poly do kept[#kept + 1] = {f[1], poly[1], poly[n - 1], poly[n], nil, f[6]} end
+      else
+        kept[#kept + 1] = f
+      end
+    end
+    for n = 1, max(#faces, #kept) do faces[n] = kept[n] end
   end
 
   -- Papermon's plants, in Emerald's colours
