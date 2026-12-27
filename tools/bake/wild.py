@@ -11,6 +11,7 @@ from plants import DARK, as_papermon, cards, cave, dress, filled, foam, nearest,
 from sheet import TILE
 
 GRASS = 312, -0.5, 0.008, -0.156, 0.5, 0.735, 0.423  # Papermon's tall grass: its corners and its box
+EARTHY = 1.14, 1.0, 0.84  # what brown rock is multiplied by, against the blue of shade
 CAMERA_UP = 0.773  # how much of a thing's height is seen from the game's camera
 
 
@@ -251,6 +252,51 @@ def hang(make, hue, grow, sink=0.1):
             for corners in m.corners:
                 corners[corners[:, 8] == TINT, 8] = HANGING
             out.append(join((v, i), m))
+        return picture, out
+
+    return more
+
+
+def warmed(make, tint):
+    """Something red or brown, which the blue light of shade and caves would turn purple or grey."""
+
+    def more(pixels):
+        picture, made = make(pixels)
+        out = []
+        for v, i in made:
+            v = v.copy()
+            v[:, 9:12] *= tint
+            out.append((v, i))
+        return picture, out
+
+    return more
+
+
+def mottled(make, far=3 / 32):
+    """
+    Leaves that each take their colour from a spot beside them, up to `far` of the picture's height each way. A picture
+    that shades smoothly would otherwise make a crown look like one smooth skin.
+    """
+
+    def more(pixels):
+        picture, made = make(pixels)
+        out = []
+        for v, i in made:
+            v, faces, rng = v.copy(), i.reshape(-1, 3).astype(int), np.random.default_rng(len(v))
+            # Corners that belong together lie one after another
+            first = faces.min(1) > np.maximum.accumulate(np.r_[-1, faces.max(1)[:-1]])
+            group = np.zeros(len(v), int)
+            group[faces] = np.cumsum(first)[:, None]
+            leaf = v[:, 8] == LEAF
+            most = far * len(pixels) / TILE
+            shift = rng.uniform(-most, most, (group.max() + 1, 2))
+            low, high = np.full_like(shift, np.inf), np.full_like(shift, -np.inf)
+            np.minimum.at(low, group[leaf], v[leaf, 3:5])
+            np.maximum.at(high, group[leaf], v[leaf, 3:5])
+            # A leaf stays whole, and inside the crown's part of the picture
+            shift = np.clip(shift, v[leaf, 3:5].min(0) - low, v[leaf, 3:5].max(0) - high)
+            v[leaf, 3:5] += shift[group[leaf]]
+            out.append((v, i))
         return picture, out
 
     return more
@@ -732,11 +778,13 @@ def makers(models):
         ),
         "Flat-topped tree": flat,
         "Leafy tree": leafy,
-        "Tree with pink flowers": hang(
-            pink,
-            lambda r, g, b: (r > g + 20) & (b > g) & (r > 150),
-            blossom(rgb(255, 158, 206), rgb(255, 236, 130), 0.25),
-            -0.04,
+        "Tree with pink flowers": mottled(
+            hang(
+                pink,
+                lambda r, g, b: (r > g + 20) & (b > g) & (r > 150),
+                blossom(rgb(255, 150, 196) * (1.3, 1.12, 1.05), rgb(255, 236, 130) * 1.15, 0.19),
+                0.0,
+            )
         ),
         "Tall palm": palm(tall_palm(3.1, 1.6), (64, 30, 38, 59), 3.1),
         "Beach palm": palm(tall_palm(3.1, 1.6, 0.35), (64, 30, 38, 59), 3.1),
@@ -749,14 +797,14 @@ def makers(models):
         **{f"{colour} flowers": bed for colour in ("White", "Pink", "Red", "Yellow", "Purple")},
         "Water lilies": afloat,
         "Lily pad with a flower": floating(solid([dish], (0, -0.2, 0), soft=0.8)),
-        "Brown boulder": solid([heap], (0, 0, 0)),
-        "Pointed rock": solid([small], (0, 0, 0)),
-        "Rounded rock": solid([round_rock], (0, 0, 0)),
+        "Brown boulder": warmed(solid([heap], (0, 0, 0)), EARTHY),
+        "Pointed rock": warmed(solid([small], (0, 0, 0)), (1.06, 1.0, 0.92)),  # redder as drawn
+        "Rounded rock": warmed(solid([round_rock], (0, 0, 0)), EARTHY),
         "Autumn tree": cones,
         "Snowy tree": cones,
-        "Tree with red fruit": hang(red, lambda r, g, b: r > g + 60, fruit(rgb(226, 48, 44), 0.15), -0.1),
+        "Tree with red fruit": mottled(hang(red, lambda r, g, b: r > g + 60, fruit(rgb(226, 48, 44), 0.15), -0.1)),
         "Cactus": solid([cactus], (0, 0.9, 0), (0, 44), 0.7),
-        "Red mushrooms": solid([mushrooms], (0, 0.1, 0), soft=0.8),
+        "Red mushrooms": warmed(solid([mushrooms], (0, 0.1, 0), soft=0.8), (1.36, 1.1, 1.0)),
         "Driftwood": washed(solid([driftwood], (0, 0, 0), soft=0.8), lambda r, g, b: (r > g + 6) & (g < b + 12)),
         "Green shell": washed(bigger(shell, 1.35), not_sand),
         "Red shell": washed(bigger(shell, 1.35), not_sand),
