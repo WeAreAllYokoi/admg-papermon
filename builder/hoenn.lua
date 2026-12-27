@@ -483,6 +483,31 @@ function M.claim(cells)
     -- A boulder two blocks wide is taken off the ground, so that this is level there. It's put back as a round stone further on.
     ['lib/Gen3Blocks.lua'] = function(t)
       t = swap(t, "local forced=Rock.FACE_TILE[Rock.mapId or '']", "local forced=Rock.FACE_TILE[c.homeMap or Rock.mapId or '']")
+      -- A doorway in a map's top row has no block behind it, so its arch lay flat on the floor. It stands at the back, with rock over it up to
+      -- the walls beside it. The black wall round a cave comes 0.8 of a pixel into the map, so they stand one pixel in front of the edge.
+      t = swap(t, " local door=doorAt(c,nb)\n", [[
+ local door=doorAt(c,nb)
+ local wall=not nb[4] and nb[1] and nb[2] and nb[1].blocks and nb[2].blocks and nb[3] and not nb[3].blocks and faceMid(c,cells)==c.mid
+  and darkHole(c.ts,c.mid) and math.min(nb[1].base,nb[2].base)
+ if wall and wall>T+15.75 then
+  door=true
+  face(emit,fuv,M.SHADE[3],x,z+1,x+16,z+1,0,-1,T,T+16,nil,true)
+  if wall>T+16.25 then face(emit,M.ledgeFaceUV(c,cells,uvFor) or fuv,M.SHADE[3],x,z+1,x+16,z+1,0,-1,T+16,wall,nil,true) end
+ end
+]])
+      -- The top of a rock takes the picture of what's nearby when its own has something dark or blue in it. In Seafloor Cavern's two rooms with a
+      -- current that put plain ground on the walls, and took the line off the edge of the ground above them (0x276). Block 0x286 is the foot of a wall,
+      -- with water in its picture, which showed above the sea too. 0x281 is the same rock without water.
+      t = swap(t, " local fm=faceMid(c,cells)\n local E=V.require('Gen3Elevation')", " local fm=faceMid(c,cells)\n"
+        .. " if c.pair=='general__pacifidlog' and (fm or c.mid)==0x286 then fm=0x281 end\n local E=V.require('Gen3Elevation')")
+      t = swap(t, " local uv=best and cropWater(ts,best,uvFor(ts,best)) or nil\n c[slot]=uv", " if best==0x286 and c.pair=='general__pacifidlog' then best=0x281 end\n"
+        .. " local uv=best and cropWater(ts,best,uvFor(ts,best)) or nil\n c[slot]=uv")
+      t = swap(t, " if c.ts and c.mid and wet(c.ts,c.mid)>.005 then lid=lidUV0(c,cells,uvFor,c.mass and massStats(c.mass) or nil,true) or lid\n elseif c.floor and", [[
+ local cavern=c.pair=='general__pacifidlog' and c.shape.kind or nil
+ if cavern and c.mid==0x276 then lid=uvFor(c.ts,c.mid)
+ elseif cavern and c.mid==0x286 then lid=uvFor(c.ts,0x281)
+ elseif c.ts and c.mid and wet(c.ts,c.mid)>.005 then lid=lidUV0(c,cells,uvFor,c.mass and massStats(c.mass) or nil,true) or lid
+ elseif cavern~='caveWall' and c.floor and]])
       -- A boulder at the map's edge isn't let down to the sea behind it
       t = swap(t, "     if nb and not (nb.shape and nb.shape.stoneMask) and ((nb.collision or 0)==0 or (nb.shape and nb.shape.kind=='water')) then",
         "     if nb and nb.hmap and not (nb.shape and nb.shape.stoneMask) and ((nb.collision or 0)==0 or (nb.shape and nb.shape.kind=='water')) then")
@@ -614,6 +639,9 @@ function M.claim(cells)
     ['lib/Gen3Outdoor.lua'] = function(t) return swap(t, 'M.HEDGE_JOIN=6', 'M.HEDGE_JOIN=0') end,
     -- Blocks of Magma Hideout's ground and cliffs with a glint on them are no rocks
     ['data/gen3_emerald_auto.lua'] = function(t)
+      -- The walls of Seafloor Cavern's two rooms with a current. The table has them as rock, which nothing reads from it, so they got no slopes.
+      t = swap(t, "  ['pacifidlog']={floor=0x263,\n", "  ['pacifidlog']={floor=0x263,\n   caveWall={0x275,0x277,0x278,0x27A,0x27D,0x27F,0x280,0x281,0x282,0x285,0x286,0x287,"
+        .. "0x288,0x289,0x28A,0x28D,0x28E,0x28F,0x290,0x292,0x297,0x29C,0x2C3,0x2C5},\n")
       local from = t:find("['sootopolis']={", 1, true)
       local head, town = t:sub(1, from - 1), t:sub(from)
       for _, mid in ipairs({'0x255,', '0x25F,'}) do town = swap(town, mid, '') end
@@ -2170,6 +2198,18 @@ local HEIGHTS = {
 local LEVELS = {
   -- The wall round a doorway goes on over it
   EM_MAGMA_HIDEOUT_2F_3R = {{16, 0, '11'}, {16, 1, 'N10:11'}, {37, 18, 'E1:2'}},
+  -- The island's rock is two blocks high with the sea round it at its foot, and the south shore is one
+  EM_SEAFLOOR_CAVERN_ROOM6 = {{12, 9, '0'}, {13, 9, '0'}, {14, 9, '0'}, {15, 9, '0'}, {16, 9, '0'}, {17, 9, '0'}, {13, 10, '0'}, {14, 10, '0'}, {12, 7, 'NEo1:2'},
+    {13, 7, 'N1:2'}, {15, 7, 'N1:2'}, {16, 7, 'NWo1:2'}, {11, 8, 'NEo0:1'}, {12, 8, 'N0:1'}, {13, 8, 'N0:1'}, {15, 8, 'N0:1'}, {16, 8, 'N0:1'},
+    {17, 8, 'NWo0:1'}, {20, 19, '1'}, {21, 19, '1'}, {22, 19, '1'}, {23, 19, '1'}, {13, 20, 'E0:1'}, {14, 20, '1'}, {18, 20, '1'},
+    {19, 20, '1'}, {20, 20, '1'}, {21, 20, '1'}, {22, 20, '1'}, {23, 20, '1'}, {0, 21, '1'}, {1, 21, '1'}, {2, 21, '1'}, {3, 21, '1'},
+    {4, 21, '1'}, {5, 21, '1'}, {6, 21, '1'}, {7, 21, '1'}, {8, 21, '1'}, {14, 21, '1'}, {15, 21, '1'}, {16, 21, '1'}, {17, 21, '1'},
+    {18, 21, '1'}, {19, 21, '1'}, {20, 21, '1'}, {21, 21, '1'}, {22, 21, '1'}, {23, 21, '1'}, {0, 22, '1'}, {1, 22, '1'}, {2, 22, '1'},
+    {3, 22, '1'}, {4, 22, '1'}, {5, 22, '1'}, {6, 22, '1'}, {7, 22, '1'}, {8, 22, '1'}, {9, 22, '1'}, {10, 22, '1'}, {11, 22, '1'},
+    {12, 22, '1'}, {13, 22, '1'}, {14, 22, '1'}, {15, 22, '1'}, {16, 22, '1'}, {17, 22, '1'}, {18, 22, '1'}, {19, 22, '1'}, {20, 22, '1'},
+    {21, 22, '1'}, {22, 22, '1'}, {23, 22, '1'}},
+  -- The ledge beside the way out is one block high, and two ends of the cliffs are corners
+  EM_SEAFLOOR_CAVERN_ROOM7 = {{0, 19, 'W1:2'}, {1, 19, '1'}, {0, 20, 'W1:2'}, {1, 20, '1'}, {0, 21, 'W1:2'}, {1, 21, '1'}, {2, 22, 'NWo0:1'}, {12, 3, 'NEo0:1'}},
   -- The rock in front of the way out is one block high, as in many other caves. As high as the walls beside it, it hid half the room
   EM_SKY_PILLAR_ENTRANCE = {{1, 17, '1'}, {2, 17, '1'}, {3, 17, '1'}, {4, 17, '1'}, {5, 17, '1'}, {6, 17, 'o1'}, {7, 17, '1'}, {8, 17, '1'}, {9, 17, '1'}, {10, 17, '1'}, {11, 17, '1'}, {12, 17, '1'}},
   EM_MAGMA_HIDEOUT_3F_1R = {{21, 8, 'N4:5'}, {21, 9, 'N3:4'}},
@@ -2259,6 +2299,8 @@ local LEVELS = {
     {22, 28, 'E1.5:2'}, {22, 29, 'E1.5:2'}, {22, 30, 'E1.5:2'},
   },
 }
+-- The upper half of the doorways in Seafloor Cavern and two caves like it
+local ARCH = {general__cave = 0x2FE, general__pacifidlog = 0x289}
 function P.levels()
   local maps = voxel.V.data('gen3_heightmaps')
   for id, map in pairs(HEIGHTS) do maps[id] = {map[1], map[2], map[3]} end
@@ -2267,6 +2309,23 @@ function P.levels()
     if map then
       for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
       for _, c in ipairs(cells) do tokens[c[2] * map[1] + c[1] + 1] = c[3] end
+      map[3] = table.concat(tokens, ' ')
+    end
+  end
+  -- A doorway's upper half is a dark arch in the wall. The height map has it level with the floor, which left a gap in the rock. As part of the
+  -- wall, the voxel mod stands an arch there.
+  for id, map in pairs(maps) do
+    local raw = H.raw()[id]
+    local arch = raw and ARCH[raw.pair]
+    if arch then
+      local tokens = {}
+      for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+      for i, block in ipairs(raw.blocks) do
+        if bit.band(block, 0x3FF) == arch then
+          local left, right = (tokens[i - 1] or ''):match('^N[%d.]+:([%d.]+)$'), (tokens[i + 1] or ''):match('^N[%d.]+:([%d.]+)$')
+          if left and right then tokens[i] = tostring(min(tonumber(left), tonumber(right))) end
+        end
+      end
       map[3] = table.concat(tokens, ' ')
     end
   end
