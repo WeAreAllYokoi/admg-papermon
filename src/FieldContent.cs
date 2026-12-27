@@ -32,6 +32,7 @@ internal sealed class FieldContent : IWorldContent
         """;
 
     private readonly Mod _mod;
+    private readonly ChangedMaps _changed;
     private readonly ConcurrentDictionary<string, (Region Region, FieldEntry Entry)> _maps = [];
     private readonly ConcurrentDictionary<string, string> _keys = [];
     private readonly ConcurrentDictionary<string, bool> _off = [];
@@ -45,6 +46,7 @@ internal sealed class FieldContent : IWorldContent
     private readonly DayLight _day = new();
     private volatile float _hour = -1;
     private readonly List<string> _recent = [];
+    private bool _isAsking;
     private volatile HashSet<string> _wanted = [];
     private readonly long _started = System.Diagnostics.Stopwatch.GetTimestamp();
     private volatile byte[] _tiles = [];
@@ -71,13 +73,13 @@ internal sealed class FieldContent : IWorldContent
     private volatile bool _failed;
     private Rid _shown;
 
-    public FieldContent(Mod mod, ExpansionGame game, LateBuilder builder)
+    public FieldContent(Mod mod, ExpansionGame game, LateBuilder builder, ChangedMaps changed)
     {
-        _mod = mod;
+        (_mod, _changed) = (mod, changed);
         var names = new Dictionary<string, GameExport>();
         _changes = new ChangedField(mod, builder, key => _maps.TryGetValue(key, out var map) && !_off.GetValueOrDefault(map.Region.Id) ? map : null, Shown,
             Make, map => RenderingServer.CallOnRenderThread(Callable.From(() => Drop(map))), (region, entry) => FileOf(FieldPreparation.FolderOf(mod.CacheFolder, region), entry.File),
-            (region, tilesets) => (names.TryGetValue(region.Id, out var known) ? known : names[region.Id] = new GameExport(game, region)).PairName(tilesets.First, tilesets.Second));
+            (region, tilesets) => (names.TryGetValue(region.Id, out var known) ? known : names[region.Id] = new GameExport(game, region, [])).PairName(tilesets.First, tilesets.Second));
         foreach (var region in new[] { Region.Kanto, Region.Hoenn })
         {
             ReadSwitch(region);
@@ -117,25 +119,59 @@ internal sealed class FieldContent : IWorldContent
         }
     }
 
-    /// <summary>Offers a region's built maps. Any thread.</summary>
+    /// <summary>Offers a region's built maps, each once and as it is now, because a map can be asked for at any moment. Any thread.</summary>
     public void Add(Region region)
     {
         _objects[region.Id] = FieldObject.Load(FieldPreparation.FolderOf(_mod.CacheFolder, region));
         string index = Path.Combine(FieldPreparation.FolderOf(_mod.CacheFolder, region), FieldPreparation.IndexFile);
         var maps = JsonSerializer.Deserialize<Dictionary<string, FieldEntry>>(File.ReadAllText(index)) ?? [];
-        foreach (var (key, entry) in maps)
+
+        // One that mods changed shows as it is now, or in 2D until it's built, and never as it was
+        string folder = FieldPreparation.FolderOf(_mod.CacheFolder, region);
+        foreach (var map in _changed.Of(region).Maps)
         {
-            // A map the builder couldn't make has no file and stays in 2D
-            if (File.Exists(Path.Combine(FieldPreparation.FolderOf(_mod.CacheFolder, region), entry.File + ".field")))
+            if (ChangedMaps.Read(folder, map) is { } entry)
             {
-                _maps[key] = (region, entry);
-                _keys[entry.File] = key;
+                maps[map.World] = entry;
+            }
+            else
+            {
+                maps.Remove(map.World);
+                _maps.TryRemove(map.World, out _);
             }
         }
+
+        // A map the builder couldn't make has no file and stays in 2D
+        foreach (var (key, entry) in maps.Where(m => File.Exists(Path.Combine(folder, m.Value.File + ".field"))))
+        {
+            _maps[key] = (region, entry);
+            _keys[entry.Map] = key;
+        }
+
+        _changes.LookAgain();
     }
 
     public bool Presents(SceneSample sample) => !_failed && sample.World is { } world && _maps.TryGetValue(world.Id.ToString(), out var map)
-        && !_off.GetValueOrDefault(map.Region.Id);
+        && !_off.GetValueOrDefault(map.Region.Id) && !IsShownByAnother(sample, world.Id.ToString());
+
+    // A mod that has a view of its own for the map it brings keeps it. Two such mods would ask each other without end.
+    private bool IsShownByAnother(SceneSample sample, string world)
+    {
+        if (_isAsking || world.StartsWith(GameExport.OwnWorlds, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        _isAsking = true;
+        try
+        {
+            return _mod.GetServices<IWorldContent>().Any(content => content != this && content.Presents(sample));
+        }
+        finally
+        {
+            _isAsking = false;
+        }
+    }
 
     public Node3D CreateRoot()
     {

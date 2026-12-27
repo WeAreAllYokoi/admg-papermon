@@ -51,10 +51,9 @@ internal sealed class ScriptBlocks
     }
 
     /// <summary>Each run of blocks the map's scripts set together, and the other layouts they give the map (<c>setmaplayoutindex</c>).</summary>
-    public (List<BlockChange[]> Runs, HashSet<uint> Layouts) Read(MapInfo map)
+    public (List<BlockChange[]> Runs, HashSet<uint> Layouts) Read(GameMap map)
     {
-        var header = new MapHeaderView(map.HeaderAddress);
-        var starts = new Queue<(uint At, Known Known)>(Starts(header).Select(at => (at, Known.Nothing)));
+        var starts = new Queue<(uint At, Known Known)>(Starts(map).Select(at => (at, Known.Nothing)));
         var seen = new HashSet<(uint, string)>();
         var found = new List<BlockChange[]>();
         var layouts = new HashSet<uint>();
@@ -74,9 +73,9 @@ internal sealed class ScriptBlocks
 
     private static bool IsRom(uint address) => address is >= 0x08000000 and < 0x0E000000;
 
-    private static IEnumerable<uint> Starts(MapHeaderView header)
+    private static IEnumerable<uint> Starts(GameMap map)
     {
-        for (uint at = header.MapScripts; at < header.MapScripts + MostRows * 5 && IsRom(at) && Guest.Memory.Read8(at) is > 0 and var kind; at += 5)
+        for (uint at = map.Scripts; at < map.Scripts + MostRows * 5 && IsRom(at) && Guest.Memory.Read8(at) is > 0 and var kind; at += 5)
         {
             uint script = Word(at + 1);
             if (kind is not (FrameTable or WarpTable))
@@ -91,12 +90,12 @@ internal sealed class ScriptBlocks
             }
         }
 
-        if (header.Events == 0)
+        if (map.Events == 0)
         {
             yield break;
         }
 
-        var events = new MapEventsView(header.Events);
+        var events = new MapEventsView(map.Events);
         for (int i = 0; i < events.ObjectEventCount; i++)
         {
             yield return ObjectEventTemplateView.ElementAt(events.ObjectEvents, i).Script;
@@ -114,7 +113,7 @@ internal sealed class ScriptBlocks
         }
     }
 
-    private void Follow(uint at, Known known, MapInfo map, Queue<(uint, Known)> starts, List<BlockChange[]> found, HashSet<uint> layouts)
+    private void Follow(uint at, Known known, GameMap map, Queue<(uint, Known)> starts, List<BlockChange[]> found, HashSet<uint> layouts)
     {
         var run = new List<BlockChange>();
         for (int n = 0; n < MostCommands && IsRom(at) && _commands.TryGetValue(Guest.Memory.Read8(at), out var command); n++)

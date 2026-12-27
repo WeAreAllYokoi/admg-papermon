@@ -64,7 +64,7 @@ internal sealed class MapWatch(ExpansionGame game)
 
         if (other || _own is null || _info is null)
         {
-            (_map, _info, _key) = (map.Id.Value, map, GameExport.WorldKey(map));
+            (_map, _info, _key) = (map.Id.Value, map, GameExport.WorldKey(map.Name, map.Key));
             _own = new MapGrid(map.Width, map.Height, game.Maps.ReadCells(map));
         }
 

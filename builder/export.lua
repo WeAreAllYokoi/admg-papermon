@@ -256,9 +256,12 @@ return function(out, papermon, root, part, parts, only)
   local _, module = H.papermon(papermon)
   local from = tonumber(only)
   if from then only = nil end
-  if part == 1 and not from then require('objects')(out, module, {save = save, blocks = blocks, json = json, vertexBytes = vertexBytes, indexBytes = indexBytes}) end
+  -- When maps are marked, only those are built: what mods changed, beside a region that's there
+  local marked
+  for _, raw in pairs(H.raw()) do marked = marked or raw.build end
+  if part == 1 and not from and not marked then require('objects')(out, module, {save = save, blocks = blocks, json = json, vertexBytes = vertexBytes, indexBytes = indexBytes}) end
   local ids = {}
-  for id in pairs(H.maps()) do ids[#ids + 1] = id end
+  for id in pairs(H.maps()) do if not marked or H.raw()[id].build then ids[#ids + 1] = id end end
   table.sort(ids)
   if only then ids, part, parts = {only}, 1, 1 end
   local since, big = 0, false

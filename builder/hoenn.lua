@@ -214,6 +214,19 @@ local function voxels(folder)
   end
   -- What's changed in the text of its files as they're loaded
   local EXPOSE = {
+  -- A building's own model is looked for where the building stands, but on its own map only in the one place. A mod can have moved it.
+  ['lib/BuildingVoxels.lua'] = function(text)
+    return swap(text, [[  elseif m and m.map==mapId and matches(0,0) then
+   place(0,0)
+]], [[  elseif m and m.map==mapId and matches(0,0) then
+   place(0,0)
+  elseif m and m.map==mapId and anchor[1] and CHANGED(mapId) then
+   local a=anchor[1]
+   for _,c in pairs(cells)do
+    if c.mid==a[3] and not c.bldModel and matches(c.cx-a[1],c.cy-a[2]) then place(c.cx-a[1],c.cy-a[2]) end
+   end
+]])
+  end,
   -- The railing beside the white house at the top of Sootopolis: rock with a railing on it like the others, no house
   ['lib/Gen3Parapet.lua'] = function(text)
     return swap(text, ' -- the gate frame round the cave door', ' [0x255]={posts={{1,7,2,16,1,7}}},[0x25F]={posts={{1,7,0,16,1,7}}},[0x25C]={bars={{0,7}},posts={{1,7,0,2,1,7}},capR=true},\n -- the gate frame round the cave door')
@@ -928,6 +941,8 @@ function M.ledgeFaceUV(]])
   -- Papermon's camera looks down at this angle; a face with this shade is wound the way it faces already
   local lean = math.rad(90 - 48.68)
   E.PALM = isPalm
+  -- Whether a mod changed the blocks of this map
+  function E.CHANGED(id) return H.raw()[id] and H.raw()[id].from ~= nil end
   function E.LAB(top)
     -- The Weather Institute's walls are built like other rooms'
     if top < 0x250 then return top == 0x209 and top or 0x208, 0x20A end
@@ -2500,14 +2515,103 @@ function P.wideRock(at, x, z)
     end
   end
 end
+-- Where a changed map's squares went: `to` has the first place of each one it had, and `wide` how wide it was
+local MOVES = {}
+local function movesOf(id)
+  local raw = H.raw()[id]
+  if MOVES[id] == nil then
+    MOVES[id] = false
+    if raw and raw.from then
+      local to = {}
+      for i, from in ipairs(raw.from) do if from > 0 and not to[from] then to[from] = i end end
+      MOVES[id] = {to = to, wide = raw.was}
+    end
+  end
+  return MOVES[id]
+end
+-- The place in a map's list of what a table has at x, z, or nil when a mod took that square out
+local function placeOf(id, wide, x, z)
+  local moves = movesOf(id)
+  if moves then return moves.to[z * moves.wide + x + 1] end
+  return z * wide + x + 1
+end
+-- A changed map's heights go where its squares went. This runs more than once, so they're always moved from where they were at first.
+local FIRST
+local function move(maps)
+  local stairs = voxel.V.data('gen3_stair_terraces')
+  local first = not FIRST
+  FIRST = FIRST or {}
+  for id, raw in pairs(H.raw()) do
+    local moves = movesOf(id)
+    if moves then
+      if first and maps[id] then FIRST[id] = {maps[id][1], maps[id][2], maps[id][3]} end
+      if FIRST[id] then
+        local tokens, moved = {}, {}
+        for token in FIRST[id][3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+        for i, from in ipairs(raw.from) do moved[i] = tokens[from] or '.' end
+        maps[id] = {raw.width, raw.height, table.concat(moved, ' ')}
+      end
+      local own = first and stairs[id]
+      if own then
+        -- Where the squares of a rectangle went. The numbers of its corners are part of it.
+        local function squares(x0, y0, x1, y1)
+          local list = {}
+          for y = max(y0, 0), y1 do
+            for x = max(x0, 0), min(x1, moves.wide - 1) do
+              local i = moves.to[y * moves.wide + x + 1]
+              if i then list[#list + 1] = {(i - 1) % raw.width, floor((i - 1) / raw.width)} end
+            end
+          end
+          return list
+        end
+        local cells = {}
+        for _, c in ipairs(own.cells or {}) do
+          local wide = c[5] ~= nil
+          for _, s in ipairs(squares(c[1], c[2], wide and c[3] or c[1], wide and c[4] or c[2])) do cells[#cells + 1] = {s[1], s[2], wide and c[5] or c[3]} end
+        end
+        own.cells = own.cells and cells
+        for _, pin in ipairs(own.pins or {}) do
+          if pin[5] then
+            local box = {1e9, 1e9, -1, -1}
+            for _, s in ipairs(squares(unpack(pin[5]))) do
+              box = {min(box[1], s[1]), min(box[2], s[2]), max(box[3], s[1]), max(box[4], s[2])}
+            end
+            pin[5] = box
+          end
+        end
+      end
+      -- Shapes that the voxel mod gives by place
+      local shapes = voxel.V.require('Gen3ShapesByMap').shapes
+      if first and shapes[id] and shapes[id].at then
+        local own, at = {}, shapes[id].at
+        for k, v in pairs(shapes[id]) do own[k] = v end
+        own.at = function(x, y, ...)
+          local from = (raw.from[y * raw.width + x + 1] or 0) - 1
+          if from >= 0 then return at(from % moves.wide, floor(from / moves.wide), ...) end
+        end
+        shapes[id] = own
+      end
+      for _, list in ipairs(own and {own.pins or {}, own.stairs or {}} or {}) do
+        for n = #list, 1, -1 do
+          local i = moves.to[list[n][2] * moves.wide + list[n][1] + 1]
+          if i then list[n][1], list[n][2] = (i - 1) % raw.width, floor((i - 1) / raw.width) else table.remove(list, n) end
+        end
+      end
+    end
+  end
+end
 function P.levels()
   local maps = voxel.V.data('gen3_heightmaps')
   for id, map in pairs(HEIGHTS) do maps[id] = {map[1], map[2], map[3]} end
+  move(maps)
   for id, cells in pairs(LEVELS) do
     local map, tokens = maps[id], {}
     if map then
       for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
-      for _, c in ipairs(cells) do tokens[c[2] * map[1] + c[1] + 1] = c[3] end
+      for _, c in ipairs(cells) do
+        local at = placeOf(id, map[1], c[1], c[2])
+        if at then tokens[at] = c[3] end
+      end
       map[3] = table.concat(tokens, ' ')
     end
   end
@@ -2557,11 +2661,12 @@ function P.levels()
       for _, stretch in ipairs(stretches) do
         local z, only = stretch[2], stretch[4]
         local raw = only and H.raw()[id]
-        local there = not only or raw and bit.band(raw.blocks[only[2] * map[1] + only[1] + 1] or 0, 0x3FF) == only[3]
+        local there = not only or raw and bit.band(raw.blocks[placeOf(id, map[1], only[1], only[2]) or 0] or 0, 0x3FF) == only[3]
         for row in (there and stretch[3] or ''):gmatch('[^\n]+') do
           local x = stretch[1]
           for token in row:gmatch('%S+') do
-            if token ~= '.' then tokens[z * map[1] + x + 1] = token end
+            local at = token ~= '.' and placeOf(id, map[1], x, z)
+            if at then tokens[at] = token end
             x = x + 1
           end
           z = z + 1

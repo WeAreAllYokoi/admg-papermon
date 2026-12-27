@@ -19,10 +19,10 @@ Please visit the original:
 
 Thanks also to Petya Bouianov, whose Emerald voxel mod gives Hoenn its buildings and heights.
 
-Papermon's files are kept here unchanged. A few are adjusted as they're loaded: the circle of light in dark caves, the colours of Hoenn's
-flowers and chairs, and the light, which can also draw lava and move more plants. The mod adds what Papermon needs to run in ADMG-101: a
-renderer for the game window, a one-time setup that builds every map from the player's own game, and Hoenn. Any mistakes in that are ours,
-not Nexhas28's.
+Papermon's files are kept here unchanged. A few are adjusted as they're loaded: the circle of light in dark caves, a door in Vermilion, the
+colours of Hoenn's flowers and chairs, and the light, which can also draw lava and move more plants. The mod adds what Papermon needs to run
+in ADMG-101: a renderer for the game window, a one-time setup that builds every map from the player's own game, and Hoenn. Any mistakes in
+that are ours, not Nexhas28's.
 
 ## What it does
 
@@ -44,6 +44,8 @@ not Nexhas28's.
 The mod holds no maps. The first time it runs it builds them from the player's own game, which can take over ten minutes, and keeps them until the
 game or the mod changes. The launcher does this before the game opens. If the game is started another way, the mod does it beside the
 running game, which stays in 2D until each region is ready.
+
+If another mod changes a map, the setup builds that map again and keeps the original for when the mod is removed.
 
 ## Folders
 

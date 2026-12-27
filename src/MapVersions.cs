@@ -3,7 +3,6 @@
 using ADMG101.ModApi.Guest;
 using EmeraldExpansion.Sdk;
 using EmeraldExpansion.Sdk.Data;
-using EmeraldExpansion.Sdk.Maps;
 
 namespace PapermonField;
 
@@ -95,7 +94,7 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
         [[(1, 104), (7, 104)], [(1, 78), (7, 78)], [(1, 91), (7, 91)], [(7, 39)], [(1, 52), (7, 52)], [(1, 65)], [(7, 13)], [(1, 26)]];
 
     /// <summary>The versions of a map, and what the setup keeps of them.</summary>
-    public (List<MapVersion> Versions, MapPieces Pieces) Of(MapInfo map, MapGrid own, string firstTileset, string secondTileset)
+    public (List<MapVersion> Versions, MapPieces Pieces) Of(GameMap map, MapGrid own, string firstTileset, string secondTileset)
     {
         var layers = Swaps.Select(list => list.Where(s => s.Tileset == firstTileset || s.Tileset == secondTileset).ToDictionary(s => s.From, s => s.To))
             .Select(l => l.Where(s => own.Cells.Any(c => (c & MapChanges.Block) == s.Key)).ToDictionary()).Where(l => l.Count > 0).ToList();
@@ -157,7 +156,7 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
         return (changed.Count == 0 ? [] : [new MapVersion(changed, null, [new Cluster(MapChanges.SquareKey(without), own.Everything)])], pieces);
     }
 
-    private IEnumerable<(ushort[] Cells, string? Pair)> States(MapInfo map, MapGrid own)
+    private IEnumerable<(ushort[] Cells, string? Pair)> States(GameMap map, MapGrid own)
     {
         var (all, layouts) = _scripts.Read(map);
         var runs = Fitting(own, all);
@@ -210,7 +209,7 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
     }
 
     // Another layout of the same size, as the game puts it in place of a map's own
-    private (ushort[] Cells, string? Pair)? Layout(MapInfo map, MapGrid own, uint id)
+    private (ushort[] Cells, string? Pair)? Layout(GameMap map, MapGrid own, uint id)
     {
         // From 0x4000 on it's a variable, whose value only the running game has
         if (id is 0 or >= 0x4000 || id == map.LayoutId || !game.Symbols.TryGetAddress("gMapLayouts", out uint table) || !Guest.Memory.TryGetSpan(table + (id - 1) * 4, 4, out _)
@@ -294,7 +293,7 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
     }
 
     // What the game's code makes of single maps, which a game without them doesn't have
-    private IEnumerable<ushort[]> Built(MapInfo map, MapGrid own) => map.Name switch
+    private IEnumerable<ushort[]> Built(GameMap map, MapGrid own) => map.Name switch
     {
         "MAP_TRAINER_HILL_1F" => TrainerHill(own, 0),
         "MAP_TRAINER_HILL_2F" => TrainerHill(own, 1),

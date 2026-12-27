@@ -27,7 +27,7 @@
     <LoveDownload Include="$(LoveZip)" Sha256="BA6E56BE2685E53C817749C4A5007F51137136FE5A3AB64920508BABC2E74369" />
     <LoveDownload Include="$(LoveAppImage)" Sha256="65A673406431EFF7167A15A032BF7A2E4BA50108E091EB7B176465831F9B5E00" />
     <!-- For compiling only: the game provides these -->
-    <PackageReference Include="ADMG101.ModApi" Version="0.1.33" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="ADMG101.ModApi" Version="0.1.42" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="ADMG101.ModApi.Godot" Version="0.1.2" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="GodotSharp" Version="4.7.2" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="EmeraldExpansion.Sdk" Version="0.2.19" PrivateAssets="all" ExcludeAssets="runtime" />
