@@ -314,7 +314,6 @@ def makers(models):
         "Broad palm tree": palm(broad_palm_shape, 27, 42, 1.55),
         "Banana plant": solid([banana_shape], (0, 1.2, 0), (0, 42)),
         "Big-leaf plant": solid([big_leaf_shape], (0, -0.4, 0), (0, 28)),
-        "Hibiscus": solid([lump([(0, 0.3, 0, 0.88)], 0.06, (8, 18), 0.85)], (0, 0, 0)),
         "Round bush": as_papermon(models, (288, -0.452, 0.042, -0.432, 0.452, 0.911, 0.472)),
         "White rock in the sea": as_papermon(models, (676, -0.508, -0.025, -0.478, 0.508, 0.457, 0.478)),
         "Sprouts": cards,

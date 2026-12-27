@@ -12,6 +12,8 @@ from sheet import TILE
 
 GRASS = 312, -0.5, 0.008, -0.156, 0.5, 0.735, 0.423  # Papermon's tall grass: its corners and its box
 EARTHY = 1.14, 1.0, 0.84  # what brown rock is multiplied by, against the blue of shade
+RUDDY = 1.06, 1.0, 0.92  # the same for rock that's redder as drawn
+ROSY = np.array((1.2, 1.04, 1.0))  # and for pink and red flowers in a bed
 CAMERA_UP = 0.773  # how much of a thing's height is seen from the game's camera
 
 
@@ -196,6 +198,26 @@ def tree(crown, wood, rows, middle, low=(), foot_hue=unwooded, green=True):
     return make
 
 
+def bush(crown, hue):
+    """A crown on the ground in its picture's greens: what `hue` picks gives way to the leaves beside it."""
+
+    def make(pixels):
+        there = pixels[..., 3] > 0
+        other = there & hue(*np.moveaxis(pixels[..., :3].astype(int), 2, 0))
+        if there.any() and not (there & ~other).any():
+            raise ValueError("its picture has no leaves, only the colours of flowers")
+        green = nearest(pixels, there & ~other, other)
+        green[..., 3] = pixels[..., 3]
+        picture, box = filled(uninked(green, len(green)))
+        v, i = crown().arrays()
+        leaves = dress(v, box, picture, (0, 0.2, 0), 0.6)
+        # leaves this low are shaded as the underside of a tree
+        leaves[:, 8], leaves[:, 9:12] = LEAF, v[:, 9:12] * 1.3
+        return picture, [(leaves, i)]
+
+    return make
+
+
 def fruit(colour, r):
     def grow(m, at, _facing, seed):
         ball(m, at, r, lambda down, _chance: colour * (1.12 - 0.42 * down), seed=seed, grid=(5, 8))
@@ -203,27 +225,30 @@ def fruit(colour, r):
     return grow
 
 
-def blossom(petal, heart, r):
-    """Five petals round a heart, facing out of the leaves."""
+def blossom(petal, heart, r, tip=1.25):
+    """Five petals round a heart, facing out of the leaves. `tip` is how far a petal's point reaches: 1 is round."""
 
     def grow(m, at, facing, _seed):
         side = unit(np.cross(facing, (0.0, 1.0, 0.0)))
         up = np.cross(side, facing)
         for i in range(5):
             a = [TAU * (i + k) / 5 for k in (-0.42, 0, 0.42)]
-            left, tip, right = (
+            left, end, right = (
                 at + (side * math.cos(t) + up * math.sin(t)) * r * far
-                for t, far in zip(a, (0.85, 1.25, 0.85), strict=True)
+                for t, far in zip(a, (0.85, tip, 0.85), strict=True)
             )
-            m.quad((at, left, tip + facing * r * 0.25, right), petal * (0.88 + 0.12 * (i % 2)))
+            m.quad((at, left, end + facing * r * 0.25, right), petal * (0.88 + 0.12 * (i % 2)))
             m.corners[-1][:, 5:8] = unit(facing + np.array((0, 0.6, 0)))
         ball(m, at + facing * r * 0.12, r * 0.34, lambda _down, _chance: heart, grid=(3, 6))
 
     return grow
 
 
-def hang(make, hue, grow, sink=0.1):
-    """Fruit or blossoms, each made by `grow` on the leaf it's drawn on. `hue` picks their pixels by their colour."""
+def hang(make, hue, grow, sink=0.1, least=6):
+    """
+    Fruit or blossoms, each made by `grow` on the leaf it's drawn on. `hue` picks their pixels by their colour, and
+    fewer than `least` of them together are only a bud.
+    """
 
     def more(pixels):
         picture, made = make(pixels)
@@ -231,7 +256,7 @@ def hang(make, hue, grow, sink=0.1):
         todo, spots = set(zip(*np.nonzero(there), strict=True)), []
         while todo:
             one = _piece(todo)
-            if len(one) > 5:
+            if len(one) >= least:
                 spots.append(np.mean(one, 0)[::-1] + 0.5)
         if not spots:
             return picture, made
@@ -408,7 +433,9 @@ def bed(pixels):
             continue
         x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), min(max(ys) + 3, high)
         z, tall = y1 / TILE - high / TILE / 2, (y1 - y0) / TILE * 0.95 + 0.12
-        _card(m, (x0, y0, x1, y1), wide, z, (tall, tall * 0.35), FLOWER)
+        red, green, blue = pixels[ys, xs, :3].mean(0)
+        tint = ROSY if red > max(green, blue) + 45 else WHITE
+        _card(m, (x0, y0, x1, y1), wide, z, (tall, tall * 0.35), FLOWER, tint)
     for y in range(2, high - 2, 6):  # the leaves, in low rows one behind another
         z = (y + 6) / TILE - high / TILE / 2
         for x in range(0, wide, 8):
@@ -430,7 +457,7 @@ def _piece(todo):
     return one
 
 
-def _card(m, box, wide, z, size, kind):
+def _card(m, box, wide, z, size, kind, tint=WHITE):
     """A part of a picture that stands up. `size` is how high it is and how far it leans back."""
     tall, back = size
     x0, y0, x1, y1 = box
@@ -438,7 +465,7 @@ def _card(m, box, wide, z, size, kind):
     points = [(left, tall, z - back), (right, tall, z - back), (right, 0.015, z), (left, 0.015, z)]
     part = tuple(k / TILE for k in box)
     uv = [(part[0], part[1]), (part[2], part[1]), (part[2], part[3]), (part[0], part[3])]
-    m.add(points, unit(np.array((0, 0.85, 0.5))), kind, WHITE, uv, part)
+    m.add(points, unit(np.array((0, 0.85, 0.5))), kind, tint, uv, part)
 
 
 def afloat(pixels):
@@ -730,6 +757,12 @@ def makers(models):
     def globe_low():
         return ragged([(0, 1.9, 0, 1.1, 1.0), *around(7, 0.62, 1.4, 0.66, 0.84), (0, 2.6, 0, 0.6, 0.85)], 0.13, 4)
 
+    def low():
+        return ragged([(0, 0.26, 0, 0.7, 0.95), *around(7, 0.37, 0.24, 0.43, 0.9), (0, 0.62, 0, 0.4, 0.8)], 0.13, 3)
+
+    def reddish(r, g, b):
+        return r > g
+
     cones = tree(cone, lambda: roots(7, 0.24, 0.62, 1.35, 0.14), (64, 49, 48, 59), 2.2, green=False)
     red = tree(globe_low, lambda: roots(6, 0.24, 0.52, 1.0, 0.13), (48, 37, 36, 44), 1.5)
     sea_rock = heaped(
@@ -798,18 +831,23 @@ def makers(models):
         "Water lilies": afloat,
         "Lily pad with a flower": floating(solid([dish], (0, -0.2, 0), soft=0.8)),
         "Brown boulder": warmed(solid([heap], (0, 0, 0)), EARTHY),
-        "Pointed rock": warmed(solid([small], (0, 0, 0)), (1.06, 1.0, 0.92)),  # redder as drawn
+        "Pointed rock": warmed(solid([small], (0, 0, 0)), RUDDY),
         "Rounded rock": warmed(solid([round_rock], (0, 0, 0)), EARTHY),
         "Autumn tree": cones,
         "Snowy tree": cones,
         "Tree with red fruit": mottled(hang(red, lambda r, g, b: r > g + 60, fruit(rgb(226, 48, 44), 0.15), -0.1)),
+        "Hibiscus": mottled(
+            hang(
+                bush(low, reddish), reddish, blossom(rgb(222, 44, 54) * (1.2, 1, 1), rgb(255, 224, 96), 0.26, 1), 0, 20
+            )
+        ),
         "Cactus": solid([cactus], (0, 0.9, 0), (0, 44), 0.7),
         "Red mushrooms": warmed(solid([mushrooms], (0, 0.1, 0), soft=0.8), (1.36, 1.1, 1.0)),
         "Driftwood": washed(solid([driftwood], (0, 0, 0), soft=0.8), lambda r, g, b: (r > g + 6) & (g < b + 12)),
         "Green shell": washed(bigger(shell, 1.35), not_sand),
         "Red shell": washed(bigger(shell, 1.35), not_sand),
         "Starfish": washed(solid([starfish], (0, -0.5, 0), soft=0.9), not_sand),
-        "Brown rock in the sea": unfoamed(foam(solid([sea_rock], (0, 0, 0)), 0.8)),
+        "Brown rock in the sea": unfoamed(foam(warmed(solid([sea_rock], (0, 0, 0)), RUDDY), 0.8)),
         "Grey rock in the sea": unfoamed(foam(solid([sea_rock], (0, 0, 0)), 0.8)),
         "Grey boulder": solid([grey], (0, 0, 0)),
         "Dead tree": dead,
@@ -821,6 +859,7 @@ def makers(models):
 
 # Half the width of each thing's soft shadow, or half its width and half its depth
 FEET = {
+    "Hibiscus": 1.05,
     "Giant rooted tree": 1.5,
     "Great tree with yellow fruit": 2.2,
     "Flat-topped tree": 1.4,
@@ -858,6 +897,7 @@ FAINT |= {
 }
 # How far each thing's middle is from the front edge of its picture
 BACK = {
+    "Hibiscus": 0.95,
     "Giant rooted tree": 0.8,
     "Tree standing in water": 0.8,
     "Great tree with yellow fruit": 1.15,

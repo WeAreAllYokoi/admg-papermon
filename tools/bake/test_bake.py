@@ -16,7 +16,7 @@ import field
 import wild
 from buildings import House
 from ground import DAMP, Ground
-from mesh import GROUND, HANGING, LEAF, SOLID, Mesh
+from mesh import FOAM, GROUND, HANGING, LEAF, SOLID, Mesh
 from rims import raise_rim
 from scene import Scene
 from sheet import GLASS, LAMP, MOLTEN, SEAS, THINGS, TILE, Sheet
@@ -397,19 +397,61 @@ class BakeTest(unittest.TestCase):
         self.assertFalse(moved[7:].any())
         self.assertTrue((worn[:, 3:5] > -1e-6).all() and (worn[:, 3:5] < 2 + 1e-6).all())
 
-    def test_flowering_tree_is_leafy_and_pink(self):
+    def test_flowering_plants_are_leafy(self):
         """Neighbouring leaves differ, though the picture is one smooth shade from left to right."""
         picture = np.zeros((48, 48, 4), "u1")
         picture[1:38, 3:45] = 20, 0, 40, 255
         picture[1:38, 3:45, 1] = np.linspace(80, 220, 42)
         picture[37:44, 20:28] = 110, 70, 40, 255
-        picture[14:18, 20:24] = 255, 150, 200, 255
-        _, [(corners, _)] = wild.makers(None)["Tree with pink flowers"](picture)
-        leaf = corners[corners[:, 8] == LEAF]
-        across = np.polyfit(leaf[:, 0], leaf[:, 3], 1)
-        self.assertGreater(abs(np.polyval(across, leaf[:, 0]) - leaf[:, 3]).max() * TILE, 3)
+        picture[14:19, 20:24] = 255, 150, 200, 255
+        for name in ("Tree with pink flowers", "Hibiscus"):
+            with self.subTest(name):
+                _, [(corners, _)] = wild.makers(None)[name](picture)
+                leaf = corners[corners[:, 8] == LEAF]
+                across = np.polyfit(leaf[:, 0], leaf[:, 3], 1)
+                self.assertGreater(abs(np.polyval(across, leaf[:, 0]) - leaf[:, 3]).max() * TILE, 3)
+                flower = corners[corners[:, 8] == HANGING]
+                self.assertTrue(len(flower) and (flower[:, 9] > flower[:, 11] * 1.3).all())
+
+    def test_hibiscus_has_leaves_and_flowers(self):
+        """Its two flowers stand on green leaves, and the bud between them is only left out of the leaves' colours."""
+        picture = np.zeros((32, 32, 4), "u1")
+        picture[2:30, 2:30] = 50, 130, 40, 255
+        picture[8:14, 6:12] = picture[8:14, 20:26] = picture[20:22, 15:18] = 210, 40, 50, 255
+        worn, [(corners, _)] = wild.makers(None)["Hibiscus"](picture)
+        self.assertEqual(set(corners[:, 8].astype(int).tolist()), {LEAF, HANGING})
+        self.assertTrue((worn[..., 1] > worn[..., 0]).all())
         flower = corners[corners[:, 8] == HANGING]
-        self.assertTrue(len(flower) and (flower[:, 9] > flower[:, 11] * 1.3).all())
+        self.assertTrue((flower[:, 0] < -0.1).any() and (flower[:, 0] > 0.1).any())
+        self.assertGreater(abs(flower[:, 0]).min(), 0.1)
+        self.assertGreater(flower[:, 1].min(), 0)
+        leaf = corners[corners[:, 8] == LEAF]
+        self.assertLess(
+            np.hypot(leaf[:, 0], leaf[:, 2]).max(), 0.98
+        )  # drawn up to 1.08 as large, over a shadow of 1.05
+        self.assertLess(flower[:, 2].max(), 1.05)
+
+    def test_hibiscus_picture_decides_on_flowers_and_leaves(self):
+        """Twenty red pixels are a flower and 19 a bud. A picture with only the colours of flowers has no leaves."""
+        make = wild.makers(None)["Hibiscus"]
+        for count in (19, 20):
+            with self.subTest(count=count):
+                picture = np.full((32, 32, 4), (50, 130, 40, 255), "u1")
+                rows, columns = np.divmod(np.arange(count), 4)
+                picture[10 + rows, 10 + columns, :3] = 210, 40, 50
+                _, [(corners, _)] = make(picture)
+                self.assertEqual((corners[:, 8] == HANGING).any(), count == 20)
+        with self.assertRaisesRegex(ValueError, "no leaves"):
+            make(np.full((32, 32, 4), (210, 40, 50, 255), "u1"))
+
+    def test_flower_bed_warms_only_its_red_heads(self):
+        make = wild.makers(None)["Pink flowers"]
+        for colour, warm in (((230, 90, 130), True), ((120, 80, 200), False), ((240, 210, 90), False)):
+            with self.subTest(colour=colour):
+                picture = np.full((32, 32, 4), (40, 140, 60, 255), "u1")
+                picture[8:12, 8:12, :3] = colour
+                _, [(corners, _)] = make(picture)
+                self.assertEqual(int((corners[:, 9] > 1).sum()), 4 * warm)
 
     def test_reds_and_browns_are_warmed(self):
         picture = np.full((32, 32, 4), 150, "u1")
@@ -419,6 +461,9 @@ class BakeTest(unittest.TestCase):
             with self.subTest(name):
                 _, [(corners, _)] = makers[name](picture)
                 self.assertTrue((corners[:, 9] > corners[:, 11]).all())
+        _, [(corners, _)] = makers["Brown rock in the sea"](picture)
+        foam = corners[:, 8] == FOAM
+        self.assertTrue((corners[~foam, 9] > corners[~foam, 11]).all() and (corners[foam, 9:12] == 1).all())
         _, [(corners, _)] = makers["Grey boulder"](picture)
         self.assertTrue((corners[:, 9:12] == 1).all())
 
@@ -658,7 +703,10 @@ class BakeTest(unittest.TestCase):
                 with self.subTest(name, wide=wide):
                     worn, shapes = make(picture)
                     for corners, triangles in shapes:
-                        self.assertTrue(np.allclose(np.linalg.norm(corners[:, 5:8], axis=1), 1, atol=0.01))
+                        a, b, c = np.moveaxis(corners[triangles.reshape(-1, 3), :3], 1, 0)
+                        seen = np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-6  # a ball ends in a point
+                        lit = corners[triangles.reshape(-1, 3)[seen], 5:8]
+                        self.assertTrue(np.allclose(np.linalg.norm(lit, axis=2), 1, atol=0.01))
                         self.assertTrue(np.isfinite(corners).all())
                         self.assertLess(triangles.max(), len(corners))
                         self.assertLess(abs(corners[:, 1].min()), 0.95)

@@ -21,7 +21,6 @@ FEET = {  # half the width of a thing's soft shadow, or half its width and half 
     "Flowers in a pot": 0.55,
     "Jungle tree": 1.3,
     "Boulder": 1.1,
-    "Hibiscus": 1.05,
     "Tall grass": 0.6,
     "Bench": 1.0,
     "Deck chair": (0.75, 1.4),
@@ -43,7 +42,6 @@ STILL = {
     "Cave mouth in a cliff",
 }  # always one size and one way round
 BACK = {
-    "Hibiscus": 0.85,
     "Big-leaf plant": 0.85,
     "Boulder": 0.9,
     "Rock": 0.5,
