@@ -311,7 +311,7 @@ internal sealed class GameExport
         return found;
     }
 
-    private static IEnumerable<(string Way, int Offset, uint Map)> Connections(GameMap map)
+    public static IEnumerable<(string Way, int Offset, uint Map)> Connections(GameMap map)
     {
         var list = map.Connections == 0 ? default : new MapConnectionsView(map.Connections);
         for (int i = 0; map.Connections != 0 && i < list.Count; i++)
@@ -325,7 +325,7 @@ internal sealed class GameExport
         }
     }
 
-    private static IEnumerable<(int X, int Z, uint Map, int Warp)> Warps(GameMap map)
+    public static IEnumerable<(int X, int Z, uint Map, int Warp)> Warps(GameMap map)
     {
         var events = map.Events == 0 ? default : new MapEventsView(map.Events);
         for (int i = 0; map.Events != 0 && i < events.WarpCount; i++)

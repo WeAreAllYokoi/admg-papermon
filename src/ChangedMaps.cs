@@ -11,7 +11,7 @@ namespace PapermonField;
 
 /// <summary>A map that shows something else than in the game without mods: itself, or a map beside it, was changed or added by a mod.</summary>
 /// <param name="World">The map, by the name the game window knows it by.</param>
-/// <param name="File">The file of its build in the region's folder, or null when it can't be built.</param>
+/// <param name="File">The file of its build in the region's folder, or null when it isn't built.</param>
 internal sealed record ChangedMapFile(GameMap Map, string World, string? File);
 
 /// <summary>What the mods of this game change in one region.</summary>
@@ -73,6 +73,7 @@ internal sealed class ChangedMaps(Mod mod, ExpansionGame game)
         _now = _now.Length > 0 ? _now : [.. game.Maps.All.Select(GameMap.Of)];
         var (before, now) = (ExportBefore(region), new GameExport(game, region, _now));
         bool IsOther(GameMap map) => before.Maps.GetValueOrDefault(map.Id) != now.Maps.GetValueOrDefault(map.Id);
+        var ready = ReadyMap.Find(mod, game).Select(m => m.World).ToHashSet();
         var maps = new List<ChangedMapFile>();
         foreach (var map in now.Maps.Values)
         {
@@ -85,8 +86,9 @@ internal sealed class ChangedMaps(Mod mod, ExpansionGame game)
             string key = now.KeyOf(map), world = GameExport.WorldKey(map.Name, map.Key);
             if (was is null || before.KeyOf(was) != key)
             {
-                // Hoenn's heights are known only for the game's own maps. On a new one they would be guesses, so it stays in 2D.
-                bool canBuild = now.CanBuild(map) && (was is not null || region.Frlg);
+                // Hoenn's heights are known only for the game's own maps. On a new one they would be guesses, so it stays in 2D,
+                // unless its mod brings it ready-made. Those are never built.
+                bool canBuild = now.CanBuild(map) && (was is not null || region.Frlg) && !ready.Contains(world);
                 maps.Add(new ChangedMapFile(map, world, canBuild ? $"{Folder}/{now.FileOf(map)}{Mark}{key}" : null));
             }
         }
