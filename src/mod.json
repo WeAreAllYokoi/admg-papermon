@@ -65,12 +65,13 @@
         "name": "Camera",
         "type": "Enum",
         "options": [
+          "Behind you",
           "3D",
           "Original",
           "HGSS"
         ],
-        "default": "3D",
-        "description": "Papermon's three views: 3D, Original and HGSS."
+        "default": "Behind you",
+        "description": "Behind you is a low view from behind your character, with the sky. Zoom it with + and -, or Y and X on a controller. Houses and caves use the 3D view. 3D, Original and HGSS look down from above."
       },
       {
         "id": "time-of-day",

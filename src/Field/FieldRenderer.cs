@@ -16,8 +16,9 @@ internal sealed class FieldRenderer : IDisposable
     // Full alpha where the scene has nothing at all
     private const string Outside = """
         extern highp Image geometry;
+        extern float open;
         vec4 effect(vec4 tint, Image picture, vec2 uv, vec2 screen) {
-            return vec4(0.,0.,0.,step(.99999,Texel(geometry,uv).r));
+            return vec4(0.,0.,0.,(1.-open)*step(.99999,Texel(geometry,uv).r));
         }
         """;
     private readonly Pass _scene, _cutout, _light, _mirror, _coverage, _air, _lens, _mosaic, _outside;
@@ -32,14 +33,14 @@ internal sealed class FieldRenderer : IDisposable
     public FieldRenderer(RD device, Func<string, string> source)
     {
         Gpu = new Gpu(device);
-        string light = Forward(Sea.Into(Petals.Into(Breeze.Into(Lava.Into(Level(Open(source("light.glsl"))))))));
+        string light = LowView.Scene(Forward(Sea.Into(Petals.Into(Breeze.Into(Lava.Into(Level(Open(source("light.glsl")))))))));
         var scene = Make("light", light, true);
         (_scene, _cutout) = (new Pass(Gpu, scene), new Pass(Gpu, scene));
         _light = new Pass(Gpu, Make("sun", light, true, "SUN_PASS"));
         _mirror = new Pass(Gpu, Make("mirror", light, true, "MIRROR_PASS"));
         _coverage = new Pass(Gpu, Make("coverage", source("coverage.glsl"), false));
         _air = new Pass(Gpu, Make("air", source("air.glsl"), false));
-        _lens = new Pass(Gpu, Make("lens", Clear(Movable(source("lens.glsl"))), false, "RESOLVE_EDGES"));
+        _lens = new Pass(Gpu, Make("lens", LowView.Sky(Clear(Movable(source("lens.glsl")))), false, "RESOLVE_EDGES"));
         _mosaic = new Pass(Gpu, Make("mosaic", source("mosaic.glsl"), false));
         _outside = new Pass(Gpu, Make("outside", Outside, false));
         var blur = Make("blur", source("blur.glsl"), false);
@@ -179,9 +180,10 @@ internal sealed class FieldRenderer : IDisposable
     public Target Draw(FieldMap map, FieldFrame frame)
     {
         var on = Fit(frame.Width, frame.Height);
-        var poses = new Poses(map.Field, frame.Poses, frame.Healing);
-        _people.Load(poses);
+        map.Field.Upright = LowView.Shows(map.Field.Meta, frame.View) ? map.Falls : null;
         var view = SceneView.Of(map, frame, MaskSize);
+        var poses = new Poses(map.Field, frame.Poses, frame.Healing, view.Low ? view.Camera.Rise : 0);
+        _people.Load(poses);
         Sun(map, view);
         var reflected = Mirror(map, view, (float)(frame.Time % 7200), on);
         var (crop, at) = Framing(map.Field, frame, view, on);
@@ -199,7 +201,7 @@ internal sealed class FieldRenderer : IDisposable
         {
             // Only the scenery is pixelated; whoever stands in it isn't
             _scene.Begin(on.Final, on.Depth, Dark);
-            Scenery(_scene, map, 15);
+            Scenery(_scene, map, view.Low, 15);
             _scene.End();
             Pixelate(frame, on);
             _scene.Begin(on.View, on.Depth, null, false);
@@ -207,7 +209,7 @@ internal sealed class FieldRenderer : IDisposable
         else
         {
             _scene.Begin(on.View, on.Depth, Dark);
-            Scenery(_scene, map, 15);
+            Scenery(_scene, map, view.Low, 15);
         }
 
         _people.Draw(_scene, 15);
@@ -218,7 +220,7 @@ internal sealed class FieldRenderer : IDisposable
             _cutout.Set("removeForeground", 1);
             _cutout.Set("cropOrigin", at.Left, at.Top);
             _cutout.Begin(crop, _cropDepth, Dark with { A = 0 });
-            Scenery(_cutout, map, 7);
+            Scenery(_cutout, map, view.Low, 7);
             _people.Draw(_cutout, 7);
             Glass(_cutout, map, 7);
 
@@ -232,11 +234,12 @@ internal sealed class FieldRenderer : IDisposable
         float step = .00355f * LensScale(view);
         Blur(_blur[4], on.View, on.Ping, step * frame.Height / frame.Width, 0);
         Blur(_blur[5], on.Ping, on.Pong, 0, step);
-        Lens(view, frame, at, crop, on);
+        Lens(map, view, frame, at, crop, on);
         if (frame.FindPeople)
         {
-            // Where nothing is drawn, outside a room, there's nothing for the fog to lie on either
+            // Where nothing is drawn, outside a room, there's nothing for the fog to lie on either. In the low view that's the sky, which it covers
             _outside.Set("geometry", on.Depth, false);
+            _outside.Set("open", view.Low ? 1 : 0);
             _outside.Begin(on.People, null, null);
             _outside.Fill(on.View);
             _outside.End();
@@ -258,7 +261,7 @@ internal sealed class FieldRenderer : IDisposable
     {
         view.Project(_light, _sun, view.Camera.Scale);
         _light.Begin(_sun, _sunDepth, new Color(0, 0, 0));
-        Scenery(_light, map, 15);
+        Scenery(_light, map, view.Low, 15);
         _people.Draw(_light, new Ink(Blend.Lighten, DepthUse.None), view.Map.Outdoor && !view.Map.Cave);
 
         _light.End();
@@ -288,9 +291,19 @@ internal sealed class FieldRenderer : IDisposable
         pass.End();
     }
 
-    private static void Scenery(Pass pass, FieldMap map, int channels)
+    private static void Scenery(Pass pass, FieldMap map, bool low, int channels)
     {
-        pass.Draw(map.Mesh, new Paint(map.Texture), new Ink(Blend.Replace, DepthUse.Write, channels), map.Solid);
+        var (paint, ink) = (new Paint(map.Texture), new Ink(Blend.Replace, DepthUse.Write, channels));
+        if (low && map.Low is { } falls)
+        {
+            pass.Draw(map.Mesh, paint, ink, falls.Others);
+            pass.Draw(falls.Upright, paint, ink);
+        }
+        else
+        {
+            pass.Draw(map.Mesh, paint, ink, map.Solid);
+        }
+
         foreach (var (vertices, indices, count) in map.Instances)
         {
             pass.DrawMany(vertices, indices, count, new Paint(map.Texture, Tile: 16), new Ink(Blend.Replace, DepthUse.Write, channels));
@@ -315,6 +328,12 @@ internal sealed class FieldRenderer : IDisposable
 
         var (x, z) = view.Centre;
         float dx = .775f * view.Width + 1, dz = 1.52f * view.Height + 1;
+        if (view.Low)
+        {
+            // It sees further, and wider the further it sees
+            (dx, dz) = (24, 30);
+        }
+
         float Of(string name) => water.GetProperty(name).GetSingle();
         if (Of("x") > x + dx || Of("X") + 1 < x - dx || Of("z") > z + dz || Of("Z") + 1 < z - dz)
         {
@@ -325,7 +344,7 @@ internal sealed class FieldRenderer : IDisposable
         view.Project(_mirror, on.Reflected, view.Camera.Scale * on.Reflected.Height / on.Height);
         _mirror.Set("mirrorLevel", _level);
         _mirror.Begin(on.Reflected, on.ReflectedDepth, new Color(0, 0, 0, 0));
-        Scenery(_mirror, map, 15);
+        Scenery(_mirror, map, view.Low, 15);
         _people.DrawMirrored(_mirror, new Ink(Blend.Replace, DepthUse.Write));
 
         _mirror.End();
@@ -388,7 +407,7 @@ internal sealed class FieldRenderer : IDisposable
         pass.Set("reflections", reflected ?? map.Contact);
         pass.Set("mirrorLevel", _level);
         pass.Set("mirrorStrength", _strength);
-        pass.Set("shoreline", map.Shore ?? map.Contact);
+        pass.Set("shoreline", (view.Low ? map.LowShore : null) ?? map.Shore ?? map.Contact);
         pass.Set("displayLight", 0, 0, 0, 0);
         pass.Set("trayLight", 0, 0, 0, 0);
         pass.Set("contactHeight", meta.ContactHeight);
@@ -420,7 +439,7 @@ internal sealed class FieldRenderer : IDisposable
 
     // Where the player is on screen, in pixels, and five points on them as screen place and depth
     private readonly record struct Subject(float X, float Y, float Unit, float Depth, float[] Near, float[] Mid, float[] High, float[] Crown,
-        int Left, int Top, int Radius, bool Overhead);
+        int Left, int Top, int Across, bool Overhead);
 
     // With something in front of the player, a second small picture is drawn without it
     private (Target? Crop, Subject At) Framing(Field field, FieldFrame frame, SceneView view, Screens screens)
@@ -443,13 +462,15 @@ internal sealed class FieldRenderer : IDisposable
         bool seen = frame.Player is not null && sx + r > 0 && sx - r < w && sy + r > 0 && sy - r < h;
         // Where floors stand further south the higher they are, nothing covers a floor
         var (behind, overhead) = !seen || view.Map.SetBack ? (false, false)
-            : frame.PlayerUnder && field.IsBehindBridge(focus.X - .5f, on - .78f) ? (true, true) : field.Hides(focus.X, on);
-        if (behind && _crop?.Width != 2 * r)
+            : frame.PlayerUnder && field.IsBehindBridge(focus.X - .5f, on - .78f) ? (true, true) : view.Low ? (field.HidesLow(focus.X, on), field.Hides(focus.X, on).Overhead) : field.Hides(focus.X, on);
+        // The low view looks through things all over the picture, not only near the player
+        var (across, down) = view.Low ? (w, h) : (2 * r, 2 * r);
+        if (behind && (_crop?.Width != across || _crop.Height != down))
         {
             Gpu.Free(_crop);
             Gpu.Free(_cropDepth);
-            _crop = Gpu.Picture(2 * r, 2 * r, Rgba);
-            _cropDepth = Gpu.Picture(2 * r, 2 * r, RD.DataFormat.D32Sfloat);
+            _crop = Gpu.Picture(across, down, Rgba);
+            _cropDepth = Gpu.Picture(across, down, RD.DataFormat.D32Sfloat);
         }
 
         // Someone drawn further forward isn't hidden by themselves
@@ -463,7 +484,7 @@ internal sealed class FieldRenderer : IDisposable
         // The lens is sharp up to 1.86 cells from where it's focused. It follows someone who's drawn further forward than that
         float focused = depth + MathF.Max(0, ahead - 1.86f);
         var subject = new Subject(sx, sy, unit, focused, Probe(.185f), Probe(.58f), Probe(1.02f), Probe(body * 1.94f),
-            (int)MathF.Floor(sx) - r, (int)MathF.Floor(sy) - r, r, overhead);
+            view.Low ? 0 : (int)MathF.Floor(sx) - r, view.Low ? 0 : (int)MathF.Floor(sy) - r, across, overhead);
         return (behind ? _crop : null, subject);
     }
 
@@ -489,7 +510,7 @@ internal sealed class FieldRenderer : IDisposable
         _air.End();
     }
 
-    private void Lens(SceneView view, FieldFrame frame, Subject at, Target? crop, Screens on)
+    private void Lens(FieldMap map, SceneView view, FieldFrame frame, Subject at, Target? crop, Screens on)
     {
         _lens.Set("haze", on.Pong);
         _lens.Set("revealed", crop ?? on.View, crop is null);
@@ -502,13 +523,34 @@ internal sealed class FieldRenderer : IDisposable
         _lens.Set("probeMiddle", at.Mid);
         _lens.Set("probeHead", at.High);
         _lens.Set("probeCrown", at.Crown);
-        _lens.Set("cutout", at.Left, at.Top, crop is null ? 0 : 2 * at.Radius, at.Overhead ? 1 : 0);
+        _lens.Set("cutout", at.Left, at.Top, crop is null ? 0 : at.Across, at.Overhead ? 1 : 0);
         _lens.Set("inverseDistance", view.Camera.Inverse);
         _lens.Set("hasDepth", 1);
         _lens.Set("flashRadius", frame.FlashRadius);
         _lens.Set("flashCentre", frame.FlashAtPlayer ? at.X / on.View.Width : .5f, frame.FlashAtPlayer ? at.Y / on.View.Height : .5f);
         _lens.Set("strength", 1);
-        _lens.Set("lensScale", LensScale(view));
+        float night = LowView.Night(view.Map.Outdoor ? frame.Shade : default), horizon = 0;
+        var (sooner, softer) = view.Low ? LowView.Lens(night) : (1, 1);
+        if (view.Low)
+        {
+            var eye = view.Camera;
+            horizon = eye.OriginY - eye.Depth / eye.Rise / eye.Inverse * eye.Scale / on.View.Height;
+        }
+
+        var lowest = frame.Heavens.Horizon;
+        _lens.Set("sky", horizon, view.Low ? 1 : 0, view.Moment, frame.Heavens.Fade);
+        _lens.Set("skyLowest", lowest?.R ?? 0, lowest?.G ?? 0, lowest?.B ?? 0, lowest is null ? 0 : 1);
+        var (rim, lens) = (map.Rim, view.Camera);
+        _lens.Set("beyond", rim.R, rim.G, rim.B, lens.Lift);
+        _lens.Set("lean", lens.Depth, lens.Rise, lens.Inverse, on.View.Height / lens.Scale);
+        _lens.Set("aim", lens.OriginY);
+        _lens.Set("skyClouds", frame.Heavens.Clouds);
+        _lens.Set("night", night);
+        _lens.Set("blurAmount", softer);
+        _lens.Set("layerSize", crop?.Width ?? 1, crop?.Height ?? 1);
+        _lens.Set("layerDepth", crop is null || _cropDepth is null ? on.Depth : _cropDepth, false);
+        _lens.Set("opening", view.Low ? LowView.Opening : 1);
+        _lens.Set("lensScale", LensScale(view) * sooner);
         _lens.Set("outdoors", view.Map.Outdoor ? 1 : 0);
         TimeOfDay(_lens, view.Map, frame);
         _lens.Set("pixel", 1f / on.View.Width, 1f / on.View.Height);

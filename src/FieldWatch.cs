@@ -12,6 +12,7 @@ internal sealed class FieldWatch
         Pyramid = new PyramidFloor(game);
         (Blocks, Doors, Clock) = (new MapWatch(game), new DoorWatch(game), new GameClock(game));
         (Weather, Cave) = (new SkyWeather(game), new CaveLight(game, Pyramid));
+        Far = new FarPeople(game);
         (Machine, Poison) = (new HealMachine(game), new PoisonPulse(game));
     }
 
@@ -26,6 +27,8 @@ internal sealed class FieldWatch
     public CaveLight Cave { get; }
 
     public PyramidFloor Pyramid { get; }
+
+    public FarPeople Far { get; }
 
     public HealMachine Machine { get; }
 

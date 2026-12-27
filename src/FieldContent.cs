@@ -63,10 +63,12 @@ internal sealed class FieldContent : IWorldContent
     private Sky? _shownSky;
     private volatile float _sight = -1;
     private float _shownSight = -1;
+    private volatile FarView _far = FarView.None;
     private volatile ushort[]? _floor;
     private volatile Healing? _healing;
     private volatile int _pulse;
     private volatile FieldView _view;
+    private readonly Zoom _zoom;
     private volatile bool _alwaysDay, _still;
 
     // Petals 1, leaves 2, both 3
@@ -81,7 +83,7 @@ internal sealed class FieldContent : IWorldContent
 
     public FieldContent(Mod mod, ExpansionGame game, LateBuilder builder, ChangedMaps changed)
     {
-        (_mod, _changed) = (mod, changed);
+        (_mod, _changed, _zoom) = (mod, changed, new Zoom(mod));
         var names = new Dictionary<string, GameExport>();
         _changes = new ChangedField(mod, builder, key => !_ready.ContainsKey(key) && _maps.TryGetValue(key, out var map) && !_off.GetValueOrDefault(map.Region.Id) ? map : null, Shown,
             Make, map => RenderingServer.CallOnRenderThread(Callable.From(() => Drop(map))), (region, entry) => FileOf(FieldPreparation.FolderOf(mod.CacheFolder, region), entry.File),
@@ -107,7 +109,7 @@ internal sealed class FieldContent : IWorldContent
 
     private void ReadView()
     {
-        _view = (FieldView)Math.Clamp(Chosen("camera"), 0, 2);
+        _view = (FieldView)Math.Clamp(Chosen("camera"), 0, 3);
         _alwaysDay = Chosen("time-of-day") == 1;
         _still = Chosen("reduce-motion") == 1;
         _falling = Chosen("falling-petals");
@@ -281,8 +283,8 @@ internal sealed class FieldContent : IWorldContent
     // A few rooms are built to another depth for each view, in a file of their own
     private string FileOf(string folder, string map)
     {
-        string own = $"{map}@{(int)_view + 1}";
-        return _view != FieldView.Perspective && File.Exists(Path.Combine(folder, own + ".field")) ? own : map;
+        string own = $"{map}@{(int)_view}";
+        return _view > FieldView.Perspective && File.Exists(Path.Combine(folder, own + ".field")) ? own : map;
     }
 
     // A map beside the player's is loaded after the one before it, so that they never hold up a map the player enters
@@ -350,13 +352,26 @@ internal sealed class FieldContent : IWorldContent
 
         var sky = _sky;
         var (dusk, shade) = _day.At(sky.Drought ? -1 : _hour, time);
-        var frame = new FieldFrame(camera.X * 16 - viewWidth / 2f, camera.Y * 16 - viewHeight / 2f, viewWidth, viewHeight, width, height, time, ActorPoses.From(sample.Actors, Door(map), _objects.GetValueOrDefault(_maps[key].Region.Id, Objects.None)))
+        var objects = _objects.GetValueOrDefault(_maps[key].Region.Id, Objects.None);
+        var poses = ActorPoses.From(sample.Actors, Door(map), objects);
+        if (LowView.Shows(map.Field.Meta, _view))
+        {
+            _zoom.Update(time);
+            if (_far is { } far && far.Key == key && player is not null)
+            {
+                var (x, y) = ActorPoses.Place(player);
+                poses.AddRange(far.Waiting.Concat(far.Hidden.Select(p => p with { X = p.X + x, Y = p.Y + y })).Select(p => ActorPoses.Far(p, objects)));
+            }
+        }
+
+        var frame = new FieldFrame(camera.X * 16 - viewWidth / 2f, camera.Y * 16 - viewHeight / 2f, viewWidth, viewHeight, width, height, time, poses)
         {
             Player = player is { Visible: true } ? ActorPoses.Place(player) : null,
             PlayerUnder = player is not null && ActorPoses.IsUnder(player),
             FlashRadius = _shownSight,
             FlashAtPlayer = !_maps[key].Region.Frlg,
             View = _view,
+            Zoom = _zoom.Level,
             Still = _still,
             Petals = (_falling & 1) != 0,
             Leaves = (_falling & 2) != 0,
@@ -417,6 +432,7 @@ internal sealed class FieldContent : IWorldContent
         _pulse = watch.Poison.Read();
         _sight = watch.Cave.Read();
         _floor = watch.Pyramid.Read();
+        _far = _view == FieldView.Behind && grid is not null ? watch.Far.Read(grid.Key) : FarView.None;
         _hour = _alwaysDay ? -1 : watch.Clock.Read();
         _door = watch.Doors.Read(grid is not null && _maps.TryGetValue(grid.Key, out var here) && here.Region == Region.Johto && Shown(grid.Key)?.Field.Meta.Outdoor == true);
         var now = Guest.Memory.Vram[..(LiveArt.Tiles * 32)];
@@ -593,6 +609,7 @@ internal sealed class FieldContent : IWorldContent
     public void Close()
     {
         _closed = true;
+        _zoom.Keep();
         Detach();
     }
 

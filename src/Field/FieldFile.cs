@@ -218,6 +218,24 @@ internal sealed class Field
         return [.. found.Values];
     }
 
+    /// <summary>The waterfalls as the low view shows them, while it does. Render thread.</summary>
+    public Falls? Upright { get; set; }
+
+    // Where someone on an upright fall is: up the wall of water while they cross its last row, and how far they're held in front of it till then
+    private (float Height, float South)? OnFall(float x, float z)
+    {
+        const float Reach = .8f, Front = .14f;
+        int column = (int)MathF.Floor(x + .5f);
+        if ((Upright?.At(column, (int)MathF.Floor(z)) ?? Upright?.At(column, (int)MathF.Ceiling(z))) is not { } fall)
+        {
+            return null;
+        }
+
+        float done = Math.Clamp((fall.End - z) / Reach, 0, 1), left = Math.Clamp((fall.End - z - Reach) / (1 - Reach), 0, 1);
+        float held = MathF.Max(0, fall.End + Front - (z + .78f)) * (1 - left);
+        return (fall.Low + (fall.High - fall.Low) * done * done * (3 - 2 * done), fall.End - z < 1 ? held : 0);
+    }
+
     private static long Key(int x, int z) => ((long)z << 32) ^ (uint)x;
 
     public CellFlags Cell(int x, int z) =>
@@ -248,6 +266,11 @@ internal sealed class Field
     /// <summary>The ground under a character whose map position is (x, z), in cells: exact on whole pixels along either way.</summary>
     public float Surface(float x, float z)
     {
+        if (Upright is not null && OnFall(x, z) is { } wet)
+        {
+            return wet.Height;
+        }
+
         int i = (int)MathF.Floor(x), j = (int)MathF.Floor(z);
         if (!_heights.TryGetValue(Key(i, j), out var row))
         {
@@ -353,7 +376,7 @@ internal sealed class Field
     }
 
     /// <summary>How much further south than its map position something at (x, z) stands, in cells.</summary>
-    public float South(float x, float z) => Meta.SetBack ? Surface(x, z) : 0;
+    public float South(float x, float z) => (Meta.SetBack ? Surface(x, z) : 0) + (Upright is null ? 0 : OnFall(x, z)?.South ?? 0);
 
     /// <summary>As <see cref="Surface"/>, but on top of furniture or a counter a character stands inside.</summary>
     public float ActorSurface(float x, float z, bool under)
@@ -393,6 +416,30 @@ internal sealed class Field
         }
 
         return null;
+    }
+
+    /// <summary>Whether anything stands between a character whose feet are at (px, pz) and a low camera, which things further off and higher
+    /// ground can hide them from. The picture itself shows whether they do.</summary>
+    public bool HidesLow(float px, float pz)
+    {
+        const int Rows = 11;
+        const float Head = .9f, Rise = .32f;
+        int row = (int)MathF.Floor(pz), left = (int)MathF.Floor(px - 4), right = (int)MathF.Floor(px + 4);
+        float feet = Surface(px - .5f, pz - .78f);
+        for (int z = row; z <= row + Rows; z++)
+        {
+            for (int x = left; x <= right; x++)
+            {
+                var cell = Cell(x, z);
+                bool isThing = !cell.HasFlag(CellFlags.Void) && (cell & (CellFlags.Obstacle | CellFlags.Blocked | CellFlags.Overhead)) != 0;
+                if (isThing || Surface(x, z) > feet + Head * .3f + (z - pz) * Rise)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether something stands in front of a character whose feet are at (px, pz), and whether it's overhead.</summary>

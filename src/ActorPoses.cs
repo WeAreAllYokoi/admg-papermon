@@ -141,6 +141,9 @@ internal static class ActorPoses
         _ => null,
     };
 
+    /// <summary>Someone further off than the game loads, with the solid shape that a thing has.</summary>
+    public static Pose Far(Pose pose, Objects objects) => Grounded(AsObject(pose, objects));
+
     private static Pose AsObject(Pose pose, Objects objects)
     {
         string key = FieldObject.KeyOf(pose.Pixels);

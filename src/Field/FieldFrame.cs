@@ -23,8 +23,14 @@ internal sealed record FieldFrame(float CameraX, float CameraY, int ViewWidth, i
     /// <summary>Whether the lit circle is round the player, as the game draws it, and not in the middle of the screen, as Papermon does.</summary>
     public bool FlashAtPlayer { get; init; }
 
-    /// <summary>Which of Papermon's views it's seen in.</summary>
+    /// <summary>Which view it's seen in.</summary>
     public FieldView View { get; init; }
+
+    /// <summary>How far the low view is zoomed out, from 0 to 1.</summary>
+    public float Zoom { get; init; } = LowView.StartZoom;
+
+    /// <summary>The sky over the low view.</summary>
+    public Heavens Heavens { get; init; } = new();
 
     /// <summary>Whether the scenery stands still, for players who get motion sickness.</summary>
     public bool Still { get; init; }
