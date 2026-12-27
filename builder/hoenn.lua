@@ -34,8 +34,9 @@ end
 -- The tree a secret base can be in, two blocks wide and two high, stands where a round one would. `SECRET` has its lower left
 -- block, before and after a player makes a base there.
 local SECRET = {[0x026] = true, [0x036] = true}
--- Islands under open sky that the game counts as indoors
-local ISLANDS = {EM_BIRTH_ISLAND_EXTERIOR = true, EM_FARAWAY_ISLAND_ENTRANCE = true, EM_FARAWAY_ISLAND_INTERIOR = true, EM_NAVEL_ROCK_EXTERIOR = true}
+-- Islands under open sky that the game counts as indoors or underground
+local ISLANDS = {EM_BIRTH_ISLAND_EXTERIOR = true, EM_FARAWAY_ISLAND_ENTRANCE = true, EM_FARAWAY_ISLAND_INTERIOR = true, EM_NAVEL_ROCK_EXTERIOR = true,
+  EM_NAVEL_ROCK_TOP = true}
 -- Entrances to caves in a tileset's own rock, and the wall whose colours the arch round them has
 local CAVES = {general__lavaridge = {[0x25E] = 0x274}, general__fallarbor = {[0x261] = 0x265, [0x34F] = 0x269}, general__fortree = {[0x2AF] = 0x07C},
   general__sootopolis = {[0x221] = 0x2E1}}
@@ -303,6 +304,11 @@ local function voxels(folder)
     -- The Battle Frontier's flowers are a layer of their own, which it leaves on the lowest ground
     text = swap(text, 'local starts={#b.v,#b.rv,#b.pv,#b.wv,#leaf}', 'local starts={#b.v,#b.rv,#b.pv,#b.wv,#leaf,#b.cv}')
     text = swap(text, '  if walkCanopy then local cs=#b.cv;', '  Elevation.lift(b.cv,starts[6],base,setBack)\n  if walkCanopy then local cs=#b.cv;')
+    -- The doorway in the Fossil Maniac's Tunnel is cliff like the block beside it, with Papermon's arch in front of it. The map has no
+    -- heights, because the game counts it as a house, so `MOUTH` doesn't reach it.
+    text = swap(text, " if V.require('Gen3Rock').CAVES[def.id or ''] then\n", " for _,c in pairs(cells)do if c.pair=='general__fallarbor' and (c.mid==0x34F or c.mid==0x347) then\n"
+      .. "  local n=cells[(c.cx-1)..':'..c.cy];if n and n.shape and n.shape.kind=='cliff' then c.mid,c.collision,c.shape=0x269,7,setmetatable({},{__index=n.shape}) end end end\n"
+      .. " if V.require('Gen3Rock').CAVES[def.id or ''] then\n")
     -- The heights it sets for a ship's decks, a roof and the Battle Pyramid are written over again by the ones from before
     -- The Trick House's fourth puzzle and Trainer Hill's mazes have one level floor, whose low walls it takes for the edges of higher ground
     text, a = text:gsub("\n V%.require%('Gen3Blocks'%)%.restoreHeights%(cells%)\n", "\n if def and (def.id=='EM_ROUTE110_TRICK_HOUSE_PUZZLE4' or def.id:find('^EM_TRAINER_HILL_[1-4]F$')) then\n"
@@ -1256,6 +1262,12 @@ WALLS.EM_TRADE_CENTER = {{0, 11, 3, 3}, clip = 8}
 WALLS.EM_BATTLE_COLOSSEUM_2P = {{0, 13, 3, 3}, clip = 8}
 WALLS.EM_BATTLE_COLOSSEUM_4P = WALLS.EM_BATTLE_COLOSSEUM_2P
 WALLS.EM_RECORD_CORNER = {{3, 16, 2, 2}}
+-- Rooms with an empty corner at the back, where the voxel mod's wall further in would hang at the very back: how many blocks high the picture of
+-- that wall is, or 0 where there is none
+local INNER = {EM_TRAINER_HILL_ENTRANCE = 1, EM_TRAINER_HILL_1F = 2, EM_TRAINER_HILL_2F = 2, EM_TRAINER_HILL_3F = 2, EM_TRAINER_HILL_4F = 2,
+  EM_MAUVILLE_CITY_GYM = 2, EM_PETALBURG_CITY_GYM = 2, EM_MT_PYRE_1F = 2, EM_ROUTE110_TRICK_HOUSE_CORRIDOR = 2,
+  EM_MOSSDEEP_CITY_GYM = 0, EM_BATTLE_FRONTIER_BATTLE_ARENA_CORRIDOR = 0, EM_SS_TIDAL_CORRIDOR = 0, EM_ABANDONED_SHIP_ROOMS_1F = 0,
+  EM_ABANDONED_SHIP_ROOMS2_B1F = 0, EM_ABANDONED_SHIP_HIDDEN_FLOOR_ROOMS = 0}
 -- Rooms whose pictures are black past their slanted corners: {how much of the first and last blocks is black too, how deep a corner is at the
 -- side, how much less for each pixel towards the middle}
 local SLANTED = {EM_TRADE_CENTER = {8, 8, .5}, EM_BATTLE_COLOSSEUM_2P = {8, 8, .5}, EM_BATTLE_COLOSSEUM_4P = {8, 8, .5}, EM_RECORD_CORNER = {8, 8, .5},
@@ -2496,6 +2508,7 @@ function P.build(id, module, padX, padZ, folder)
     local back, rooms = voxel.V.require('InteriorDiorama').BACK_BY_MAP, voxel.V.require('Gen3EmeraldInteriors')
     -- The top row of these rooms' pictures is empty: the back wall stands in front of it
     back.EM_RUSTBORO_CITY_POKEMON_SCHOOL = 1
+    back.EM_TRAINER_HILL_ENTRANCE = 2
     for n = 1, 5 do back['EM_FORTREE_CITY_HOUSE' .. n] = 2 end
     back.EM_FORTREE_CITY_DECORATION_SHOP = 2
     -- Stairs go up or down behind a doorway in the wall, whose picture has their steps, not in front of it
@@ -2617,7 +2630,7 @@ function P.build(id, module, padX, padZ, folder)
 
   -- Papermon's grid: the bookkeeping its shadows, water and characters use
   local g = setmetatable({x0 = x0, x1 = x1, z0 = z0, z1 = z1, cx = 0, cz = 0, mapId = id, cells = {}, def = def, layout = l,
-    batches = {}, primary = l.pair, outdoor = outdoor, cave = def.mapType == 4 and id ~= 'EM_ABANDONED_SHIP_DECK', building = {}, contacts = {}, sources = {},
+    batches = {}, primary = l.pair, outdoor = outdoor, cave = def.mapType == 4 and not ISLANDS[id] and id ~= 'EM_ABANDONED_SHIP_DECK', building = {}, contacts = {}, sources = {},
     samples = {}, sampleCount = 0, originX = 0, originZ = 0, whole = not outdoor}, Grid)
   local o = B.origin(id)
   g.originX, g.originZ = o[1], o[2]
@@ -3134,7 +3147,9 @@ function P.build(id, module, padX, padZ, folder)
   -- A room's walls, without the one the camera looks over
   if not outdoor then
     local Room = voxel.V.require('InteriorDiorama')
-    local room = Room.forMap(vdef)
+    -- The game puts a floor of the Battle Pyramid together from sixteen of these squares, so they have no walls of their own. The Ranking
+    -- Hall's walls are all in its picture, and stand in and out so much that the voxel mod's would hang in the dark between them.
+    local room = not id:find('^EM_BATTLE_PYRAMID_SQUARE') and id ~= 'EM_BATTLE_FRONTIER_RANKING_HALL' and Room.forMap(vdef)
     if room then
       Room.setOpenings(room, cache.openings)
       room.openedSides = {false, false, true, false}
@@ -3161,7 +3176,26 @@ function P.build(id, module, padX, padZ, folder)
           local paper = data(room.surround or Room.wallpaper(room.theme))
           -- The voxel mod's skirting board and rails stand out from the back wall, in front of the wall's own picture: flush with it here
           if side == 1 and not room.cave then
-            for _, q in ipairs(v) do q[3] = min(q[3], room.bounds[2]) end
+            -- A wall further in, past an empty corner of the room, goes back to its own picture's foot, or away
+            local inner = INNER[id]
+            if inner == 0 then
+              local kept = {}
+              for n = 1, #i, 3 do
+                if max(v[i[n]][3], v[i[n + 1]][3], v[i[n + 2]][3]) <= room.bounds[2] + 8 then
+                  kept[#kept + 1], kept[#kept + 2], kept[#kept + 3] = i[n], i[n + 1], i[n + 2]
+                end
+              end
+              i = kept
+            end
+            for _, q in ipairs(v) do
+              if inner and inner > 0 and q[3] > room.bounds[2] + 8 then q[3] = min(q[3], floor(q[3] / 16 + .1) * 16) + inner * 16 - .12
+              else q[3] = min(q[3], room.bounds[2]) end
+            end
+          end
+          if id == 'EM_TRAINER_HILL_ENTRANCE' then
+            for _, q in ipairs(v) do
+              if abs(q[1] - 6 * 16) < 8 then q[1] = q[1] + 8 elseif abs(q[1] - 13 * 16) < 8 then q[1] = q[1] - 8 end
+            end
           end
           if corners then
             corners.line = floor(room.bounds[2] / 16 + .5) * 16
@@ -4132,6 +4166,48 @@ function P.build(id, module, padX, padZ, folder)
     end
   end
 
+  -- What's left of a face where `inside` isn't negative
+  local function cut(poly, inside)
+    local out = {}
+    for n, a in ipairs(poly) do
+      local b = poly[n % #poly + 1]
+      local p, q = inside(a), inside(b)
+      if p >= 0 then out[#out + 1] = a end
+      if p >= 0 and q < 0 or p < 0 and q >= 0 then
+        local t, v = p / (p - q), {}
+        for k = 1, #a do v[k] = type(a[k]) == 'number' and a[k] + (b[k] - a[k]) * t or a[k] end
+        out[#out + 1] = v
+      end
+    end
+    return out
+  end
+  -- The low walls are the highest thing in these squares, a block and a quarter up. The voxel mod puts the end of a room's wall, two blocks high,
+  -- beside one that runs up to the square's east edge, and two raised pieces of floor in the corners of square 04.
+  if id:find('^EM_BATTLE_PYRAMID_SQUARE') then
+    local kept = {}
+    for _, f in ipairs(faces) do
+      if max(f[2][2], f[3][2], f[4][2], (f[5] or f[4])[2]) < 20.1 then kept[#kept + 1] = f end
+    end
+    for n = 1, #faces do faces[n] = kept[n] end
+  end
+  -- The passage at the back of this room starts in the middle of its first block and ends in the middle of its last. Its walls end where the
+  -- back wall stands.
+  if id == 'EM_TRAINER_HILL_ENTRANCE' then
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local poly, far, high = {f[2], f[3], f[4], f[5]}, -1e9, -1e9
+      for _, q in ipairs(poly) do far, high = max(far, q[3]), max(high, q[2]) end
+      if far < 7 * 16 + 1 then
+        poly = cut(poly, function(q) return q[1] - 6.5 * 16 end)
+        poly = cut(poly, function(q) return 12.5 * 16 - q[1] end)
+        if high > 1 then poly = cut(poly, function(q) return q[3] - 31.8 end) end
+        for n = 3, #poly do kept[#kept + 1] = {f[1], poly[1], poly[n - 1], poly[n], nil, f[6]} end
+      else
+        kept[#kept + 1] = f
+      end
+    end
+    for n = 1, max(#faces, #kept) do faces[n] = kept[n] end
+  end
   -- What's black past a slanted corner goes: at the back the wall behind fills the corner, and at the front the floor ends there
   local slant = SLANTED[id]
   if slant then
@@ -4139,21 +4215,6 @@ function P.build(id, module, padX, padZ, folder)
     local x0, x1 = walls[1][1] * 16 + slant[1], (walls[#walls][2] + 1) * 16 - slant[1]
     local z1 = (id == 'EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM' and l.height or l.height - 1) * 16
     local top = walls[1][4] * 16 - (walls.clip or 0)
-    -- What's left of a face where `inside` isn't negative
-    local function cut(poly, inside)
-      local out = {}
-      for n, a in ipairs(poly) do
-        local b = poly[n % #poly + 1]
-        local p, q = inside(a), inside(b)
-        if p >= 0 then out[#out + 1] = a end
-        if p >= 0 and q < 0 or p < 0 and q >= 0 then
-          local t, v = p / (p - q), {}
-          for k = 1, #a do v[k] = a[k] + (b[k] - a[k]) * t end
-          out[#out + 1] = v
-        end
-      end
-      return out
-    end
     local kept = {}
     for _, f in ipairs(faces) do
       local poly, low, high = {f[2], f[3], f[4], f[5]}, 1e9, -1e9
@@ -4306,8 +4367,23 @@ function P.build(id, module, padX, padZ, folder)
       end
     end end
   end
+  -- The sky below Navel Rock's top is the map's border too, one plain blue
+  if id == 'EM_NAVEL_ROCK_TOP' then
+    local ts = H.Tiles.get(l.pair)
+    local cu, cv = 0x33C % ts.cols, floor(0x33C / ts.cols)
+    local where, u, v = {tile = {l.pair, 0x33C, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows}, (cu + .5) / ts.cols, (cv + .5) / ts.rows
+    local function sky(left, back, right, front)
+      for z = back, front - 1, 4 do for x = left, right - 1, 4 do
+        local X, Z = min(x + 4, right) * 16, min(z + 4, front) * 16
+        face(nil, {x * 16, 0, z * 16, u, v}, {x * 16, 0, Z, u, v}, {X, 0, Z, u, v}, {X, 0, z * 16, u, v}, where)
+      end end
+    end
+    sky(x0, z0, x1 + 1, 0)
+    sky(x0, 0, 0, l.height)
+    sky(l.width, 0, x1 + 1, l.height)
+  end
   -- Sides that the voxel mod leaves out
-  if outdoor and l.pair:sub(1, 9) == 'general__' or CLIFF[l.pair] then
+  if outdoor and l.pair:sub(1, 9) == 'general__' and id ~= 'EM_NAVEL_ROCK_TOP' or CLIFF[l.pair] then
     local sides, where = {}, {}
     Made.sides(faces, function(x, z, u, v)
       if ledges and (ledges.kinds[g.key(x, z)] or ledges.kinds[g.key(u, v)]) then return true end
