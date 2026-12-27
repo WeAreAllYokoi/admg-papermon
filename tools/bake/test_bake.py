@@ -411,8 +411,8 @@ class BakeTest(unittest.TestCase):
                 leaf = corners[corners[:, 8] == LEAF]
                 across = np.polyfit(leaf[:, 0], leaf[:, 3], 1)
                 self.assertGreater(abs(np.polyval(across, leaf[:, 0]) - leaf[:, 3]).max() * TILE, 3)
-                flower = corners[corners[:, 8] == HANGING]
-                self.assertTrue(len(flower) and (flower[:, 9] > flower[:, 11] * 1.3).all())
+                flower = corners[np.isin(corners[:, 8], (HANGING, CROWN))]
+                self.assertTrue(len(flower) and (flower[:, 9] > flower[:, 11] * 1.2).all())
 
     def test_hibiscus_has_leaves_and_flowers(self):
         """Its two flowers stand on green leaves, and the bud between them is only left out of the leaves' colours."""
@@ -420,9 +420,9 @@ class BakeTest(unittest.TestCase):
         picture[2:30, 2:30] = 50, 130, 40, 255
         picture[8:14, 6:12] = picture[8:14, 20:26] = picture[20:22, 15:18] = 210, 40, 50, 255
         worn, [(corners, _)] = wild.makers(None)["Hibiscus"](picture)
-        self.assertEqual(set(corners[:, 8].astype(int).tolist()), {LEAF, HANGING})
-        self.assertTrue((worn[..., 1] > worn[..., 0]).all())
-        flower = corners[corners[:, 8] == HANGING]
+        self.assertEqual(set(corners[:, 8].astype(int).tolist()), {LEAF, CROWN})
+        self.assertTrue((worn[:-32, :, 1] > worn[:-32, :, 0]).all())
+        flower = corners[corners[:, 8] == CROWN]
         self.assertTrue((flower[:, 0] < -0.1).any() and (flower[:, 0] > 0.1).any())
         self.assertGreater(abs(flower[:, 0]).min(), 0.1)
         self.assertGreater(flower[:, 1].min(), 0)
@@ -441,7 +441,7 @@ class BakeTest(unittest.TestCase):
                 rows, columns = np.divmod(np.arange(count), 4)
                 picture[10 + rows, 10 + columns, :3] = 210, 40, 50
                 _, [(corners, _)] = make(picture)
-                self.assertEqual((corners[:, 8] == HANGING).any(), count == 20)
+                self.assertEqual((corners[:, 8] == CROWN).any(), count == 20)
         with self.assertRaisesRegex(ValueError, "no leaves"):
             make(np.full((32, 32, 4), (210, 40, 50, 255), "u1"))
 
@@ -454,8 +454,103 @@ class BakeTest(unittest.TestCase):
                 _, [(corners, _)] = make(picture)
                 self.assertEqual(int((corners[:, 9] > 1).sum()), 4 * warm)
 
+    def test_mushrooms_have_single_dots(self):
+        """No cap has two pale pixels that touch, each shows a few, and none shows the stems' part of the picture."""
+        red, pink, pale, cream = (245, 65, 82), (238, 98, 90), (189, 205, 230), (238, 214, 148)
+        picture = np.zeros((16, 16, 4), "u1")
+        picture[1:10, 1:15], picture[1:10, 1:15:2], picture[10:15, 3:12] = (*red, 255), (*pink, 255), (*cream, 255)
+        picture[3:6, 4:8] = picture[2:5, 10:13] = *pale, 255
+        worn, [(corners, triangles)] = wild.makers(None)["Red mushrooms"](picture)
+        self.assertEqual(worn.shape, (64, 16, 4))
+        self.assertTrue((worn[..., 3] == 255).all())
+        self.assertEqual(set(map(tuple, worn[16:, :, :3].reshape(-1, 3).tolist())), {red, pink, pale})
+        dots = (worn[..., :3] == pale).all(2)
+        for k in (1, 2, 3):
+            layer, cap = dots[16 * k : 16 * k + 16], corners[(corners[:, 4] >= k) & (corners[:, 4] < k + 1)]
+            self.assertFalse((layer[1:] & layer[:-1]).any() or (layer[:, 1:] & layer[:, :-1]).any())
+            (left, top), (right, bottom) = cap[:, 3:5].min(0) * TILE, cap[:, 3:5].max(0) * TILE
+            ys, xs = np.nonzero(layer)
+            self.assertLess((top + bottom) / 2 - 16 * k, 9, "it wears the caps, not the stems")
+            shown = (xs + 1 > left) & (xs < right) & (ys + 16 * k + 1 > top) & (ys + 16 * k < bottom)
+            self.assertGreaterEqual(shown.sum(), 2)
+            self.assertTrue((cap[:, 13] == k).all() and (cap[:, 15] == k + 1).all())
+        layers = (corners[triangles.reshape(-1, 3), 4]).astype(int)
+        self.assertTrue((layers == layers[:, :1]).all(), "a face shows one layer")
+
+    def test_mushrooms_of_another_colour_stay_as_drawn(self):
+        """Only red caps with pale dots get dots of their own. A brown outline doesn't make a blue cap red."""
+        brown, blue, red, pale = (143, 39, 24), (60, 80, 220), (245, 65, 82), (189, 205, 230)
+        for cap, dot, layers in ((blue, pale, 1), (red, red, 1), (red, pale, 4), (red, None, 1)):
+            with self.subTest(cap=cap, dot=dot):
+                picture = np.zeros((16, 16, 4), "u1")
+                picture[1:15, 1:15], picture[2:9, 2:14], picture[4, 4:6] = (
+                    (*brown, 255),
+                    (*cap, 255),
+                    (*(dot or red), 255),
+                )
+                if not dot:  # pale stems aren't dots
+                    picture[11:14, 6:9] = *pale, 255
+                worn, [(corners, _)] = wild.makers(None)["Red mushrooms"](picture)
+                self.assertEqual(len(worn), 16 * layers)
+                self.assertEqual((worn[:16, :, :3] == cap).all(2).any(), True)
+                self.assertEqual(int(corners[:, 15].max()), layers)
+
+    def test_water_lilies_stand_as_drawn(self):
+        """Seen from the camera, each flower has its own pixels and outline. A bud stays on the flat leaves."""
+        leaf, coral, bud = (70, 187, 66), (228, 133, 103), (165, 71, 92)
+        picture = np.zeros((32, 32, 4), "u1")
+        picture[2:30, 2:30], picture[26:28, 4:8] = (*leaf, 255), (*bud, 255)
+        boxes = ((6, 6, 14, 14), (18, 16, 26, 26))
+        for left, top, right, bottom in boxes:
+            picture[top:bottom, left:right] = *coral, 255
+            picture[top, left:right:2] = *leaf, 255
+        drawn = (picture[..., :3] == coral).all(2)
+        worn, [(corners, _)] = wild.makers(None)["Water lilies"](picture)
+        self.assertEqual((worn[32:, :, 3] > 0).tolist(), drawn.tolist())
+        self.assertFalse((worn[:32, :, :3] == coral).all(2).any())
+        self.assertTrue((worn[26:28, 4:8, :3] == bud).all())
+        flat, flowers = corners[:4], corners[4:].reshape(2, -1, 16)
+        self.assertEqual(flat[0, 12:16].tolist(), [0, 0, 2, 2])
+        for flower in flowers:
+            box = (flower[0, 12:16] * TILE).astype(int) - (0, 32, 0, 32)
+            self.assertIn(tuple(box.tolist()), boxes)
+            x, y = flower[:, 3] * TILE, flower[:, 4] * TILE - 32
+            up = CAMERA[0] * flower[:, 1] + CAMERA[1] * flower[:, 2]
+            self.assertLess(np.ptp(flower[:, 0] * TILE - x), 0.01, "across")
+            self.assertLess(np.ptp(up * TILE + y), 0.01, "up the screen")
+            self.assertGreater(flower[:, 1].min(), 0.035)
+            row = CAMERA[0] * 0.035 + CAMERA[1] * (box[3] / TILE - 1)
+            self.assertAlmostEqual(up.min(), row, delta=0.02, msg="its lower edge is where it's drawn on the leaves")
+            self.assertTrue((flower[:, 9] > flower[:, 11]).all() and (flower[:, 6] > 0).all())
+            slope = np.polyfit(flower[:, 1], flower[:, 2], 1)
+            self.assertGreater(abs(np.polyval(slope, flower[:, 1]) - flower[:, 2]).max(), 0.03, "it's bent, not flat")
+
+    def test_water_lilies_without_leaves_still_stand(self):
+        picture = np.full((32, 32, 4), (228, 133, 103, 255), "u1")
+        worn, [(corners, _)] = wild.makers(None)["Water lilies"](picture)
+        self.assertGreater(len(corners), 4)
+        self.assertFalse(worn[:32].any())
+
+    def test_hibiscus_shows_its_drawn_flowers(self):
+        """Each flower has its pixels and heart, stands in front of its leaves and has nothing of them round it."""
+        leaf, red, heart = (50, 130, 40), (210, 40, 50), (248, 208, 104)
+        picture = np.full((32, 32, 4), (*leaf, 255), "u1")
+        picture[10:18, 12:20], picture[13:15, 15:17] = (*red, 255), (*heart, 255)
+        worn, [(corners, _)] = wild.makers(None)["Hibiscus"](picture)
+        self.assertEqual(worn[-32:][10:18, 12:20].tolist(), picture[10:18, 12:20].tolist())
+        self.assertEqual((worn[-32:, :, 3] > 0).sum(), 64)
+        flower = corners[corners[:, 8] == CROWN]
+        above = len(worn) - 32
+        self.assertEqual((flower[0, 12:16] * TILE).tolist(), [12, above + 10, 20, above + 18])
+        self.assertTrue((flower[:, 9] > flower[:, 11]).all())
+        up = CAMERA[0] * flower[:, 1] + CAMERA[1] * flower[:, 2]
+        for seen, shown in ((flower[:, 0], flower[:, 3]), (up, -flower[:, 4])):
+            slope, start = np.polyfit(shown, seen, 1)
+            self.assertAlmostEqual(slope, 0.85, delta=0.02)
+            self.assertLess(abs(slope * shown + start - seen).max(), 0.01)
+
     def test_giant_lily_leaves_ink_and_foam_out(self):
-        """Its leaf, rim and flower each have one colour of the picture, and none has the outline's or the foam's."""
+        """Its leaf, rim and flower have pixels in the picture's greens and yellow, none in the outline's or foam's."""
         ink, foam, dark, rim, leaf, ochre, petal = (
             (12, 12, 12),
             (173, 223, 214),
@@ -468,12 +563,13 @@ class BakeTest(unittest.TestCase):
         picture = np.zeros((32, 32, 4), "u1")
         for row, colour in enumerate((ink, foam, dark, rim, rim, leaf, ochre, petal)):
             picture[8 + row, 4:28] = *colour, 255
-        _, [(corners, triangles)] = wild.makers(None)["Lily pad with a flower"](picture)
-        x, y = (corners[:, 3:5] * TILE).astype(int).T
-        self.assertEqual(set(map(tuple, picture[y, x, :3].tolist())), {leaf, rim, petal})
-        far, shown = np.hypot(corners[:, 0], corners[:, 2]), {}
-        for name, colour in (("leaf", leaf), ("rim", rim), ("petal", petal)):
-            shown[name] = (picture[y, x, :3] == colour).all(1)
+        worn, [(corners, _)] = wild.makers(None)["Lily pad with a flower"](picture)
+        colours = [set(map(tuple, worn[k : k + 32, :, :3].reshape(-1, 3).tolist())) for k in (0, 32, 64)]
+        self.assertEqual(colours, [{leaf, rim}, {rim}, {petal}])
+        light = (worn[:32, :, :3] == leaf).all(2)
+        self.assertGreater(light[12:20, 12:20].mean(), light[:, :4].mean() + 0.2, "darker toward its edge")
+        far, layer = np.hypot(corners[:, 0], corners[:, 2]), (corners[:, 4] // 2).astype(int)
+        shown = {name: layer == k for k, name in enumerate(("leaf", "rim", "petal"))}
         self.assertTrue(shown["leaf"][far == 0].all() and shown["rim"][far > 0.66].all())
         self.assertTrue(0.6 < far.max() < 0.75)
         leaf_top, rim_top, petal_top = (corners[on, 1].max() for on in shown.values())

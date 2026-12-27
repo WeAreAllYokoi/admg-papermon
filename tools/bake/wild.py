@@ -7,7 +7,7 @@ import numpy as np
 
 from forms import frond
 from mesh import AFLOAT, CROWN, FAN, FLOWER, HANGING, LEAF, TAU, TINT, WHITE, Mesh, ball, rgb, ring, trunk, unit
-from plants import DARK, as_papermon, cards, cave, dress, filled, foam, nearest, solid
+from plants import CAMERA, DARK, as_papermon, cards, cave, dress, filled, foam, nearest, solid
 from sheet import TILE
 
 GRASS = 312, -0.5, 0.008, -0.156, 0.5, 0.735, 0.423  # Papermon's tall grass: its corners and its box
@@ -251,8 +251,8 @@ def fruit(colour, r):
     return grow
 
 
-def blossom(petal, heart, r, tip=1.25):
-    """Five petals round a heart, facing out of the leaves. `tip` is how far a petal's point reaches: 1 is round."""
+def blossom(petal, heart, r):
+    """Five pointed petals round a heart, facing out of the leaves."""
 
     def grow(m, at, facing, _seed):
         side = unit(np.cross(facing, (0.0, 1.0, 0.0)))
@@ -261,7 +261,7 @@ def blossom(petal, heart, r, tip=1.25):
             a = [TAU * (i + k) / 5 for k in (-0.42, 0, 0.42)]
             left, end, right = (
                 at + (side * math.cos(t) + up * math.sin(t)) * r * far
-                for t, far in zip(a, (0.85, tip, 0.85), strict=True)
+                for t, far in zip(a, (0.85, 1.25, 0.85), strict=True)
             )
             m.quad((at, left, end + facing * r * 0.25, right), petal * (0.88 + 0.12 * (i % 2)))
             m.corners[-1][:, 5:8] = unit(facing + np.array((0, 0.6, 0)))
@@ -270,10 +270,33 @@ def blossom(petal, heart, r, tip=1.25):
     return grow
 
 
-def hang(make, hue, grow, sink=0.1, least=6):
+def pictured(size, tint):
+    """A flower as it's drawn, pixel by pixel, that stands off the leaves and faces the camera like a shallow bowl."""
+
+    def grow(m, at, _facing, box):
+        left, top, right, bottom = (k / TILE for k in box)
+        near, half = np.array((0, -CAMERA[1], CAMERA[0])), (right - left) * size / 2
+        part, tall = (left, top, right, bottom), (bottom - top) * size / 2
+
+        def edge(x, y, out):
+            place = at + near * (0.1 + out) + np.array((half * x, CAMERA[0] * tall * y, CAMERA[1] * tall * y))
+            return place, (left + (right - left) * (1 + x) / 2, top + (bottom - top) * (1 - y) / 2)
+
+        heart = edge(0, 0, 0)
+        rim = [edge(x, y, 0.09) for x, y in ((-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0))]
+        for i in range(0, 8, 2):
+            points, shown = zip(rim[i - 1], rim[i], rim[i + 1], heart, strict=True)
+            facing = unit(np.cross(points[2] - points[0], points[1] - points[3]))
+            facing = unit(facing * (1 if facing @ near > 0 else -1) + np.array((0, 0.5, 0)))
+            m.add(points, facing, CROWN, np.array(tint), shown, part)
+
+    return grow
+
+
+def hang(make, hue, grow, sink=0.1, least=6, drawn=False):
     """
     Fruit or blossoms, each made by `grow` on the leaf it's drawn on. `hue` picks their pixels by their colour, and
-    fewer than `least` of them together are only a bud.
+    fewer than `least` of them together are only a bud. With `drawn`, `grow` gets the place of those pixels.
     """
 
     def more(pixels):
@@ -281,25 +304,29 @@ def hang(make, hue, grow, sink=0.1, least=6):
         there = hue(*np.moveaxis(pixels[..., :3].astype(int), 2, 0)) & (pixels[..., 3] > 0)
         todo, spots = set(zip(*np.nonzero(there), strict=True)), []
         while todo:
-            one = _piece(todo)
+            one = np.array(_piece(todo))[:, ::-1]
             if len(one) >= least:
-                spots.append(np.mean(one, 0)[::-1] + 0.5)
+                spots.append((one.mean(0) + 0.5, np.concatenate([one.min(0), one.max(0) + 1])))
         if not spots:
             return picture, made
-        for x, y in spots:  # what's drawn there gives way to the leaves beside it
+        for (x, y), _ in spots:  # what's drawn there gives way to the leaves beside it
             ys, xs = np.ogrid[: picture.shape[0], : picture.shape[1]]
             near = np.maximum(abs(ys + 0.5 - y), abs(xs + 0.5 - x))
             picture = nearest(picture, (near > 4.5) & (near < 7), near <= 4.5)
+        above = len(picture)
+        if drawn:  # the flowers and buds alone come below the rest
+            picture = np.concatenate([picture, np.where(there[..., None], pixels, 0)])
         out = []
         for v, i in made:
             m = Mesh()
             leaf = v[v[:, 8] == LEAF]
-            for n, (x, y) in enumerate(spots):
+            for n, ((x, y), box) in enumerate(spots):
                 far = np.hypot(leaf[:, 3] * TILE - x, leaf[:, 4] * TILE - y)
                 near = leaf[far < far.min() + 2.5]
                 at = near[np.argmax(near[:, 1] * 0.63 + near[:, 2] * 0.77)]
                 p = at[:3] - at[5:8] * sink + np.array((0, 0.02, 0.05))
-                grow(m, p, unit(at[5:8] + np.array((0, 0.1, 0.5))), n)
+                facing = unit(at[5:8] + np.array((0, 0.1, 0.5)))
+                grow(m, p, facing, box + (0, above, 0, above) if drawn else n)
             for corners in m.corners:
                 corners[corners[:, 8] == TINT, 8] = HANGING
             out.append(join((v, i), m))
@@ -525,7 +552,7 @@ def _card(m, box, wide, z, size, kind, tint=WHITE):
 
 
 def afloat(pixels):
-    """Leaves flat on the water, and the flowers among them standing up."""
+    """Leaves flat on the water, and the flowers among them standing up, pixel by pixel as they're drawn."""
     red, green, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
     a = pixels.copy()
     a[(blue > green) & (blue > red)] = 0
@@ -534,21 +561,96 @@ def afloat(pixels):
     m, w, h = Mesh(), wide / TILE / 2, high / TILE / 2
     flat = [(-w, 0.035, -h), (w, 0.035, -h), (w, 0.035, h), (-w, 0.035, h)]
     m.add(flat, (0, 1, 0), AFLOAT, WHITE, [(0, 0), (2 * w, 0), (2 * w, 2 * h), (0, 2 * h)], (0, 0, 2 * w, 2 * h))
-    todo = set(zip(*np.nonzero((a[..., 3] > 0) & (red > green + 20)), strict=True))
+    flower = (a[..., 3] > 0) & (red > green + 20)
+    todo, boxes, stands = set(zip(*np.nonzero(flower), strict=True)), [], np.zeros_like(flower)
     while todo:
-        ys, xs = zip(*_piece(todo), strict=True)
-        if len(ys) > 12:
-            box = min(xs), min(ys), max(xs) + 1, max(ys) + 1
-            for turn in (0.18, 0.05):
-                size = 0.12 + (box[3] - box[1]) / TILE * 0.8, 0.1 + turn
-                _card(m, box, wide, box[3] / TILE - h + turn - 0.05, size, AFLOAT)
-    return a, [m.arrays()]
+        ys, xs = map(np.array, zip(*_piece(todo), strict=True))
+        if len(ys) > 12:  # fewer are a bud, which stays on the leaves
+            boxes.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+            stands[ys, xs] = True
+    if not boxes:
+        return a, [m.arrays()]
+    # the picture has the leaves alone, and below them the flowers alone
+    leaf, leaves, flowers = (a[..., 3] > 0) & ~stands, a.copy(), a.copy()
+    leaves[stands], flowers[~stands] = nearest(a, leaf, stands)[stands] if leaf.any() else 0, 0
+    for box in boxes:
+        cupped(m, box, (wide, high))
+    return np.concatenate([leaves, flowers]), [m.arrays()]
+
+
+def cupped(m, box, size):
+    """
+    A flower pixel by pixel as it's drawn, bent into a cup. Every part moves only along the camera's view, so its
+    outline stays. It's in the picture below the first one, and `size` is how wide and high that is.
+    """
+    (left, top, right, bottom), (wide, high) = box, size
+    foot = (bottom - high / 2) / TILE + 0.02  # so that its lower edge is where it's drawn on the leaves
+    part = left / TILE, (high + top) / TILE, right / TILE, (high + bottom) / TILE
+
+    def at(i, k):
+        across, down = i / 2 - 1, k / 4
+        x, up = (left + (right - left) * i / 4 - wide / 2) / TILE, (bottom - top) * (1 - down) / TILE
+        deep = 0.26 * down - 0.1 - 0.16 * math.sin(math.pi * down) * (1 - across**2) + 0.05 * across**2
+        return x, 0.05 + (up - CAMERA[1] * deep) / CAMERA[0], foot + deep
+
+    for i in range(4):
+        for k in range(4):
+            points = np.array([at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)])
+            uv = [
+                (part[0] + (part[2] - part[0]) * a / 4, part[1] + (part[3] - part[1]) * b / 4)
+                for a, b in ((i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1))
+            ]
+            facing = unit(np.cross(points[3] - points[1], points[2] - points[0]))
+            facing = unit(facing * (1 if facing[2] + facing[1] >= 0 else -1) + np.array((0, 0.7, 0.2)))
+            # the blue light of shade would turn its reds purple
+            m.add(points, facing, AFLOAT, np.array((1.3, 1.1, 1.0)), uv, part)
+
+
+def through(spot, at, picture, above=0):
+    """
+    Where points show a picture, straight through it from the camera and a pixel for each sixteenth of a square. The
+    point `at` shows the pixel `spot`. There are `above` rows of other pictures over this one.
+    """
+    high, wide = picture.shape[:2]
+
+    def place(points):
+        p = np.asarray(points, float)[:, :3] - np.array(at)
+        x = spot[0] + p[:, 0] * TILE
+        y = spot[1] - (CAMERA[0] * p[:, 1] + CAMERA[1] * p[:, 2]) * TILE
+        return np.stack((np.clip(x, 0.1, wide - 0.1), above + np.clip(y, 0.1, high - 0.1)), 1) / TILE
+
+    return place
+
+
+def faced(m, part):
+    """Gives a function that adds faces to a mesh, with the picture where `at` places it. `up` lights them more."""
+
+    def face(points, tint, at, up=(0, 0, 0)):
+        a, b, c = np.array(points[:3])
+        facing = unit(np.cross(c - a, b - a))
+        facing = unit(facing * (1 if facing[1] >= 0 else -1) + np.array(up))
+        m.add(points, facing, AFLOAT, WHITE * tint, at(points), part)
+
+    return face
+
+
+def petals(face, at, shape, shown):
+    """A ring of pointed petals: how many, how far they reach and rise, how far the ring is turned, and their tint."""
+    count, far, tall, turn, tint = shape
+    x, y, z = at
+    for i in range(count):
+        a = TAU * i / count + turn
+        root, tip = np.array(ring(0.03, y, a, x, z)), np.array(ring(far, y + tall, a, x, z))
+        side = np.array((-math.sin(a), 0, math.cos(a))) * far * 0.36
+        middle = root + (tip - root) * 0.55
+        face((root, middle - side, tip, middle + side), tint, shown, (0, 0.8, 0.3))
 
 
 def lily(pixels):
     """
-    A giant water lily: a bright round leaf with a raised rim, and a flower on it. Leaf and rim have the brightest and
-    the middle one of the picture's greens, and the flower its brightest yellow, as outlines and foam are drawn too.
+    A giant water lily: a round leaf with a raised rim, and a flower on it. The leaf mixes the brightest of the
+    picture's greens with a middle one, the rim that one with a darker one, and the flower has the brightest of its
+    yellows. Outlines and foam are drawn too, and stay out.
     """
     red, green, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
     there = pixels[..., 3] > 0
@@ -558,21 +660,23 @@ def lily(pixels):
     missing = [name for name, found in (("green leaf", leafy), ("yellow or red flower", yellow)) if not found.any()]
     if missing:
         raise ValueError(f"its picture has no {' and no '.join(missing)}")
-    floor, rim, petal = _pixel(pixels, leafy, 1), _pixel(pixels, leafy, 0.5), _pixel(pixels, yellow, 1)
-    m, n = Mesh(), 20
-    part = 0, 0, pixels.shape[1] / TILE, pixels.shape[0] / TILE
-
-    def face(points, tint, at, up=(0, 0, 0)):
-        a, b, c = np.array(points[:3])
-        facing = unit(np.cross(c - a, b - a))
-        m.add(
-            points,
-            unit(facing * (1 if facing[1] >= 0 else -1) + np.array(up)),
-            AFLOAT,
-            WHITE * tint,
-            [at] * len(points),
-            part,
-        )
+    light = pixels[..., :3].astype(int).sum(2)
+    high, wide = pixels.shape[:2]
+    dark, green, pale = (_pick(pixels, leafy, share) for share in (0.4, 0.6, 1))
+    # pixels of two greens over leaf and rim, with more of the darker one toward the edge
+    ys, xs = np.ogrid[:high, :wide]
+    far = np.hypot((xs + 0.5 - wide / 2) / TILE, (ys + 0.5 - high / 2) / TILE / -CAMERA[1])
+    chance = np.random.default_rng(5).random((high, wide))
+    leaf = np.where((chance < 0.08 + 1.6 * far**3)[..., None], green, pale)
+    edge = np.where((chance < 0.35)[..., None], green, dark)
+    petal = yellow & (light >= int(_pick(pixels, yellow, 0.7)[:3].astype(int).sum()))
+    layers = [leaf, edge, nearest(pixels, petal, ~petal)]
+    m, n, middle = Mesh(), 20, (wide / 2, high / 2)
+    part = 0, 0, wide / TILE, 3 * high / TILE
+    ys, xs = np.nonzero(yellow)
+    floor, rim = (through(middle, (0, 0.05, 0), pixels, k * high) for k in (0, 1))
+    shown = through((xs.mean() + 0.5, ys.mean() + 0.5), (0, 0.2, -0.06), pixels, 2 * high)
+    face = faced(m, part)
 
     def oval(r, y, turn):
         x, y, z = ring(r, y, turn)
@@ -586,25 +690,19 @@ def lily(pixels):
         face((oval(0.7, 0.17, a), oval(0.7, 0.17, b), *outer[1::-1]), 1.25, rim, (0, 1, 0))
         # lit as if it leaned back, or it would be dark all round
         out = np.array((math.cos((a + b) / 2), 0.35, math.sin((a + b) / 2)))
-        m.add(outer, unit(out), AFLOAT, WHITE * 0.95, [rim] * 4, part)
+        m.add(outer, unit(out), AFLOAT, WHITE * 0.95, rim(outer), part)
     golden = np.array((1.12, 1.0, 0.72))  # a stronger yellow than the picture's, which is pale beside the leaf
     for count, far, tall, turn, tint in ((8, 0.3, 0.14, 0, 0.88), (6, 0.2, 0.24, 0.3, 1.0), (4, 0.09, 0.28, 0, 1.12)):
-        for i in range(count):
-            a = TAU * i / count + turn
-            root, tip = np.array(ring(0.03, 0.08, a, 0, -0.06)), np.array(ring(far, 0.08 + tall, a, 0, -0.06))
-            side = np.array((-math.sin(a), 0, math.cos(a))) * far * 0.36
-            middle = root + (tip - root) * 0.55
-            face((root, middle - side, tip, middle + side), golden * tint, petal, (0, 0.8, 0.3))
+        petals(face, (0, 0.08, -0.06), (count, far, tall, turn, golden * tint), shown)
     corners, triangles = m.arrays()
     corners[:, :3] *= 0.93  # as wide as it's drawn
-    return pixels, [(corners, triangles)]
+    return np.concatenate(layers), [(corners, triangles)]
 
 
-def _pixel(pixels, choice, share):
-    """The place in a picture of one of the pixels in `choice`, from the darkest (0) to the brightest (1)."""
-    ys, xs = np.nonzero(choice)
-    k = np.argsort(pixels[ys, xs, :3].astype(int).sum(1), kind="stable")[round(share * (len(ys) - 1))]
-    return (xs[k] + 0.5) / TILE, (ys[k] + 0.5) / TILE
+def _pick(pixels, choice, share):
+    """The colour of one of the pixels in `choice`, from the darkest (0) to the brightest (1)."""
+    some = pixels[choice]
+    return some[np.argsort(some[:, :3].astype(int).sum(1), kind="stable")[round(share * (len(some) - 1))]]
 
 
 def snag(pixels):
@@ -703,18 +801,52 @@ def cactus():
     return m
 
 
-def mushrooms():
-    m = Mesh()
+def mushrooms(pixels):
+    """
+    Three mushrooms that wear their picture pixel by pixel. Its pale pixels would run together on the caps, so each cap
+    has a copy of the reds with single pale pixels spread over it.
+    """
+    red, green, blue = np.moveaxis(pixels[..., :3].astype(int), 2, 0)
+    there = pixels[..., 3] > 0
+    picture, box = filled(pixels)
+    m, caps, high = Mesh(), [], len(pixels)
     for x, z, tall, r in ((-0.17, 0.05, 0.3, 0.24), (0.2, -0.05, 0.42, 0.26), (0.02, 0.24, 0.2, 0.15)):
         trunk(m, [(x, 0, z), (x, tall, z)], [0.09, 0.07], [WHITE], 7)
+        first = m.count
         ball(m, (x, tall, z), r, squash=0.8, grid=(5, 10), half=True)
+        caps.append(slice(first, m.count))
         for i in range(10):
             m.tri(
                 ((x, tall + 0.02, z), ring(r, tall, TAU * i / 10, x, z), ring(r, tall, TAU * (i + 1) / 10, x, z)),
                 WHITE,
                 out=(x, tall + 1, z),
             )
-    return m
+    v, i = m.arrays()
+    worn = dress(v, box, picture, (0, 0.1, 0), 0.8)
+    reds = there & (red > 1.5 * green) & (red > 1.5 * blue)
+    rows = np.flatnonzero((reds & (red > 180)).any(1))  # the outline is a dark red, whatever the cap's colour
+    pale = there & (blue >= red) & (green > 150)
+    if len(rows):
+        pale[rows[-1] + 1 :] = False
+    if not pale.any() or not len(rows):
+        return picture, [(worn, i)]
+    dot, bare = pixels[pale][pixels[pale][:, :3].astype(int).sum(1).argmax()], nearest(pixels, reds, ~reds)
+    middle = np.nonzero(reds)[0].mean() / TILE
+    layers = [picture]
+    for cap in caps:
+        at = worn[cap, 3:5]
+        down = (at[:, 1].min() + at[:, 1].max()) / 2
+        if down > middle + 0.15:  # a low one would show the stems' part of the picture
+            at[:, 1] += middle - down
+        left, top = np.floor((at.min(0) + at.max(0)) / 2 * TILE).astype(int)
+        layer = bare.copy()
+        for x, y in ((-2, -1), (1, -2), (0, 1), (3, 0), (-3, 2), (-1, -3), (2, 3)):
+            if 0 <= top + y < high and 0 <= left + x < layer.shape[1]:
+                layer[top + y, left + x] = dot
+        at[:, 1] += len(layers) * high / TILE
+        worn[cap, 3:5], worn[cap, 13], worn[cap, 15] = at, len(layers) * high / TILE, (len(layers) + 1) * high / TILE
+        layers.append(layer)
+    return np.concatenate(layers), [(worn, i)]
 
 
 def driftwood():
@@ -1003,13 +1135,9 @@ def makers(models):
         "Autumn tree": conical((1.2, 1.0, 0.8)),
         "Snowy tree": conical((0.9, 0.94, 1)),
         "Tree with red fruit": mottled(hang(red, lambda r, g, b: r > g + 60, fruit(rgb(226, 48, 44), 0.15), -0.1)),
-        "Hibiscus": mottled(
-            hang(
-                bush(low, reddish), reddish, blossom(rgb(222, 44, 54) * (1.2, 1, 1), rgb(255, 224, 96), 0.26, 1), 0, 20
-            )
-        ),
+        "Hibiscus": mottled(hang(bush(low, reddish), reddish, pictured(0.85, (1.25, 1, 1)), 0, 20, drawn=True)),
         "Cactus": solid([cactus], (0, 0.9, 0), (0, 44), 0.7),
-        "Red mushrooms": warmed(solid([mushrooms], (0, 0.1, 0), soft=0.8), (1.36, 1.1, 1.0)),
+        "Red mushrooms": warmed(mushrooms, (1.36, 1.1, 1.0)),
         "Driftwood": washed(solid([driftwood], (0, 0, 0), soft=0.8), lambda r, g, b: (r > g + 6) & (g < b + 12)),
         "Green shell": shell,
         "Red shell": warmed(shell, ROSY),
