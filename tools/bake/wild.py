@@ -25,6 +25,21 @@ def without(pixels, start, hue):
     return a
 
 
+def limbless(pixels, crown):
+    """
+    A picture without the limbs drawn in front of its leaves above row `crown`: what's more red than green there. A
+    crown that's mostly such colours, as in autumn, stays whole.
+    """
+    red, green = pixels[:crown, :, 0].astype(int), pixels[:crown, :, 1].astype(int)
+    solid = pixels[:crown, :, 3] > 0
+    limbs = solid & (red > green)
+    if limbs.sum() > solid.sum() / 3:
+        return pixels
+    a = pixels.copy()
+    a[:crown][limbs] = 0
+    return a
+
+
 def uninked(pixels, crown):
     """
     The leaves above row `crown` without the dark lines drawn round them, which would be wide patches on leaves that
@@ -89,7 +104,8 @@ def heaped(parts, rough):
 def ragged(parts, rough, tips, seed=0, plain=False):
     """
     A crown of leaves: balls with a craggy skin, and `tips` that hang over the edge of each lower one, as Papermon's own
-    trees have. `plain` leaves out the small leaves, for a picture that already has them pixel by pixel.
+    trees have. `plain` leaves out the small leaves, for a picture that already has them pixel by pixel,
+    or for a crown that gets them later.
     """
     whole, rng = balls(parts, rough), np.random.default_rng(seed)
     for x, y, z, r, squash in parts:
@@ -111,6 +127,15 @@ def ragged(parts, rough, tips, seed=0, plain=False):
             ):
                 whole.tri((top - across, top + across, low), WHITE, out=(x, y, z))
     return whole if plain else leafed(whole, rng)
+
+
+def shallower(crown, share):
+    """Makes a crown a `share` as deep, front to back, so that the camera sees the trunk under it."""
+    for corners in crown.corners:
+        corners[:, 2] *= share
+        corners[:, 7] /= share
+        corners[:, 5:8] /= np.maximum(np.linalg.norm(corners[:, 5:8], axis=1), 1e-9)[:, None]
+    return crown
 
 
 def leafed(crown, rng, size=0.4, each=0.1):
@@ -163,22 +188,22 @@ def roots(count, top, foot, tall, thick):
     return m
 
 
-def tree(crown, wood, rows, middle, low=(), foot_hue=unwooded, tint=None):
+def tree(crown, wood, rows, middle, low=(), foot_hue=unwooded, tint=None, limbs=False):
     """
     A crown over a trunk. `rows` are a picture's height and its rows where the crown ends and where the wood starts and
     ends. A picture of another height is divided the same way.
     `middle` is the height the light runs round, and `low` has leaves at the foot, worn from the same rows. A crown
-    that isn't green has a `tint`.
+    with a `tint` keeps the colours of its picture better, and `limbs` says that the picture has some over its leaves.
     """
 
     def make(pixels):
         scale = pixels.shape[0] / rows[0]
         crown_end, wood_start, wood_end = (round(row * scale) for row in rows[1:])
-        picture, box = filled(pixels, (0, crown_end))
+        picture, box = filled(limbless(pixels, crown_end) if limbs else pixels, (0, crown_end))
         bark, base = filled(without(pixels, wood_start, foot_hue), (wood_start, wood_end))
         v, i = crown().arrays()
         leaves = dress(v, box, picture, (0, middle, 0), 0.6)
-        # the renderer cools what it knows as leaves, which only suits green ones
+        # the renderer cools and darkens what it knows as leaves
         leaves[:, 8], leaves[:, 9:12] = LEAF if tint is None else CROWN, v[:, 9:12] * (tint or 1.12)
         picture = np.concatenate([picture, bark])
         w, j = wood().arrays()
@@ -804,7 +829,7 @@ def makers(models):
     grass = as_papermon(models, GRASS)
 
     def dome():
-        return ragged(
+        crown = ragged(
             [
                 (0, 3.35, 0, 0.92, 0.82),
                 *around(6, 0.62, 2.85, 0.78, 0.85),
@@ -813,19 +838,49 @@ def makers(models):
             ],
             0.13,
             4,
+            plain=True,
         )
+        return leafed(shallower(crown, 0.72), np.random.default_rng(0))
+
+    def propped():
+        """A trunk of roots, and two limbs that reach up round the front of the crown."""
+        m = roots(11, 0.5, 1.06, 1.75, 0.17)
+        for side in (-1, 1):
+            trunk(
+                m,
+                [
+                    (side * 0.45, 1.2, 0.35),
+                    (side * 0.8, 1.65, 0.75),
+                    (side * 1.12, 2.1, 0.85),
+                    (side * 1.14, 2.14, 0.84),
+                ],
+                [0.2, 0.17, 0.1, 0.01],
+                [WHITE],
+                7,
+            )
+        return m
 
     def table():
-        low = [(x, 2.22 + 0.06 * math.sin(3 * x), z, 0.8, 0.36) for x, _, z, *_ in around(8, 0.72, 0, 0)]
-        return ragged(
+        """Two thin shelves, the lower one nearer the camera. They're shallow, or from above they'd look like a ball."""
+        shelves = ragged(
             [
-                *low,
-                (0.1, 2.62, 0, 1.12, 0.3),
-                *[(x + 0.05, 2.5, z, 0.7, 0.36) for x, _, z, *_ in around(6, 0.52, 0, 0, turn=0.4)],
+                (0, 2.7, -0.25, 1.15, 0.2),
+                *[(x, 2.66, z - 0.15, 0.66, 0.24) for x, _, z, *_ in around(9, 0.84, 0, 0)],
+                *[(x, 2.26, z + 0.35, 0.54, 0.24) for x, _, z, *_ in around(8, 0.78, 0, 0, turn=0.2)],
+                (0, 2.28, 0.35, 0.8, 0.18),
             ],
-            0.15,
+            0.1,
             5,
+            plain=True,
         )
+        return leafed(shallower(shelves, 0.56), np.random.default_rng(0), 0.2, 0.04)
+
+    def forked():
+        """A short trunk with four limbs that reach out under the crown."""
+        m = roots(6, 0.2, 0.42, 1.2, 0.09)
+        for x, z in ((-0.95, 0.3), (0.95, 0.3), (-0.45, -0.3), (0.45, 0.35)):
+            trunk(m, [(x * 0.08, 0.95, z * 0.08), (x * 0.5, 1.5, z * 0.6), (x, 2.2, z)], [0.18, 0.13, 0.08], [WHITE], 7)
+        return m
 
     def full():
         return ragged(
@@ -852,11 +907,11 @@ def makers(models):
         ]
         return ragged(parts, 0.17, 5)
 
-    rooted = tree(dome, lambda: roots(11, 0.5, 1.06, 1.75, 0.17), (64, 43, 43, 60), 2.3)
+    rooted = tree(dome, propped, (64, 43, 43, 60), 2.3, limbs=True)
     laden = tree(
         great, lambda: roots(10, 0.72, 1.42, 1.9, 0.24), (80, 63, 62, 79), 3.0, foot_hue=lambda r, g, b: g > r + 4
     )
-    flat = tree(table, lambda: roots(6, 0.2, 0.42, 2.0, 0.09), (64, 42, 42, 53), 1.7, around(8, 0.95, 0.1, 0.34, 0.75))
+    flat = tree(table, forked, (64, 42, 42, 53), 1.9, around(8, 0.95, 0.1, 0.34, 0.75), tint=(1.0, 1.04, 0.92))
     leafy = tree(full, lambda: roots(6, 0.26, 0.6, 1.3, 0.14), (64, 54, 53, 62), 1.9)
     pink = tree(globe, lambda: roots(6, 0.24, 0.52, 1.0, 0.13), (48, 38, 37, 44), 1.5)
 

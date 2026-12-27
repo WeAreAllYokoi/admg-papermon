@@ -858,6 +858,52 @@ class BakeTest(unittest.TestCase):
             make = wild.makers(None)["Fern"]
             make(np.full((16, 16, 4), (152, 128, 88, 255), "u1"))
 
+    def test_crowns_are_shallow_over_wood_that_shows(self):
+        """A crown isn't as deep as it's wide, stays above the wood, and has limbs that reach out in front of it."""
+        picture = np.full((64, 48, 4), (90, 180, 70, 255), "u1")
+        picture[42:] = 130, 100, 60, 255
+        for name, highest, deepest, reach in (
+            ("Flat-topped tree", 0.35, 0.75, 1.8),
+            ("Giant rooted tree", 0.85, 0.8, 2.2),
+            ("Tree standing in water", 0.85, 0.8, 2.2),
+        ):
+            with self.subTest(name):
+                _, [(corners, faces)] = wild.makers(None)[name](picture)
+                corners = corners[np.unique(faces)]
+                leaves = np.isin(corners[:, 8], (LEAF, CROWN))
+                crown, wood = corners[leaves & (corners[:, 1] > 1)], corners[corners[:, 8] == SOLID]
+                wide, high, deep = np.ptp(crown[:, :3], axis=0)
+                self.assertTrue(high < highest * wide and deep < deepest * wide)
+                self.assertGreater(crown[:, 1].min(), 1.4)
+                limbs = wood[wood[:, 1] > 1.9]
+                self.assertTrue(len(limbs) and np.ptp(limbs[:, 0]) > reach)
+                self.assertTrue((limbs[abs(limbs[:, 0]) > 0.8, 2] > 0).all())
+                if name == "Flat-topped tree":
+                    y, z = crown[:, 1], crown[:, 2]
+                    self.assertEqual((np.diff(np.sort(limbs[:, 0])) > 0.2).sum(), 3, "four limbs")
+                    self.assertGreater(z[y < 2.35].mean(), z[y > 2.65].mean() + 0.15, "the lower shelf is nearer")
+                    self.assertTrue((crown[:, 8] == CROWN).all())
+
+    def test_shallower_crown_turns_its_faces(self):
+        """A face still looks straight out of its own plane once the crown is less deep."""
+        flat = Mesh()
+        flat.tri(((0, 0, 0), (1, 0, 0), (0, 1, 1)), (1, 1, 1))
+        [corners] = wild.shallower(flat, 0.5).corners
+        a, b, c = corners[:, :3]
+        across, facing = np.cross(b - a, c - a), corners[0, 5:8]
+        self.assertAlmostEqual(abs(float(facing @ across)) / float(np.linalg.norm(across)), 1, places=5)
+        self.assertAlmostEqual(float(np.linalg.norm(facing)), 1, places=5)
+
+    def test_limbs_in_front_of_leaves_are_not_leaves(self):
+        """The brown of limbs drawn over a crown stays off its leaves, but an autumn crown keeps its colours."""
+        green, brown = (90, 180, 70), (130, 100, 60)
+        picture = np.full((64, 48, 4), (*green, 255), "u1")
+        picture[34:43, 4:12, :3] = picture[43:, :, :3] = brown
+        make = wild.makers(None)["Giant rooted tree"]
+        self.assertTrue((make(picture)[0][:64, :, :3] == green).all())
+        picture[:43, :, :3] = brown
+        self.assertTrue((make(picture)[0][:64, :, :3] == brown).all())
+
     def test_shell_is_a_ribbed_fan_with_ears(self):
         """It's flat, widest near its front, narrow at its neck, wide again at its two ears, and ribbed."""
         picture = np.full((16, 16, 4), 150, "u1")
