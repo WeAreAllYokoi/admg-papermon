@@ -499,6 +499,21 @@ class BakeTest(unittest.TestCase):
         self.assertTrue((leaves[:, 9] < leaves[:, 10]).all() and (leaves[:, 11] < leaves[:, 10]).all())
         self.assertLess(leaves[:, 10].max(), 1.1)
 
+    def test_dead_tree_is_as_thick_as_drawn(self):
+        """Its trunk is over 6 pixels wide above its foot, its branches and roots are thick, and its roots stay near."""
+        picture = np.full((32, 16, 4), (90, 70, 80, 255), "u1")
+        _, [(corners, triangles)] = wild.makers(None)["Dead tree"](picture)
+        x, y, _ = corners[triangles.reshape(-1)[: 3 * 16 * 3], :3].T  # the trunk comes first: 3 lengths of 8 sides
+        between = (y > y.min() + 0.1) & (y < y.max() - 0.1)
+        self.assertGreater(np.ptp(x[between]), 0.4)
+        self.assertGreater(np.ptp(x[y == y.min()]), 0.6)
+        # a stem's faces come in pairs, and the first edge of each pair lies across it
+        across = np.linalg.norm(np.diff(corners[triangles.reshape(-1, 3)][::2, :2, :3], axis=1)[:, 0], axis=1)
+        branches, roots = across[24:-25], across[-25:]  # the five roots come last, with 10 faces each
+        self.assertGreater(branches.max(), 0.12)
+        self.assertGreater(roots.max(), 0.15)
+        self.assertLess(np.abs(corners[corners[:, 1] < 0.1][:, [0, 2]]).max(), 0.6)
+
     def test_snow_is_cool_and_autumn_warm(self):
         picture = np.full((64, 48, 4), (200, 200, 200, 255), "u1")
         picture[49:] = 150, 80, 50, 255
@@ -506,8 +521,10 @@ class BakeTest(unittest.TestCase):
             with self.subTest(name):
                 _, [(corners, _)] = wild.makers(None)[name](picture)
                 crown = corners[corners[:, 8] == CROWN]
-                red, blue = crown[:, 9], crown[:, 11]
+                red, green, blue = crown[:, 9:12].T
                 self.assertTrue((red > blue if warm else red < blue).all())
+                if warm:  # or its yellow turns green in the shade
+                    self.assertTrue((red > 1.1 * green).all() and (blue < 0.9 * green).all())
 
     def test_reds_and_browns_are_warmed(self):
         picture = np.full((32, 32, 4), 150, "u1")
