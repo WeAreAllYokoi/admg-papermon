@@ -92,6 +92,20 @@ function R.searock(p, t, block)
       local u, v = p.u + X / 16, p.v + (Z - 18) / 16
       local all = {u - 1, v, u + 1, v + 2}
       p:foot(X, Z, 31, 25, .5)
+      -- Foam along the waterline, as Papermon's own rocks in the sea have it. The same rock stands on land too.
+      local sea = 0
+      for j = 0, 1 do for _, i in ipairs({-1, 2}) do
+        if module('water').wet(p.g:behavior(at[1] + i, at[2] + j)) then sea = sea + 1 end
+        if module('water').wet(p.g:behavior(at[1] + j, at[2] + i)) then sea = sea + 1 end
+      end end
+      if sea > 4 then for i = 0, n - 1 do
+        local function foam(j, r)
+          local a = j * 2 * math.pi / n
+          r = r * (1 + .035 * math.sin(3 * a + 1))
+          return p:pt(X + r * 14.8 * math.sin(a), .15, Z + r * 11.6 * math.cos(a))
+        end
+        p.m:quad(foam(i, .98), foam(i, 1.09), foam(i + 1, 1.09), foam(i + 1, .98), 0, 0, 1, 1, 1, nil, 13)
+      end end
       for k = 1, #rings - 1 do for i = 0, n - 1 do
         local a, au, av = corner(rings[k + 1], i)
         local b, bu, bv = corner(rings[k + 1], i + 1)
@@ -108,6 +122,15 @@ function R.pondstone(p)
   stone = stone or require('shapes').lumps({{8.2, 8, 14, 15, 8.2, 8, 7, 7}, {4.8, 11, 8, 8, 5, 11.4, 4.2, 4}})
   module('instances').place(p.g, stone, p.x, 0, p.z, 1, 1, 1, p.u, p.v, 1.04)
   p:foot(8, 9, 15, 13, .5)
+end
+-- The same stone in the sea, with foam round it
+function R.seastone(p)
+  R.pondstone(p)
+  local function foam(i, r)
+    local a = i * math.pi / 8
+    return p:pt(8.2 + r * 7.2 * math.sin(a), .15, 8.4 + r * 7.4 * math.cos(a))
+  end
+  for i = 0, 15 do p.m:quad(foam(i, .98), foam(i, 1.12), foam(i + 1, 1.12), foam(i + 1, .98), 0, 0, 1, 1, 1, nil, 13) end
 end
 -- Which end of a low ledge a block is: the left or the right
 local ends = {['cavegray 60'] = 1, ['cavegray 233'] = 1, ['cavegray 253'] = 1, ['cavegray 61'] = 2, ['cavegray 254'] = 2}

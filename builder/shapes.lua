@@ -168,6 +168,15 @@ end
 -- The layout of a map, as Papermon asks for it (host.lua makes the plain one)
 function S.layout(l, m)
   local inMap, border = l.midAt, m.border
+  if l.pair:find('__cave') then
+    -- The block over a cave's door has the top of the hole in its picture. The door brings its own, so plain rock lies there.
+    local mid = l.midAt
+    function inMap(self, x, y)
+      local n = mid(self, x, y)
+      return n == 652 and mid(self, x, y + 1) == 660 and 665 or n
+    end
+    l.midAt = inMap
+  end
   local mends = S.mends[l.mapId]
   if mends then
     local mid, coll = l.midAt, l.collAt
@@ -418,6 +427,7 @@ function S.source(name, text)
     change('if building.paving then', 'if building.paving and not building.grid then')
     change('return m:floor(x,z,1,1,0,u,v)\n        end\n        return grass(m,g,x,z,1)',
       'return m:floor(x,z,1,1,0,u,v)\n        end\n        if require("shapes").yard(m,g,x,z,building) then return end\n        return grass(m,g,x,z,1)')
+    change('    m:stitch(g)\n', '    m:stitch(g)\n    if g.outdoor then require("shapes").tide(m,g,Water) end\n')
   elseif name == 'partitions.lua' then
     -- Papermon knows a wall across a room by its bare panels. Johto's have ends, telephones and machines in them.
     change('if #shafts==0 then return end\n    for _,q in ipairs(shafts) do\n        local z=',
@@ -438,6 +448,8 @@ function S.source(name, text)
     local own=require("shapes").earth(g,x,z)
     if own then u,v=own.x,own.z end]])
   elseif name == 'cavern.lua' then
+    -- A cave's door is a hole in the row of rock it lies in, as it is outdoors. FireRed's has a threshold in front of it.
+    change('                elseif c.steps or c.apron then\n', '                elseif require("shapes").hole(c) then c.cliff,c.crag=true,true\n                elseif c.steps or c.apron then\n')
     -- Things in a cave stand on its floor and aren't part of its rock
     change('Steps.plan(g)\n    Plateau.plan(g,stairEdge,loose)', 'local restore=require("shapes").clear(g)\n    Steps.plan(g)\n    Plateau.plan(g,stairEdge,loose)')
     change('if c.outer then Banks.draw(m,g,x,z,c)', [[if not c.outer and require("shapes").thing(m,g,x,z,function(m,g,x,z,under)
@@ -516,14 +528,20 @@ function S.source(name, text)
     -- A sign stands on the ground round it
     change('return substrate(m,g,x,z,c)\nend\nreturn Street', 'return not support and require("shapes").ground(m,g,x,z) or substrate(m,g,x,z,c)\nend\nreturn Street')
   elseif name == 'banks.lua' then
+    change('    if g.cave and c.void then return end\n', [[    if g.cave and c.void then return end
+    if g.cave and require("shapes").hole(c) and g.geology then
+        c.bankDoor=true
+        return shapes[0x299],g.geology.wall
+    end
+]])
     change('    if c.warp then\n', '    if c.warp and not c.straight then\n')
     change('        if g.outdoor then hollows(g) end\n    end', '        if g.outdoor then require("shapes").unstone(g) hollows(g) end\n    end\n    require("shapes").level(g,cells)\n    if g.outdoor then require("shapes").raise(g,Water.wet) require("shapes").top(g,Water.wet) end')
     change('    -- Different supports can reach the same patch of unbroken rock.', '    if g.outdoor then require("shapes").even(g,cells) end\n    -- Different supports can reach the same patch of unbroken rock.')
-    change('    if g.cave and g.climb then basins(g) end', '    if g.cave then require("shapes").lower(g,cells) end\n    require("shapes").level(g,cells)\n    if g.cave then require("shapes").top(g,Water.wet) end\n    if g.cave and g.climb then basins(g) end')
+    change('    if g.cave and g.climb then basins(g) end', '    if g.cave then require("shapes").lower(g,cells) end\n    require("shapes").level(g,cells)\n    if g.cave then require("shapes").holes(g,cells) require("shapes").top(g,Water.wet) end\n    if g.cave and g.climb then basins(g) end')
     -- Brown rock that goes on at a cliff's foot isn't sand
     change('and not c.walkToe and Art.margin(g,c)', 'and not c.walkToe and not require("shapes").rocky(g,x,z) and Art.margin(g,c)')
     -- A cave's door in rock that has no height of its own would be stretched by 1/0
-    change('if c.bankDoor and g.cave then', 'if c.bankDoor and h<=0 then closeEdges(m,g,x,z,c,edges,first)\n    elseif c.bankDoor and g.cave then')
+    change('if c.bankDoor and g.cave then', 'if c.bankDoor and h<=0 then closeEdges(m,g,x,z,c,edges,first)\n    elseif c.bankDoor and g.cave and not require("shapes").hole(c) then')
     -- Where a cliff's back rises from the sea, the sea's cell draws it, in the colour of the rock next to it
     change('local u,v=g:sampleOr(c.wallRock or c.bankFace,x,z,c.pair)', 'local u,v=g:sampleOr(c.wallRock or c.bankFace,x,z,require("shapes").rock(g,x,z,c))')
     -- At a cliff's foot lies the ground beside it, which can be paving
@@ -1271,6 +1289,46 @@ function S.stone(m, g, x, z, c, module, high)
   module('instances').place(g, loose[rows], x, high or 0, z, 1, 1, 1, u, v, 1.04)
   return true
 end
+-- The sea's own colours: strong blue
+local function blue(k) return k % 256 > 200 and floor(k / 65536) < 130 and floor(k / 256) % 256 < 150 end
+-- Whether a block outdoors is rock with some open sea beside it. A river's bank has a darker blue at its edge.
+local function lapped(g, x, z)
+  g.lapped = g.lapped or {}
+  local pair, mid = S.maker.block(g, x, z)
+  if not pair then return end
+  -- A neighbouring map's tilesets can have another block of the same number
+  local key = pair .. ' ' .. mid
+  local e = g.lapped[key]
+  if e == nil then
+    local a, b, shades, count = S.maker.picture(pair, mid), S.maker.picture(pair, 299), {}, 0
+    for i = 0, 255 do shades[b[i]] = true end
+    e = true
+    for i = 0, 255 do if blue(a[i]) then
+      count = count + 1
+      if not shades[a[i]] then e = false end
+    end end
+    e = e and count > 3 and count < 250
+    g.lapped[key] = e
+  end
+  return e
+end
+-- A cell of the open sea, whose picture goes under rock that stands in it
+local function open(g, Water)
+  local from = g.sea
+  if from == nil then
+    from = false
+    local l = g.def.midLayout
+    -- Past the map's edge there may be nothing drawn
+    for j = 0, l.height - 1 do for i = 0, l.width - 1 do
+      if not from and i >= g.x0 and i <= g.x1 and j >= g.z0 and j <= g.z1 then
+        local pair, mid, name = S.maker.block(g, i, j)
+        if pair and (mid == 299 or name:find(' 170$')) and Water.wet(g:at(i, j).beh) and S.sea(pair, mid) then from = {i, j} end
+      end
+    end end
+    g.sea = from
+  end
+  return from
+end
 function S.wade(m, g, x, z, c, Water)
   m.floor = nil
   local rule = S.maker.rule(g, x, z)
@@ -1288,28 +1346,67 @@ function S.wade(m, g, x, z, c, Water)
   end
   if (c.stone or c.ladder) and not c.outer then S.bed(m, g, x, z, c) end
   if c.outer or c.void or c.coll == 0 or Water.wet(c.beh) or S.maker.rule(g, x, z) or not awash(g, x, z) then return end
-  local from = g.sea
-  if from == nil then
-    from = false
-    local l = g.def.midLayout
-    -- Past the map's edge there may be nothing drawn
-    for j = 0, l.height - 1 do for i = 0, l.width - 1 do
-      if not from and i >= g.x0 and i <= g.x1 and j >= g.z0 and j <= g.z1 then
-        local pair, mid, name = S.maker.block(g, i, j)
-        if pair and (mid == 299 or name:find(' 170$')) and Water.wet(g:at(i, j).beh) and S.sea(pair, mid) then from = {i, j} end
-      end
-    end end
-    g.sea = from
-  end
+  local from = open(g, Water)
   if not from then return end
   local plain = m.floor
   function m.floor(self, X, Z, w, d, y, u, v, ...)
     return plain(self, X, Z, w, d, y, u and u - floor(u) + from[1], v and v - floor(v) + from[2], ...)
   end
+  local first = #m.vertices + 1
   Water.tile(m, g, x, z, g:at(from[1], from[2]))
+  -- Beside a river that lies higher than the ground it's as high as that
+  local high
+  for _, q in ipairs({{0, -1}, {-1, 0}, {1, 0}, {0, 1}}) do
+    local o = g:at(x + q[1], z + q[2])
+    if o and Water.wet(o.beh) and o.beh ~= 0x13 and (o.plate or 0) > 0 and (c.bankBase or 0) >= o.plate then high = high or o.plate end
+  end
+  if high then for i = first, #m.vertices do m.vertices[i][2] = m.vertices[i][2] + high end end
   function m.floor(self, X, Z, w, d, y, ...)
     if math.abs(y or 0) > .05 then return plain(self, X, Z, w, d, y, ...) end
   end
+end
+-- Whether a cell is a door in a cave's wall
+function S.hole(c) return c.beh == 0x60 and c.mid == 660 end
+-- It lies in the same course as the rock beside it
+function S.holes(g, cells)
+  for _, q in ipairs(cells) do
+    local c, x, z = unpack(q)
+    if S.hole(c) then
+      local a, b = g:at(x - 1, z), g:at(x + 1, z)
+      local n = a and a.bankBase and a or b and b.bankBase and b
+      -- Between two heights it's the one of the floor in front of it
+      local path = g:at(x, z + 1)
+      local foot = path and (path.bankBase and path.bankBase + (path.bankRise or path.lowBank or g.bankHeight) or path.plate or 0)
+      if b and b.bankBase and foot and abs(b.bankBase - foot) < abs(n.bankBase - foot) then n = b end
+      if n then c.bankBase, c.bankRise = n.bankBase, n.bankRise end
+    end
+  end
+end
+-- Outdoors the sea goes on under a cliff's outer blocks, and the water in their picture is cut out of them as in a cave
+function S.tide(m, g, Water)
+  local from = open(g, Water)
+  if not from then return end
+  local any
+  for z = g.z0, g.z1 do for x = g.x0, g.x1 do
+    local c = g:at(x, z)
+    if c and not c.void and not c.outer and not c.water and not c.reef and c.coll ~= 0 and not Water.wet(c.beh) and not S.maker.rule(g, x, z) and lapped(g, x, z) then
+      local level
+      for j = -1, 1 do for i = -1, 1 do
+        local o = g:at(x + i, z + j)
+        if o and o.water and Water.wet(o.beh) then level = level or o.plate or 0 end
+      end end
+      if level and (c.bankBase or 0) <= level + .01 then
+        -- A little lower, as the flat part of the rock's picture lies at the same height
+        m:floor(x, z, 1, 1, level - .004, from[1], from[2], 1, 2)
+        c.tide, any = true, true
+      end
+    end
+  end end
+  if any then S.carve(m, g) end
+  for z = g.z0, g.z1 do for x = g.x0, g.x1 do
+    local c = g:at(x, z)
+    if c and c.tide then c.water = true end
+  end end
 end
 -- Cuts the water in the picture of a rock's rounded corner out of the rock, pixel by pixel. The sea lies under it.
 function S.carve(m, g)
@@ -1341,19 +1438,18 @@ function S.carve(m, g)
   for i = 1, count, 3 do
     local a, b, c = m.vertices[list[i]], m.vertices[list[i + 1]], m.vertices[list[i + 2]]
     local whole = true
-    if a[9] == 21 or a[9] >= 0 and max(a[2], b[2], c[2]) > .001 then
+    if a[9] == 21 or a[9] >= 0 and a[9] ~= 2 and (g.outdoor or max(a[2], b[2], c[2]) > .001) then
       local U, V = m.su / 16, m.sv / 16
       local x = floor((a[4] + b[4] + c[4]) / 3 / m.su + m.ox)
       local z = floor((a[5] + b[5] + c[5]) / 3 / m.sv + m.oz)
       local cell = x >= g.x0 and x <= g.x1 and z >= g.z0 and z <= g.z1 and g:at(x, z)
-      if cell and not cell.void and cell.coll ~= 0 and awash(g, x, z) then
+      if cell and not cell.void and cell.coll ~= 0 and (cell.tide or not g.outdoor and awash(g, x, z)) then
         local pair, mid = S.maker.block(g, x, z)
         local own, sea = S.maker.picture(pair, mid), S.maker.picture(pair, 299)
         local u0, v0 = (x - m.ox) * m.su, (z - m.oz) * m.sv
         local function wet(p, q)
           local k = own[max(0, min(15, q)) * 16 + max(0, min(15, p))]
-          -- The sea's own colours: strong blue
-          return k % 256 > 200 and floor(k / 65536) < 130 and floor(k / 256) % 256 < 150
+          return blue(k)
         end
         local l, r = min(a[4], b[4], c[4]), max(a[4], b[4], c[4])
         local t, d = min(a[5], b[5], c[5]), max(a[5], b[5], c[5])
@@ -1521,7 +1617,7 @@ function S.level(g, cells)
     if q.fall then
       for z = q[2], q[4] do for x = q[1], q[3] do
         local c = g:at(x, z)
-        c.beh, c.outlet = 0x13, true
+        if c then c.beh, c.outlet = 0x13, true end
       end end
     end
     if q.lift then
@@ -1534,6 +1630,15 @@ function S.level(g, cells)
         end
       end end
     end
+    if q.up then
+      for _, k in ipairs(cells) do
+        local c, x, z = unpack(k)
+        if x >= q[1] and z >= q[2] and x <= q[3] and z <= q[4] and not c.void and c.bankBase and not c['up' .. _G.tostring(q)] then
+          c['up' .. _G.tostring(q)] = true
+          c.bankBase = c.bankBase + q.up
+        end
+      end
+    end
     if q.courses then
       S.maker = S.maker or require('things')(S, H, owner)
       S.courses = S.courses or read('courses')
@@ -1544,7 +1649,10 @@ function S.level(g, cells)
       local rise = (high - low) / (q[4] - q[2] + 1)
       for z = q[2], q[4] do for x = q[1], q[3] do
         local s = g:at(x, z).steps
-        if s then s.low = low + (q[4] - z) * rise s.high, s.rise = s.low + rise, rise / s.profile.count end
+        if s then
+          s.low = low + (q[4] - z) * rise
+          s.high, s.rise = s.low + rise, rise / s.profile.count
+        end
       end end
     end
     if q.straight then

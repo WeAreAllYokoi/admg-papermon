@@ -55,6 +55,8 @@ return {
   {of = 'cianwoodcity', blocks = {0xC0, 0xC1, 0xD0, 0xD1}, model = 'searock', whole = true, wet = true, under = 'johtonortheast 299'},
   -- The same rocks on the beaches of Route 41's islands. Those on their stone are in rocks.lua.
   {of = 'cianwoodcity', blocks = {0xC2, 0xC4, 0xD2, 0xD4, 0xEB, 0xD4, 0xE2, 0xE4}, model = 'searock', whole = true, under = 'johtonortheast 277'},
+  -- A stone in the sea on Route 41
+  {of = 'cianwoodcity', blocks = {0xD8}, model = 'seastone', wet = true, under = 'johtonortheast 299'},
   -- A stone in Cherrygrove City's pond
   {of = 'cherrygrovecity', blocks = {0x98}, model = 'pondstone', wet = true, under = 'johtogeneral 417'},
   -- Olivine City: the awnings, the sea wall and its two small stone lighthouses

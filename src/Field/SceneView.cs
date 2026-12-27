@@ -26,6 +26,7 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
         pass.Set("moment", Moment);
         pass.Set("petals", Petals ? 1 : 0);
         pass.Set("leaves", Leaves ? 1 : 0);
+        pass.Set("violetSea", Map.Water is not null && Map.Map.StartsWith("JO_", StringComparison.Ordinal) ? 1 : 0);
         pass.Set("extent", Extent);
         pass.Set("worldOffset", Map.OriginX, Map.OriginZ);
         pass.Set("resolution", target.Width, target.Height);

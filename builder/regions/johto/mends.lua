@@ -8,6 +8,7 @@
 -- `straight` for rock that Papermon would bend down to open ground under a building,
 -- `courses` for a high cliff (courses.lua), whose heights are in courses of .375, `lift` for how much higher the ground lies and the rock that isn't
 -- that high yet, `stairs` for the heights of a flight's foot and top, `fall` for a river that has to fall on to the water below,
+-- `up` for how much higher rock lies than the planner found,
 -- `wet` beside `level` for a corner of rock with water in its picture,
 -- `free` for ground that the map blocks,
 -- or `perch` for a roof's cells that a Pokemon stands on: true, or how high it stands where the roof starts further south or its height there is wrong
@@ -76,11 +77,20 @@ return {
     {64, 82, 64, 82, row = {641}}, {63, 48, 63, 48, row = {967}}},
   -- Plain ground, and the edge of a ledge
   JO_SLOWPOKE_WELL_B1F = {{15, 12, 15, 12, free = true, ground = 0}, {17, 10, 17, 10, free = true, ground = .375}, {19, 14, 20, 15, ground = .375}, {12, 13, 13, 13, ground = .375}},
+  -- The wall behind the northern hall starts at its floor
+  JO_MT_MORTAR_1F_SOUTH = {{20, 2, 65, 2, level = 0}, {19, 1, 66, 1, level = .375}, {18, 0, 67, 0, level = .75},
+    -- The south-western heights, which stand on the floor to their east
+    {-60, 14, 17, 32, up = 1.125}, {-60, 33, 12, 90, up = 1.125}, {13, 34, 13, 35, up = 1.125}, {18, 17, 20, 32, up = 1.125}, {21, 17, 31, 26, up = 1.125}, {21, 31, 21, 32, up = 1.125},
+    {13, 30, 13, 30, level = .75}, {13, 31, 13, 31, level = .375}, {13, 32, 13, 32, level = 0},
+    {16, 30, 16, 30, level = .75}, {16, 31, 16, 31, level = .375}, {16, 32, 16, 32, level = 0}},
   -- Rock that has to be as high as what goes on beside it
   JO_MT_MORTAR_2F = {{17, 5, 19, 5, level = .375}},
   JO_WHIRL_ISLANDS_LUGIA_CHAMBER = {{21, 36, 21, 37, level = 0}},
-  -- Rock beside the way out, which the map leaves open
-  JO_TOHJO_FALLS_CAVERN = {{38, 25, 53, 26, solid = true}, {35, 10, 35, 11, level = 0}},
+  -- The river lies as high as the waterfalls that it feeds, and the island two courses higher. At the end the rock beside the way out,
+  -- which the map leaves open.
+  JO_TOHJO_FALLS_CAVERN = {{24, 7, 68, 11, ground = 1.875}, {36, 10, 56, 11, ground = 2.625}, {57, 10, 57, 11, level = 2.25}, {35, 10, 35, 11, level = 2.25},
+    {29, 12, 34, 12, fall = true}, {58, 12, 64, 12, fall = true}, {28, 12, 28, 12, solid = true, level = 1.875}, {57, 12, 57, 12, solid = true, level = 1.875},
+    {38, 25, 53, 26, solid = true}},
   JO_MT_SILVER_SUMMIT_DAY = {{0, 0, 99, 99, solid = sides, apart = true}, {0, 21, 99, 21, level = -.375}},
   JO_MT_SILVER_SUMMIT_NIGHT = {{0, 0, 99, 99, solid = sides, apart = true}, {0, 21, 99, 21, level = -.375}},
   -- The hill's back ledges, which trees and stones close off, and the terraces between them from the outside in
@@ -101,16 +111,20 @@ return {
   JO_UNION_CAVE_1F = {{16, 17, 16, 19, solid = true}},
   JO_DARK_CAVE_SOUTH_SIDE = {{43, 15, 45, 20, level = 1.125}, {44, 16, 44, 20, ground = 1.5}, {34, 15, 36, 15, solid = true}, {34, 15, 36, 15, level = 1.125}, {34, 16, 36, 17, ground = 1.5}, {37, 12, 38, 17, ground = 1.5}, {37, 11, 38, 11, level = 1.5}},
   -- Rock beside water, which lies as low as the water
-  JO_MT_SILVER_1F_WATERFALL_ROOM = {{6, 12, 9, 13, solid = true}, {6, 12, 10, 13, level = 0},
+  JO_MT_SILVER_1F_WATERFALL_ROOM = {{11, 4, 15, 4, level = .75}, {11, 3, 15, 3, level = 1.125, rise = .75}, {6, 12, 9, 13, solid = true}, {6, 12, 10, 13, level = 0},
     -- The wall over a doorway in the upper room
     {50, 0, 50, 0, level = 3.75}, {50, 1, 50, 1, level = 3.375}, {50, 2, 50, 2, level = 3}, {50, 3, 50, 3, level = 2.625}, {50, 4, 50, 4, level = 1.875, rise = .75}, {50, 5, 50, 5, ground = 1.875}},
   -- The rims of islands
   JO_DRAGONS_DEN_CAVERN = {{36, 24, 40, 31, solid = {[873] = true, [675] = true}}, {38, 25, 39, 27, ground = .375}, {36, 30, 37, 30, ground = .375},
     {45, 24, 45, 24, row = {872}}, {46, 24, 48, 24, solid = true}, {46, 25, 48, 28, ground = .375}},
-  JO_DARK_CAVE_NORTH_SIDE = {{42, 27, 48, 27, level = .375}, {42, 28, 49, 28, level = 0}, {45, 27, 45, 27, ground = .75}},
+  JO_DARK_CAVE_NORTH_SIDE = {{14, 37, 16, 37, level = 0}, {15, 38, 16, 38, level = 0}, {15, 39, 20, 39, level = 0}, {19, 40, 20, 40, level = 0}, {19, 41, 28, 41, level = 0},
+    {42, 27, 48, 27, level = .375}, {42, 28, 49, 28, level = 0}, {45, 27, 45, 27, ground = .75}},
   JO_CLIFF_EDGE_GATE = gate,
   -- The rim round the platform, and the rock beside the lava, level with the rim in front of it
   JO_BLACKTHORN_CITY_GYM = {{14, 45, 18, 46, thing = {high = 10, ground = floor}}, {22, 41, 23, 46, thing = rim}, {9, 33, 16, 45, of = 'blackthorngym 145', thing = {high = 1}}},
+  -- The wall round the eastern door, as high as the one to its west, and the plateau in front of it. The rest of the edge stays as low as it is.
+  JO_VICTORY_ROAD_KANTO_B1F = {{36, 3, 38, 3, level = 2.25}, {36, 4, 38, 4, level = 1.875}, {36, 5, 38, 5, level = 1.5}, {36, 6, 38, 6, level = 1.125}, {36, 7, 38, 7, level = .75}, {38, 8, 38, 8, level = .75},
+    {18, 0, 59, 2, level = 1.5}, {39, 3, 58, 3, level = 1.5}, {59, 0, 61, 31, level = 1.5}},
   JO_VICTORY_ROAD_KANTO_1F = {{15, 22, 17, 25, level = 0}, {8, 8, 8, 8, row = {650}}, {0, 8, 8, 24, level = 0}},
   -- Stones in front of a ridge and the rock south of them, on the higher ground
   JO_VICTORY_ROAD_KANTO_B2F = {{13, 28, 15, 28, ground = 1.125}, {11, 28, 12, 30, ground = 1.125}, {12, 29, 12, 31, level = 1.125}, {13, 29, 13, 29, level = 1.125}},
