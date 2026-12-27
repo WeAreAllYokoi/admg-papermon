@@ -4459,6 +4459,23 @@ function P.build(id, module, padX, padZ, folder)
     local c = g:at(x, z)
     if c and c.beh == 0x69 then for _, v in ipairs({x, z, ground(x * 16 + 8, z * 16 + 24), 1}) do g.doors[#g.doors + 1] = v end end
   end end
+  -- In front of a cave's exit the rock is one to four blocks high here, not a third of a block as in Kanto, and would hide whoever stands in it.
+  -- They're drawn in front of it, as the game does: each such cell, and how high the rock is that they have to come in front of.
+  g.inFront = {}
+  -- What the game counts as an exit to the south: on foot, in the water, and Shoal Cave's own
+  local SOUTH_EXIT = {[0x65] = true, [0x6D] = true, [0x1C] = true}
+  for z = z0, z1 do for x = x0, x1 do
+    local c = g:at(x, z)
+    if not outdoor and c and SOUTH_EXIT[c.beh] and l.pair:sub(1, 9) == 'general__' then
+      local own, high = g:surface(x, z), 0
+      for n = 1, 3 do high = math.max(high, g:surface(x, z + n) - own) end
+      if high > .5 then g.inFront[#g.inFront + 1] = {x, z, high} end
+    end
+  end end
+  -- On the last step into an entrance its arch would cover them. It stands so close that coming as far forward as for .3 of a block is enough.
+  -- Sootopolis's has a frame that the game draws over them.
+  if id ~= 'EM_SOOTOPOLIS_CITY' then for _, s in ipairs(mouths) do g.inFront[#g.inFront + 1] = {s.x, s.z, .3} end end
+  if #g.inFront == 0 then g.inFront = nil end
   g:prepareContact()
   if #m.indices > 768 then m:partition(g, 8) end
   Water.prepare(g)

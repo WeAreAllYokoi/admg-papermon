@@ -181,6 +181,7 @@ local function export(out, id, module, view, version)
   -- What a character needs to know of each cell, and how high the ground is along both ways through it
   local flags, heights, doors, ledges, props, seats = {}, {}, {}, {}, {}, {}
   meta.feet = {}
+  meta.inFront = g.inFront
   for z = g.z0, g.z1 do
     for x = g.x0, g.x1 do
       local c, k = g:at(x, z), g.key(x, z)

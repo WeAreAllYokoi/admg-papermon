@@ -73,6 +73,7 @@ internal static class FieldPieces
         blocks["META"] = Field.Describe(meta with
         {
             TextureHeight = end - first, Pairs = pairs, Pictures = pictures, Models = models, Feet = [.. meta.Feet.Where(f => Here(f[0], f[1]))],
+            InFront = OrNone((meta.InFront ?? []).Where(c => Here(c[0], c[1]))),
         });
         return new BlockFile(blocks);
     }
@@ -113,6 +114,7 @@ internal static class FieldPieces
         var pairs = new List<PairUse>(meta.Pairs);
         var pictures = new List<int[]>(meta.Pictures);
         var feet = new List<float[]>(meta.Feet.Where(f => Stays(f[0], f[1])));
+        var inFront = new List<float[]>((meta.InFront ?? []).Where(c => Stays(c[0], c[1])));
         foreach (string name in new[] { "TILE", "PICS", "TRIM" })
         {
             lists[name].Add(map.Bytes(name));
@@ -191,6 +193,7 @@ internal static class FieldPieces
                 r[8] += alongZ;
             }));
             feet.AddRange(other.Feet.Where(f => Here(f[0], f[1])).Select(f => new[] { f[0] + piece.MoveX, f[1] + piece.MoveZ, f[2] }));
+            inFront.AddRange((other.InFront ?? []).Where(c => Here(c[0], c[1])).Select(c => new[] { c[0] + piece.MoveX, c[1] + piece.MoveZ, c[2] }));
 
             int otherWidth = other.X1 - other.X0 + 1;
             byte[] itsFlags = piece.File.Bytes("CELL"), itsShore = piece.File.Bytes("SHOR");
@@ -227,7 +230,7 @@ internal static class FieldPieces
         blocks["INST"] = allRows;
         blocks["META"] = Field.Describe(meta with
         {
-            TextureHeight = height, Pairs = [.. pairs], Pictures = [.. pictures], Models = allModels, Feet = [.. feet], ViewDepth = view, Datum = datum,
+            TextureHeight = height, Pairs = [.. pairs], Pictures = [.. pictures], Models = allModels, Feet = [.. feet], InFront = OrNone(inFront), ViewDepth = view, Datum = datum,
             Lit = meta.Lit || others.Any(o => o.Meta.Lit), Raised = meta.Raised || others.Any(o => o.Meta.Raised),
             Water = meta.Water ?? others.Select(o => o.Meta.Water).FirstOrDefault(w => w is not null),
         });
@@ -238,6 +241,8 @@ internal static class FieldPieces
 
         return new Field(new BlockFile(blocks));
     }
+
+    private static float[][]? OrNone(IEnumerable<float[]> cells) => cells.ToArray() is { Length: > 0 } some ? some : null;
 
     private static byte[] Bytes<T>(ReadOnlySpan<T> values) where T : unmanaged => MemoryMarshal.AsBytes(values).ToArray();
 
