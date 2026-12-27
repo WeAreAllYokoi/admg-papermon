@@ -16,7 +16,7 @@ import field
 import wild
 from buildings import House
 from ground import DAMP, Ground
-from mesh import GROUND, SOLID, Mesh
+from mesh import GROUND, HANGING, LEAF, SOLID, Mesh
 from rims import raise_rim
 from scene import Scene
 from sheet import GLASS, LAMP, MOLTEN, SEAS, THINGS, TILE, Sheet
@@ -368,6 +368,59 @@ class BakeTest(unittest.TestCase):
                 with self.subTest(leaves=len(leaves), ground=ground):
                     worn, _ = wild.palm(wild.tall_palm(3.1, 1.6), (64, 30, 38, 59), 3.1)(picture)
                     self.assertEqual(set(map(tuple, worn[:38].reshape(-1, 4).tolist())), leaves)
+
+    def test_leaves_of_a_smooth_crown_differ(self):
+        """Each leaf moves its place in the picture as a whole, inside the crown's part, and nothing else moves."""
+        corners = np.zeros((11, 16), "f4")
+        corners[:7, 8] = LEAF
+        corners[:, 3:5] = (
+            (0, 0),
+            (0.1, 0),
+            (0, 0.1),
+            (2, 2),
+            (1.9, 2),
+            (1.9, 1.9),
+            (2, 1.9),
+            (1, 1),
+            (1, 1),
+            (1, 1),
+            (1, 1),
+        )
+        faces = np.array((0, 1, 2, 3, 4, 5, 3, 5, 6, 7, 8, 9, 7, 9, 10), "u4")
+        picture = np.zeros((48, 48, 4), "u1")
+        _, [(worn, _)] = wild.mottled(lambda pixels: (pixels, [(corners, faces)]))(picture)
+        moved = worn[:, 3:5] - corners[:, 3:5]
+        for leaf in (moved[:3], moved[3:7]):
+            self.assertLess(abs(leaf - leaf[0]).max(), 1e-6)
+        self.assertGreater(abs(moved[:7]).max(), 0)
+        self.assertFalse(np.allclose(moved[0], moved[3]))
+        self.assertFalse(moved[7:].any())
+        self.assertTrue((worn[:, 3:5] > -1e-6).all() and (worn[:, 3:5] < 2 + 1e-6).all())
+
+    def test_flowering_tree_is_leafy_and_pink(self):
+        """Neighbouring leaves differ, though the picture is one smooth shade from left to right."""
+        picture = np.zeros((48, 48, 4), "u1")
+        picture[1:38, 3:45] = 20, 0, 40, 255
+        picture[1:38, 3:45, 1] = np.linspace(80, 220, 42)
+        picture[37:44, 20:28] = 110, 70, 40, 255
+        picture[14:18, 20:24] = 255, 150, 200, 255
+        _, [(corners, _)] = wild.makers(None)["Tree with pink flowers"](picture)
+        leaf = corners[corners[:, 8] == LEAF]
+        across = np.polyfit(leaf[:, 0], leaf[:, 3], 1)
+        self.assertGreater(abs(np.polyval(across, leaf[:, 0]) - leaf[:, 3]).max() * TILE, 3)
+        flower = corners[corners[:, 8] == HANGING]
+        self.assertTrue(len(flower) and (flower[:, 9] > flower[:, 11] * 1.3).all())
+
+    def test_reds_and_browns_are_warmed(self):
+        picture = np.full((32, 32, 4), 150, "u1")
+        picture[..., 3] = 255
+        makers = wild.makers(None)
+        for name in ("Red mushrooms", "Brown boulder", "Pointed rock", "Rounded rock"):
+            with self.subTest(name):
+                _, [(corners, _)] = makers[name](picture)
+                self.assertTrue((corners[:, 9] > corners[:, 11]).all())
+        _, [(corners, _)] = makers["Grey boulder"](picture)
+        self.assertTrue((corners[:, 9:12] == 1).all())
 
     def test_cliff_can_stand_in_the_deep_sea(self):
         """Its own ground is what the sea's square shows, as the hill behind it is higher."""
