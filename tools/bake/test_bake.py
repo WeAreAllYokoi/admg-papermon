@@ -17,6 +17,7 @@ import wild
 from buildings import House
 from ground import DAMP, Ground
 from mesh import CROWN, FOAM, GROUND, HANGING, LEAF, SOLID, Mesh
+from plants import CAMERA
 from rims import raise_rim
 from scene import Scene
 from sheet import GLASS, LAMP, MOLTEN, SEAS, THINGS, TILE, Sheet
@@ -530,15 +531,16 @@ class BakeTest(unittest.TestCase):
         picture = np.full((32, 32, 4), 150, "u1")
         picture[..., 3] = 255
         makers = wild.makers(None)
-        for name in ("Red mushrooms", "Brown boulder", "Pointed rock", "Rounded rock"):
+        for name in ("Red mushrooms", "Red shell", "Brown boulder", "Pointed rock", "Rounded rock"):
             with self.subTest(name):
                 _, [(corners, _)] = makers[name](picture)
                 self.assertTrue((corners[:, 9] > corners[:, 11]).all())
         _, [(corners, _)] = makers["Brown rock in the sea"](picture)
         foam = corners[:, 8] == FOAM
         self.assertTrue((corners[~foam, 9] > corners[~foam, 11]).all() and (corners[foam, 9:12] == 1).all())
-        _, [(corners, _)] = makers["Grey boulder"](picture)
-        self.assertTrue((corners[:, 9:12] == 1).all())
+        for name in ("Grey boulder", "Green shell"):
+            _, [(corners, _)] = makers[name](picture)
+            self.assertTrue((corners[:, 9:12] == 1).all(), name)
 
     def test_cliff_can_stand_in_the_deep_sea(self):
         """Its own ground is what the sea's square shows, as the hill behind it is higher."""
@@ -827,6 +829,35 @@ class BakeTest(unittest.TestCase):
                 picture[8:16, 8:16, :3] = hanging.get(name, (220, 60, 60))
                 _, ((corners, _),) = make[name](picture)
                 self.assertEqual(set(corners[:, 8].astype(int).tolist()), expected)
+
+    def test_shell_is_a_ribbed_fan_with_ears(self):
+        """It's flat, widest near its front, narrow at its neck, wide again at its two ears, and ribbed."""
+        picture = np.full((16, 16, 4), 150, "u1")
+        for name in ("Green shell", "Red shell"):
+            with self.subTest(name):
+                _, [(corners, _)] = wild.makers(None)[name](picture)
+                x, y, z = corners[:, :3].T
+                spans = ((-0.6, -0.4), (-0.39, -0.3), (0, 0.4))
+                ears, neck, fan = (x[(z > low) & (z < high)] for low, high in spans)
+                self.assertAlmostEqual(ears.min(), -ears.max(), places=5)
+                self.assertTrue(neck.max() < 0.7 * ears.max() and ears.max() < fan.max() < 0.5)
+                row = np.isclose(z, -0.044)  # one straight row across the fan
+                heights = y[row][np.unique(x[row].round(3), return_index=True)[1]]
+                self.assertGreater(np.count_nonzero(np.diff(np.sign(np.diff(heights)))), 5)
+                self.assertTrue(y.min() == 0 and y.max() < 0.35)
+
+    def test_shell_has_no_hole_at_its_hinge(self):
+        """From the game's camera, every point round the middle of the hinge has a face of the shell over it."""
+        v, triangles = wild.scallop().arrays()
+        seen = np.stack([v[:, 0], v[:, 1] * CAMERA[0] + v[:, 2] * CAMERA[1]], 1)[triangles.reshape(-1, 3)]
+        a, b, c = np.moveaxis(seen, 1, 0)
+
+        def side(p, q, at):
+            return (q[:, 0] - p[:, 0]) * (at[1] - p[:, 1]) - (q[:, 1] - p[:, 1]) * (at[0] - p[:, 0])
+
+        for x, up in itertools.product(np.linspace(-0.15, 0.15, 31), np.linspace(0.2, 0.4, 41)):
+            turns = np.stack([side(a, b, (x, up)), side(b, c, (x, up)), side(c, a, (x, up))])
+            self.assertTrue(((turns >= -1e-9).all(0) | (turns <= 1e-9).all(0)).any(), (x, up))
 
     def test_beach_finds_leave_the_sand_behind(self):
         """A shell wears its own colours, not the sand round it, and one in other colours is worn whole."""
