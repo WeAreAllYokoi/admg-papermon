@@ -35,6 +35,9 @@ internal sealed record Pose(int Width, int Height, byte[] Pixels, float X, float
     /// <summary>Whether it's on the lower of two levels: below a bridge, where there is one.</summary>
     public bool Under { get; init; }
 
+    /// <summary>How much closer to the viewer it stands, in cells, for a picture in front of another on the same spot. Below 0 for the one behind.</summary>
+    public float Nearer { get; init; }
+
     public float Alpha { get; init; } = 1;
 
     /// <summary>The solid shape drawn in place of the picture, for a thing that has one.</summary>

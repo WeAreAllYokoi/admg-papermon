@@ -9,8 +9,8 @@
     "WeAreAllYokoi"
   ],
   "minimum_recomp_version": "0.1.0",
-  "short_description": "Kanto, Hoenn and Johto in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
-  "description": "Kanto, Hoenn and Johto in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
+  "short_description": "Kanto, Hoenn, Johto and Alola in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
+  "description": "Kanto, Hoenn, Johto and Alola in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
   "dependencies": [
     "emerald-expansion-sdk:^0.2.19"
   ],
@@ -48,6 +48,17 @@
         ],
         "default": "On",
         "description": "Off shows Johto in 2D."
+      },
+      {
+        "id": "alola-3d",
+        "name": "Alola in 3D",
+        "type": "Enum",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "default": "On",
+        "description": "For the Wild Alola mod. Off shows Alola in 2D."
       },
       {
         "id": "camera",

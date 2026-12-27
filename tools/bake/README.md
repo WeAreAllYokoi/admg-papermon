@@ -1,9 +1,8 @@
 # Maps of your own in 3D
 
 This tool turns a map you've drawn as a Godot scene into the 3D map files this mod draws. Kanto, Hoenn and Johto are
-built on the player's PC from their own game. A map you've drawn yourself isn't in that game, so you build its files yourself, in
-the same format. The mod loads only the maps its own setup has built, so a map from this tool doesn't show up in the
-game by itself.
+built on the player's PC from their own game. A map you've drawn yourself isn't in that game, so you build its files
+yourself, in the same format, and ship them in the mod that adds the map.
 
 The result is yours and Papermon's together: your art, worn by shapes that are partly Papermon's. Papermon's
 [license](../../LICENSE) and [credit](../../ATTRIBUTION.md) go with the files, beside the credits of your own art.
@@ -21,6 +20,26 @@ python tools/bake/bake.py <scene folder> <map name> --models <models folder> --o
 built too, so two maps cut from one scene meet without a seam.
 
 You get `<map name>.field`, and the shapes it uses in `models`.
+
+## Put the maps in your mod
+
+Your mod adds the map with the SDK's [`game.Maps.Add`](https://github.com/WeAreAllYokoi/eesdk/blob/main/wiki/Maps.md).
+Give the 3D file exactly the same name, capitals too: a map added as `cove` needs `cove.field`. Put the files in a folder
+named `papermon` in your mod's package:
+
+```text
+papermon/cove.field
+papermon/models/<every shape>.model
+```
+
+Players with Papermon 3D Field on then see the map in 3D, with nothing to build. Without it, they see the map as your
+mod shows it.
+
+- The map has to be as wide and as high as the `--area` you built.
+- If your mod also shows the map itself, with `world_content.json` or `IWorldContent`, the mod higher in the player's list
+  is the one that shows it. Add `"load_below": ["papermon-field"]` to your `mod.json`, so that yours starts below this one.
+- The picture stays as you built it. If a script changes the map's blocks, the 3D doesn't show that.
+- These 3D maps don't show on a game server.
 
 ## What the scene folder holds
 

@@ -1,6 +1,6 @@
 # Papermon 3D Field
 
-Kanto, Hoenn and Johto in 3D, for Emerald Expansion on [ADMG-101](https://github.com/ADMG-101).
+Kanto, Hoenn, Johto and Alola in 3D, for Emerald Expansion on [ADMG-101](https://github.com/ADMG-101).
 
 **Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).**
 
@@ -35,9 +35,12 @@ game, Hoenn and Johto. Any mistakes in that are ours, not Nexhas28's.
 - Johto has the same light, water, trees and grass, in its own colours, and autumn and cherry trees. Papermon's models are used wherever they
   fit, such as its Pokémon Centers. The rest, such as Johto's towers, has models of our own. A game needs FireRed's maps too, because
   Johto's shapes use some of FireRed's pictures.
+- Alola is in 3D with the [Wild Alola](https://github.com/WeAreAllYokoi/wild-alola) mod, which adds its islands and brings their 3D maps. Any
+  other mod can [bring 3D maps of its own](tools/bake/README.md#put-the-maps-in-your-mod).
 - F9 switches between 2D and 3D at any time in the field, and so does Settings > Presentation in the pause menu. The game remembers
   the choice.
-- Each region has its own setting. With a region turned off, the game draws it as it always has.
+- Kanto, Hoenn, Johto and Alola each have their own setting. With Kanto, Hoenn or Johto turned off, the game draws it as it always has. With
+  Alola turned off, you see the painting that Wild Alola shows without this mod.
 - The Camera setting has Papermon's three views: 3D, Original and HGSS.
 - With Expansion's day and night on, the field follows the game's clock, and windows light up in the evening. The
   Time of day setting can keep it in daylight.
@@ -47,11 +50,11 @@ game, Hoenn and Johto. Any mistakes in that are ours, not Nexhas28's.
 
 ## Setup
 
-The mod holds no maps. The first time it runs it builds them from the player's own game, which can take over ten minutes, and keeps them until the
+The mod holds no maps. The first time it runs it builds Kanto, Hoenn and, if the game has it, Johto from the player's own game, which can take over ten minutes, and keeps them until the
 game or the mod changes. The launcher does this before the game opens. If the game is started another way, the mod does it beside the
 running game, which stays in 2D until each region is ready.
 
-If another mod changes a map, the setup builds that map again and keeps the original for when the mod is removed.
+If another mod changes one of the game's maps, the setup builds that map again and keeps the original for when the mod is removed.
 
 ## Folders
 

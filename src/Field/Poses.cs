@@ -219,7 +219,7 @@ internal sealed class Poses
         if (pose.Lifeless)
         {
             var (height, down) = _field.ObjectSurface(pose.X / 16, pose.Y / 16, pose.Under);
-            Billboard(x + pose.OffsetX * Sx, height + .02f - pose.OffsetY * Sy, z + down, u, v, pose, 4);
+            Billboard(x + pose.OffsetX * Sx, height + .02f - pose.OffsetY * Sy, z + down + pose.Nearer, u, v, pose, 4);
             return;
         }
 

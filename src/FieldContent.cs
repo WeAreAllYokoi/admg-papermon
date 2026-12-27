@@ -15,7 +15,7 @@ namespace PapermonField;
 
 /// <summary>
 /// The field in the game window: hands the host's description of each frame to <see cref="FieldRenderer"/> and shows its picture.
-/// A map that isn't built, or whose region is turned off, isn't presented, so the game's own picture shows.
+/// A map with no 3D file, or whose region is turned off, isn't presented, so the game's own picture shows, or another mod's.
 /// </summary>
 internal sealed class FieldContent : IWorldContent
 {
@@ -35,6 +35,9 @@ internal sealed class FieldContent : IWorldContent
     private readonly ChangedMaps _changed;
     private readonly ConcurrentDictionary<string, (Region Region, FieldEntry Entry)> _maps = [];
     private readonly ConcurrentDictionary<string, string> _keys = [];
+
+    // The ones in _maps that other mods brought ready-made
+    private readonly ConcurrentDictionary<string, ReadyMap> _ready = [];
     private readonly ConcurrentDictionary<string, bool> _off = [];
     private readonly ConcurrentDictionary<string, Task<FieldMap>> _loaded = [];
     // What maps share is read once, by whichever needs it first
@@ -73,17 +76,17 @@ internal sealed class FieldContent : IWorldContent
     private readonly HashSet<FieldMap> _uploaded = [];
     private readonly ConcurrentQueue<FieldMap> _ahead = [];
     private FieldRenderer? _renderer;
-    private volatile bool _failed;
+    private volatile bool _failed, _closed;
     private Rid _shown;
 
     public FieldContent(Mod mod, ExpansionGame game, LateBuilder builder, ChangedMaps changed)
     {
         (_mod, _changed) = (mod, changed);
         var names = new Dictionary<string, GameExport>();
-        _changes = new ChangedField(mod, builder, key => _maps.TryGetValue(key, out var map) && !_off.GetValueOrDefault(map.Region.Id) ? map : null, Shown,
+        _changes = new ChangedField(mod, builder, key => !_ready.ContainsKey(key) && _maps.TryGetValue(key, out var map) && !_off.GetValueOrDefault(map.Region.Id) ? map : null, Shown,
             Make, map => RenderingServer.CallOnRenderThread(Callable.From(() => Drop(map))), (region, entry) => FileOf(FieldPreparation.FolderOf(mod.CacheFolder, region), entry.File),
             (region, tilesets) => (names.TryGetValue(region.Id, out var known) ? known : names[region.Id] = new GameExport(game, region, [])).PairName(tilesets.First, tilesets.Second));
-        foreach (var region in Region.All)
+        foreach (var region in Region.Switched)
         {
             ReadSwitch(region);
         }
@@ -92,7 +95,7 @@ internal sealed class FieldContent : IWorldContent
         mod.Settings.Changed += id =>
         {
             ReadView();
-            foreach (var region in Region.All.Where(r => r.Setting == id))
+            foreach (var region in Region.Switched.Where(r => r.Setting == id))
             {
                 ReadSwitch(region);
             }
@@ -138,7 +141,7 @@ internal sealed class FieldContent : IWorldContent
             {
                 maps[map.World] = entry;
             }
-            else
+            else if (!_ready.ContainsKey(map.World))
             {
                 maps.Remove(map.World);
                 _maps.TryRemove(map.World, out _);
@@ -155,13 +158,29 @@ internal sealed class FieldContent : IWorldContent
         _changes.LookAgain();
     }
 
+    /// <summary>Offers the maps that other mods brought ready-made. Call it before any region is added. Game thread.</summary>
+    public void Add(IReadOnlyList<ReadyMap> maps)
+    {
+        foreach (var map in maps)
+        {
+            _ready[map.World] = map;
+            _maps[map.World] = (map.Region, map.Entry);
+            _keys[map.World] = map.World;
+        }
+
+        foreach (var mod in maps.GroupBy(m => m.Owner))
+        {
+            _mod.Log.Info($"{mod.Key.Manifest.Id} brings {mod.Count()} maps in 3D.");
+        }
+    }
+
     public bool Presents(SceneSample sample) => !_failed && sample.World is { } world && _maps.TryGetValue(world.Id.ToString(), out var map)
         && !_off.GetValueOrDefault(map.Region.Id) && !IsShownByAnother(sample, world.Id.ToString());
 
-    // A mod that has a view of its own for the map it brings keeps it. Two such mods would ask each other without end.
+    // A mod that has a view of its own for the map it brings keeps it, unless it brings the map for this one too. Two such mods would ask each other without end.
     private bool IsShownByAnother(SceneSample sample, string world)
     {
-        if (_isAsking || world.StartsWith(GameExport.OwnWorlds, StringComparison.Ordinal))
+        if (_isAsking || _ready.ContainsKey(world) || world.StartsWith(GameExport.OwnWorlds, StringComparison.Ordinal))
         {
             return false;
         }
@@ -209,7 +228,7 @@ internal sealed class FieldContent : IWorldContent
     {
         string key = world.Id.ToString();
         TakeChanges(key);
-        return Shown(key) is not null && _changes.IsReady(key);
+        return Shown(key) is not null && (_ready.ContainsKey(key) || _changes.IsReady(key));
     }
 
     private FieldMap? Shown(string key) => _loaded.TryGetValue(key, out var map) && map.IsCompletedSuccessfully ? map.Result : null;
@@ -247,8 +266,8 @@ internal sealed class FieldContent : IWorldContent
 
         try
         {
-            var map = new FieldMap(folder, FileOf(folder, entry.File), pair => Atlas(folder, region, pair), _models);
-            return map;
+            return _ready.TryGetValue(name, out var ready) ? ready.Load(_models)
+                : new FieldMap(folder, FileOf(folder, entry.File), pair => Atlas(folder, region, pair), _models);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -336,7 +355,7 @@ internal sealed class FieldContent : IWorldContent
             Player = player is { Visible: true } ? ActorPoses.Place(player) : null,
             PlayerUnder = player is not null && ActorPoses.IsUnder(player),
             FlashRadius = _shownSight,
-            FlashAtPlayer = _maps[key].Region == Region.Hoenn,
+            FlashAtPlayer = !_maps[key].Region.Frlg,
             View = _view,
             Still = _still,
             Petals = (_falling & 1) != 0,
@@ -519,7 +538,7 @@ internal sealed class FieldContent : IWorldContent
 
     private void Draw(FieldMap map, FieldMap? coming, FieldFrame frame)
     {
-        if (_failed || _picture is null)
+        if (_failed || _closed || _picture is null)
         {
             return;
         }
@@ -567,10 +586,13 @@ internal sealed class FieldContent : IWorldContent
         }
     }
 
-    /// <summary>Gives everything back to the graphics card as the game closes, and draws no more.</summary>
+    /// <summary>
+    /// Gives everything back to the graphics card as the game closes, and draws no more. The map stays its own to present: the game would
+    /// start to load another mod's view of it, and then never close.
+    /// </summary>
     public void Close()
     {
-        _failed = true;
+        _closed = true;
         Detach();
     }
 

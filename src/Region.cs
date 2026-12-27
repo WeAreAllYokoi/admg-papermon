@@ -1,13 +1,13 @@
 // Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 
 using System.Text.Json.Serialization;
-using EmeraldExpansion.Sdk;
+using ADMG101.ModApi;
 
 namespace PapermonField;
 
 /// <summary>
-/// A part of the world with its own switch: the maps on FireRed's tilesets, on Emerald's, or on Heart and Soul's. <paramref name="Frlg"/>
-/// says whether a primary tileset has 640 blocks, as FireRed's do, or 512.
+/// A part of the world: the maps on FireRed's tilesets, on Emerald's, on Heart and Soul's, or the ones a mod brings ready-made
+/// (<see cref="ReadyMap"/>). <paramref name="Frlg"/> says whether a primary tileset has 640 blocks, as FireRed's do, or 512.
 /// </summary>
 internal sealed record Region(string Id, bool Frlg, string Prefix, string Root)
 {
@@ -18,6 +18,15 @@ internal sealed record Region(string Id, bool Frlg, string Prefix, string Root)
 
     /// <summary>Blocks and tiles in a primary tileset.</summary>
     public int PrimaryCount => Frlg ? 640 : 512;
+
+    /// <summary>Wild Alola's islands (https://github.com/WeAreAllYokoi/wild-alola).</summary>
+    public static readonly Region Alola = new("alola", false, "", "");
+
+    /// <summary>Where players can turn the 3D off in the settings.</summary>
+    public static readonly Region[] Switched = [Kanto, Hoenn, Johto, Alola];
+
+    /// <summary>The region of a mod's ready-made maps. Only Alola has a switch.</summary>
+    public static Region Of(Mod mod) => mod.Manifest.Id.Equals("wild-alola", StringComparison.OrdinalIgnoreCase) ? Alola : new("mod:" + mod.Manifest.Id, false, "", "");
 
     /// <summary>The setting that turns it on and off, whose first choice is on.</summary>
     public string Setting => Id + "-3d";
