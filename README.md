@@ -1,6 +1,6 @@
 # Papermon 3D Field
 
-Kanto and Hoenn in 3D, for Emerald Expansion on [ADMG-101](https://github.com/ADMG-101).
+Kanto, Hoenn and Alola in 3D, for Emerald Expansion on [ADMG-101](https://github.com/ADMG-101).
 
 **Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).**
 
@@ -31,9 +31,12 @@ that are ours, not Nexhas28's.
   every 12 seconds.
 - Hoenn has the same light, water, trees, grass, bushes, grassy ledges and potted plants. Its buildings, rooms and heights come from the Emerald voxel mod by
   Petya Bouianov.
+- Alola is in 3D with the [Wild Alola](https://github.com/WeAreAllYokoi/wild-alola) mod, which adds its islands and brings their 3D maps. Any
+  other mod can [bring 3D maps of its own](tools/bake/README.md#put-the-maps-in-your-mod).
 - F9 switches between 2D and 3D at any time in the field, and so does Settings > Presentation in the pause menu. The game remembers
   the choice.
-- Each region has its own setting. With a region turned off, the game draws it as it always has.
+- Kanto, Hoenn and Alola each have their own setting. With Kanto or Hoenn turned off, the game draws it as it always has. With
+  Alola turned off, you see the painting that Wild Alola shows without this mod.
 - The Camera setting has Papermon's three views: 3D, Original and HGSS.
 - With Expansion's day and night on, the field follows the game's clock, and windows light up in the evening. The
   Time of day setting can keep it in daylight.
@@ -41,11 +44,11 @@ that are ours, not Nexhas28's.
 
 ## Setup
 
-The mod holds no maps. The first time it runs it builds them from the player's own game, which can take over ten minutes, and keeps them until the
+The mod holds no maps. The first time it runs it builds Kanto and Hoenn from the player's own game, which can take over ten minutes, and keeps them until the
 game or the mod changes. The launcher does this before the game opens. If the game is started another way, the mod does it beside the
 running game, which stays in 2D until each region is ready.
 
-If another mod changes a map, the setup builds that map again and keeps the original for when the mod is removed.
+If another mod changes one of the game's maps, the setup builds that map again and keeps the original for when the mod is removed.
 
 ## Folders
 

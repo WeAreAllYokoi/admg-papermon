@@ -46,6 +46,12 @@ internal sealed class FieldMap : IDisposable
     }
 
     public FieldMap(string folder, Field field, Func<string, TileAtlas> atlas, ConcurrentDictionary<string, Lazy<BlockFile>> models)
+        : this(field, atlas, models, name => new BlockFile(Path.Combine(folder, "models", name + ".model")))
+    {
+    }
+
+    /// <param name="read">Reads a shape that <paramref name="models"/> doesn't have yet, by its name.</param>
+    public FieldMap(Field field, Func<string, TileAtlas> atlas, ConcurrentDictionary<string, Lazy<BlockFile>> models, Func<string, BlockFile> read)
     {
         Field = field;
         _models = models;
@@ -80,7 +86,26 @@ internal sealed class FieldMap : IDisposable
             int size = use.Count * Gpu.InstanceBytes;
             _placed.Add(new Placed(use.Name, use.Count, rows[at..(at + size)]));
             at += size;
-            _ = models.GetOrAdd(use.Name, name => new Lazy<BlockFile>(() => new BlockFile(Path.Combine(folder, "models", name + ".model")))).Value;
+            ReadShape(models, use.Name, read);
+        }
+    }
+
+    // Maps with the same shape share it, whichever mod it came from. Where one mod's copy can't be read, the next map reads its own.
+    private static void ReadShape(ConcurrentDictionary<string, Lazy<BlockFile>> models, string name, Func<string, BlockFile> read)
+    {
+        var own = new Lazy<BlockFile>(() => read(name));
+        while (true)
+        {
+            var kept = models.GetOrAdd(name, own);
+            try
+            {
+                _ = kept.Value;
+                return;
+            }
+            catch (Exception) when (kept != own)
+            {
+                models.TryRemove(new KeyValuePair<string, Lazy<BlockFile>>(name, kept));
+            }
         }
     }
 

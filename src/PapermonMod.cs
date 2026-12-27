@@ -50,7 +50,11 @@ public sealed class PapermonMod : IMod
             field.Warm();
 
             // The SDK makes the mods' changes to the maps in the same event, and asked for it before this
-            Guest.Machine.Relocations.Freezing += () => preparation.StartIfNeeded(stop.Token);
+            Guest.Machine.Relocations.Freezing += () =>
+            {
+                field.Add(ReadyMap.Find(mod, game));
+                preparation.StartIfNeeded(stop.Token);
+            };
         };
     }
 }

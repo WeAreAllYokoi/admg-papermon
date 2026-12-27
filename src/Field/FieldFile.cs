@@ -13,17 +13,23 @@ internal sealed class BlockFile
 {
     private readonly Dictionary<string, byte[]> _blocks = [];
 
-    public BlockFile(string path)
+    public BlockFile(string path) : this(File.OpenRead(path), path)
     {
-        using var stream = new ZLibStream(File.OpenRead(path), CompressionMode.Decompress);
+    }
+
+    /// <param name="packed">The file's bytes, which are read to their end and closed.</param>
+    /// <param name="name">What to call the file when it's cut short.</param>
+    public BlockFile(Stream packed, string name)
+    {
+        using var stream = new ZLibStream(packed, CompressionMode.Decompress);
         using var reader = new BinaryReader(new BufferedStream(stream, 1 << 16));
-        var name = new byte[4];
+        var block = new byte[4];
         // One read can return less than it was asked for, where the stream's buffer ends
-        while (reader.BaseStream.ReadAtLeast(name, 4, throwOnEndOfStream: false) == 4)
+        while (reader.BaseStream.ReadAtLeast(block, 4, throwOnEndOfStream: false) == 4)
         {
             int length = checked((int)reader.ReadUInt32());
             byte[] bytes = reader.ReadBytes(length);
-            _blocks[Encoding.ASCII.GetString(name)] = bytes.Length == length ? bytes : throw new InvalidDataException($"{path} ends early.");
+            _blocks[Encoding.ASCII.GetString(block)] = bytes.Length == length ? bytes : throw new InvalidDataException($"{name} ends early.");
         }
     }
 

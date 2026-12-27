@@ -10,6 +10,13 @@ internal static class ActorPoses
     // The Pokémon the player surfs on, and the marks over someone's head
     private const string Effect = "game:effect/", Mount = Effect + "updatesurfblobfieldeffect", Emote = Effect + "spritecb_trainericons";
 
+    // A sprite with the game's empty callback, such as the parts of a balloon that a mod puts on the map
+    private const string Still = Effect + "spritecallbackdummy";
+
+    // The pixels of one square of the map. The game's own stills are no larger: the arrow at an exit, the lights of record mixing and
+    // the grass that Mew comes out of. They're left out
+    private const int Square = 16 * 16;
+
     /// <summary>The top left of the cell a character stands on, in map pixels, without the game's jumps and shakes.</summary>
     public static (float X, float Y) Place(SceneActor actor) => ((actor.X - actor.Shift - .5f) * 16, (actor.Y + actor.Lift - .5f) * 16);
 
@@ -70,8 +77,51 @@ internal static class ActorPoses
             }
         }
 
-        return poses;
+        Pose[] stills = [.. Stills([.. actors.Where(IsStill)], under)];
+        return [.. poses.Select(pose => Within(pose, stills)), .. stills];
     }
+
+    private static bool IsStill(SceneActor actor) => actor is { Visible: true, Picture: { } picture } && picture.Width * picture.Height > Square && actor.Id.ToString() == Still;
+
+    // Someone in a thing with a front and a back stands between the two, as high as the game draws them
+    private static Pose Within(Pose pose, Pose[] stills)
+    {
+        bool isPerson = pose is { Kind: PoseKind.Character, Solid: null };
+        var front = stills.FirstOrDefault(s => isPerson && s.Nearer > 0 && MathF.Abs(pose.X + pose.OffsetX - s.X) < 8 && MathF.Abs(pose.Y - s.Y) < 12);
+        return front is null ? pose : pose with { Y = front.Y, OffsetY = pose.OffsetY + pose.Y - front.Y };
+    }
+
+    // Still pictures, upright. One right on top of another belongs to it, and stands where that one does. Of two in the same place, the
+    // one in the lower sprite slot is behind: a mod that makes them with CreateSprite makes the back one first.
+    private static IEnumerable<Pose> Stills(SceneActor[] parts, bool under)
+    {
+        foreach (var part in parts)
+        {
+            if (part.Picture is not { } picture)
+            {
+                continue;
+            }
+
+            var foot = Foot(part, parts);
+            var (pose, place) = (Make(part, picture, PoseKind.Character), Place(foot));
+            var others = parts.Where(p => IsNear(p.X, part.X) && IsNear(p.Y, part.Y)).ToArray();
+            bool isInFront = others.Any(p => p.Instance < part.Instance), isBehind = part != foot || others.Any(p => p.Instance > part.Instance);
+            yield return pose with { Lifeless = true, Under = under, X = place.X, Y = place.Y, OffsetY = pose.OffsetY + pose.Y - place.Y, Nearer = isInFront ? .02f : isBehind ? -.02f : 0 };
+        }
+    }
+
+    // The lowest of the parts that stand on one another
+    private static SceneActor Foot(SceneActor part, SceneActor[] parts)
+    {
+        while (parts.FirstOrDefault(p => p != part && p.Picture is { } picture && IsNear(p.X, part.X) && IsNear(p.Y - picture.Height / 16f, part.Y)) is { } lower)
+        {
+            part = lower;
+        }
+
+        return part;
+    }
+
+    private static bool IsNear(float one, float other) => MathF.Abs(one - other) < 1 / 16f;
 
     /// <summary>
     /// Whether the game draws it behind the map's top layer, and so below any bridge it's at (sElevationToPriority,
