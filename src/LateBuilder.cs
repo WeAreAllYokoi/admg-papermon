@@ -46,16 +46,17 @@ internal sealed class LateBuilder(Mod mod, ChangedMaps changed, CancellationToke
             return;
         }
 
-        string name = Path.GetFileName(entry.Pieces.From ?? entry.File);
+        string name = NameOf(entry);
         Cluster[] mine = [.. clusters.Where(c => _asked.TryAdd($"{name}~{c.Key}", true))];
         if (mine.Length > 0)
         {
-            _ = Task.Run(() => BuildAsync(region, entry, name, now, pair, mine, built), CancellationToken.None);
+            _ = Task.Run(() => BuildAsync(region, entry, now, pair, mine, built), CancellationToken.None);
         }
     }
 
-    private async Task BuildAsync(Region region, FieldEntry entry, string name, LiveGrid now, string? pair, Cluster[] clusters, Action built)
+    private async Task BuildAsync(Region region, FieldEntry entry, LiveGrid now, string? pair, Cluster[] clusters, Action built)
     {
+        string name = NameOf(entry);
         try
         {
             await _one.WaitAsync(cancellation).ConfigureAwait(false);
@@ -93,6 +94,9 @@ internal sealed class LateBuilder(Mod mod, ChangedMaps changed, CancellationToke
             mod.Log.Warn($"What the game changed on {name} can't be built and stays flat: {error.Message}");
         }
     }
+
+    // What the pieces for a map are named after
+    private static string NameOf(FieldEntry entry) => Path.GetFileName(entry.Pieces.From ?? entry.File);
 
     // Whether it was built as mods have it, and not with the region
     private static bool IsChanged(FieldEntry entry) => entry.Map != entry.File;
@@ -165,7 +169,8 @@ internal sealed class LateBuilder(Mod mod, ChangedMaps changed, CancellationToke
 
             // A mod's map can bring tilesets together that no other map has
             await UnpackAtlasesAsync(folder, Path.Combine(work, Input(region))).ConfigureAwait(false);
-            await input.GetEntry("maps.lua")!.ExtractToFileAsync(own, overwrite: true, cancellation).ConfigureAwait(false);
+            var maps = input.GetEntry("maps.lua") ?? throw new InvalidDataException($"{changed.Of(region).Input} has no maps.lua.");
+            await maps.ExtractToFileAsync(own, overwrite: true, cancellation).ConfigureAwait(false);
         }
 
         return own;

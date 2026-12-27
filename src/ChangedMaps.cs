@@ -17,10 +17,7 @@ internal sealed record ChangedMapFile(GameMap Map, string World, string? File);
 /// <summary>What the mods of this game change in one region.</summary>
 /// <param name="Export">The region's maps as they are now.</param>
 /// <param name="Input">The file with what building one of the maps again takes.</param>
-internal sealed record RegionChanges(GameExport Export, IReadOnlyList<ChangedMapFile> Maps, string Input)
-{
-    public static readonly RegionChanges None = new(null!, [], "");
-}
+internal sealed record RegionChanges(GameExport Export, IReadOnlyList<ChangedMapFile> Maps, string Input);
 
 /// <summary>
 /// Finds the maps that other mods change, so that only those are built again. Their builds go in a folder of their own beside the
@@ -70,7 +67,7 @@ internal sealed class ChangedMaps(Mod mod, ExpansionGame game)
     {
         if (game.Maps.Composition is not { } changes || changes.Patched.Count + changes.Maps.Count + changes.Removed.Count == 0)
         {
-            return RegionChanges.None;
+            return new RegionChanges(new GameExport(game, region, []), [], "");
         }
 
         _now = _now.Length > 0 ? _now : [.. game.Maps.All.Select(GameMap.Of)];
@@ -95,7 +92,7 @@ internal sealed class ChangedMaps(Mod mod, ExpansionGame game)
         }
 
         string all = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', maps.Select(m => m.File)))))[..16];
-        return maps.Count == 0 ? RegionChanges.None : new RegionChanges(now, maps, $"{Folder}/input{Mark}{all}.zip");
+        return new RegionChanges(now, maps, maps.Count == 0 ? "" : $"{Folder}/input{Mark}{all}.zip");
     }
 
     /// <summary>The changed maps of a region that aren't built yet. Also marks the ones that are as used.</summary>
@@ -103,7 +100,7 @@ internal sealed class ChangedMaps(Mod mod, ExpansionGame game)
     {
         var changes = Of(region);
         var missing = changes.Maps.Where(m => m.File is not null && !File.Exists(EntryOf(folder, m.File))).ToArray();
-        foreach (string file in changes.Maps.Where(m => m.File is not null).Select(m => EntryOf(folder, m.File!)).Append(Path.Combine(folder, changes.Input)).Where(File.Exists))
+        foreach (string file in changes.Maps.Select(m => m.File).OfType<string>().Select(f => EntryOf(folder, f)).Append(Path.Combine(folder, changes.Input)).Where(File.Exists))
         {
             LateBuilder.Used(file);
         }
@@ -137,10 +134,15 @@ internal sealed class ChangedMaps(Mod mod, ExpansionGame game)
         var export = Of(region).Export;
         foreach (var map in built)
         {
+            if (map.File is not { } build)
+            {
+                continue;
+            }
+
             string name = export.FileOf(map.Map);
             foreach (string file in Directory.EnumerateFiles(output, name + "*.field").Where(f => Path.GetFileName(f)[name.Length] is '.' or '~' or '@'))
             {
-                File.Move(file, Path.Combine(folder, map.File + Path.GetFileName(file)[name.Length..]), overwrite: true);
+                File.Move(file, Path.Combine(folder, build + Path.GetFileName(file)[name.Length..]), overwrite: true);
             }
 
             // The squares of the Battle Pyramid are found by what's on them, whatever map they came from
@@ -155,7 +157,7 @@ internal sealed class ChangedMaps(Mod mod, ExpansionGame game)
             }
 
             // Written last, so a setup that was stopped is done again. It's there for a map that couldn't be built too, which isn't tried each time.
-            FieldPreparation.WriteWhole(EntryOf(folder, map.File!), to => File.WriteAllText(to, JsonSerializer.Serialize(entry with { File = map.File! })));
+            FieldPreparation.WriteWhole(EntryOf(folder, build), to => File.WriteAllText(to, JsonSerializer.Serialize(entry with { File = build })));
         }
     }
 

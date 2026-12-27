@@ -12,17 +12,59 @@ namespace PapermonField;
 /// Where a map's parts are in the game's memory, as it was when this was read. A mod's change gives a map new parts and leaves the old ones
 /// where they are, but writes the new addresses over the old in the map's header, which <see cref="MapInfo"/> reads each time.
 /// </summary>
-/// <param name="Name">The game's name for it, or null for a mod's own map.</param>
-/// <param name="Key">The name of a mod's own map, or null for the game's.</param>
-internal sealed record GameMap(uint Id, string? Name, ContentKey? Key, int MapType, bool IsFrlg, uint LayoutId, uint LayoutAddress, int Width, int Height,
-    uint PrimaryTileset, uint SecondaryTileset, uint Events, uint Connections, uint Scripts)
+internal sealed record GameMap
 {
+    public required uint Id { get; init; }
+
+    /// <summary>The game's name for it, or null for a mod's own map.</summary>
+    public required string? Name { get; init; }
+
+    /// <summary>The name of a mod's own map, or null for the game's.</summary>
+    public required ContentKey? Key { get; init; }
+
+    public required int MapType { get; init; }
+
+    public required bool IsFrlg { get; init; }
+
+    public required uint LayoutId { get; init; }
+
+    public required uint LayoutAddress { get; init; }
+
+    public required int Width { get; init; }
+
+    public required int Height { get; init; }
+
+    public required uint PrimaryTileset { get; init; }
+
+    public required uint SecondaryTileset { get; init; }
+
+    public required uint Events { get; init; }
+
+    public required uint Connections { get; init; }
+
+    public required uint Scripts { get; init; }
+
     /// <summary>A map as it is now. Game thread.</summary>
     public static GameMap Of(MapInfo map)
     {
         var header = new MapHeaderView(map.HeaderAddress);
-        return new GameMap(map.Id.Value, map.Name, map.Key, map.MapType, map.IsFrlg, map.LayoutId, map.LayoutAddress, map.Width, map.Height, map.PrimaryTileset,
-            map.SecondaryTileset, header.Events, header.Connections, header.MapScripts);
+        return new GameMap
+        {
+            Id = map.Id.Value,
+            Name = map.Name,
+            Key = map.Key,
+            MapType = map.MapType,
+            IsFrlg = map.IsFrlg,
+            LayoutId = map.LayoutId,
+            LayoutAddress = map.LayoutAddress,
+            Width = map.Width,
+            Height = map.Height,
+            PrimaryTileset = map.PrimaryTileset,
+            SecondaryTileset = map.SecondaryTileset,
+            Events = header.Events,
+            Connections = header.Connections,
+            Scripts = header.MapScripts,
+        };
     }
 
     /// <summary>Its blocks, as <see cref="GameMaps.ReadCells"/> gives them. Game thread.</summary>
