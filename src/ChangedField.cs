@@ -59,6 +59,9 @@ internal sealed class ChangedField(Mod mod, LateBuilder builder, Func<string, (R
         return now is null || Playing == key || (now.Key == key && ReferenceEquals(now, _checked) && _next is null);
     }
 
+    /// <summary>Has the blocks looked at again, for when more has been built. Any thread.</summary>
+    public void LookAgain() => _again = true;
+
     /// <summary>The map that's on the screen.</summary>
     public string? Playing { get; set; }
 

@@ -1,5 +1,5 @@
 -- Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
--- What Papermon asks its engine for, answered from our own exported maps. Papermon's files are loaded unchanged.
+-- What Papermon asks its engine for, answered from our own exported maps. Papermon's files are loaded as they are, but for `mended`.
 local H = {}
 local function noop() end
 local function no() return false end
@@ -238,12 +238,27 @@ function H.chunk(name, env)
   local f = assert(love.filesystem.load(name .. '.lua'))
   return env and setfenv(f, env) or f
 end
+-- Papermon knows this door of Vermilion's only on houses of other widths. Where a mod puts one on a house three squares wide, it took the
+-- square beside the house for part of it.
+local function mended(name, text)
+  if name ~= 'buildings.lua' then return text end
+  for _, change in ipairs({
+    {'', 'elseif code==0x29e and grid:mid(x+1,z)==0x2ba then w,tail=3,nil\n    ', 'elseif code==0x29e and grid:mid(x+3,z)==0x2f4 then w=5 end'},
+    {'a.ribbed=a.d==4 and ', 'not (a.code==0x29e and a.w==3) and ', ''},
+  }) do
+    local before, new, after = unpack(change)
+    local at = text:find(before .. after, 1, true)
+    assert(at and not text:find(before .. after, at + 1, true), 'Papermon has changed: ' .. before .. after)
+    text = text:sub(1, at + #before - 1) .. new .. text:sub(at + #before)
+  end
+  return text
+end
 function H.papermon(folder)
   H.folder = folder
   local pipeline
   local mod = {generation = 3, exports = {}, path = folder,
     read = function(_, name)
-      local text = H.read(folder .. '/' .. name)
+      local text = mended(name, H.read(folder .. '/' .. name))
       return H.shapes and H.shapes.source(name, text) or text
     end,
     events = {on = noop}, hooks = {wrap = noop},

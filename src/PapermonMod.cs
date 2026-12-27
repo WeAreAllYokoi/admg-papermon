@@ -3,6 +3,7 @@
 using System.Runtime.CompilerServices;
 using ADMG101.ModApi;
 using ADMG101.ModApi.Godot;
+using ADMG101.ModApi.Guest;
 using ADMG101.ModApi.Views;
 using EmeraldExpansion.Sdk;
 
@@ -14,23 +15,25 @@ public sealed class PapermonMod : IMod
     public void Load(Mod mod)
     {
         var game = ExpansionSdk.Attach(mod);
-        var preparation = new FieldPreparation(mod, game);
+        var changed = new ChangedMaps(mod, game);
+        mod.AllModsLoaded += changed.Remember;
+        var preparation = new FieldPreparation(mod, game, changed);
         mod.Provide<IViewPreparation>(preparation);
 
         // Godot is there only in a player's game window, not in the launcher's setup or on a server
         if (AppDomain.CurrentDomain.GetAssemblies().Any(assembly => assembly.GetName().Name == "GodotSharp"))
         {
-            Show(mod, game, preparation);
+            Show(mod, game, preparation, changed);
         }
     }
 
     // Apart, so that nothing else ever looks for Godot
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Show(Mod mod, ExpansionGame game, FieldPreparation preparation)
+    private static void Show(Mod mod, ExpansionGame game, FieldPreparation preparation, ChangedMaps changed)
     {
         var stop = new CancellationTokenSource();
-        var builder = new LateBuilder(mod, stop.Token);
-        var field = new FieldContent(mod, game, builder);
+        var builder = new LateBuilder(mod, changed, stop.Token);
+        var field = new FieldContent(mod, game, builder, changed);
         preparation.Ready += field.Add;
         mod.Provide<IWorldContent>(field);
         var watch = new FieldWatch(game);
@@ -45,7 +48,9 @@ public sealed class PapermonMod : IMod
         mod.AllModsLoaded += () =>
         {
             field.Warm();
-            preparation.StartIfNeeded(stop.Token);
+
+            // The SDK makes the mods' changes to the maps in the same event, and asked for it before this
+            Guest.Machine.Relocations.Freezing += () => preparation.StartIfNeeded(stop.Token);
         };
     }
 }

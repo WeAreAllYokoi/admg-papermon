@@ -32,7 +32,7 @@ internal sealed class FieldRenderer : IDisposable
     public FieldRenderer(RD device, Func<string, string> source)
     {
         Gpu = new Gpu(device);
-        string light = Sea.Into(Petals.Into(Breeze.Into(Lava.Into(Level(Open(source("light.glsl")))))));
+        string light = Forward(Sea.Into(Petals.Into(Breeze.Into(Lava.Into(Level(Open(source("light.glsl"))))))));
         var scene = Make("light", light, true);
         (_scene, _cutout) = (new Pass(Gpu, scene), new Pass(Gpu, scene));
         _light = new Pass(Gpu, Make("sun", light, true, "SUN_PASS"));
@@ -90,6 +90,21 @@ internal sealed class FieldRenderer : IDisposable
             ];
             return Lava.Change(light, changes);
         }
+
+        // Someone can be drawn in front of rock that they stand behind. Only their depth changes for that: their place and size on the screen,
+        // their shadow and their reflection stay as they are. How far they come forward is in the second number of their normal, plus 2, which
+        // no normal has.
+        static string Forward(string light) => Lava.Change(light, ("    // Clip-space depth must be linear before the perspective divide.\n", """
+            #ifndef MIRROR_PASS
+                if (Surface.y>1.5) {
+                    float near=depth+Surface.y-2.;
+                    clipDepth=-near*.018*k/max(.25,1.-near*camera.w);
+                    surface.y=0.;
+                }
+            #endif
+                // Clip-space depth must be linear before the perspective divide.
+
+            """));
 
         // The player shows whole in that circle. Under a bridge both are fainter, as Papermon has it, or the player would seem to be on top.
         // Where the circle's picture is empty, still `Dark`, it isn't opened: nothing is built under some bridges.
@@ -437,13 +452,17 @@ internal sealed class FieldRenderer : IDisposable
             _cropDepth = Gpu.Picture(2 * r, 2 * r, RD.DataFormat.D32Sfloat);
         }
 
+        // Someone drawn further forward isn't hidden by themselves
+        float ahead = field.Ahead(focus.X - .5f, on - .78f);
         float[] Probe(float at)
         {
             var (u, v, d, _) = camera.Project(dx, feet + at, dz);
-            return [.5f + u / w, camera.OriginY + v / h, d];
+            return [.5f + u / w, camera.OriginY + v / h, d + ahead];
         }
 
-        var subject = new Subject(sx, sy, unit, depth, Probe(.185f), Probe(.58f), Probe(1.02f), Probe(body * 1.94f),
+        // The lens is sharp up to 1.86 cells from where it's focused. It follows someone who's drawn further forward than that
+        float focused = depth + MathF.Max(0, ahead - 1.86f);
+        var subject = new Subject(sx, sy, unit, focused, Probe(.185f), Probe(.58f), Probe(1.02f), Probe(body * 1.94f),
             (int)MathF.Floor(sx) - r, (int)MathF.Floor(sy) - r, r, overhead);
         return (behind ? _crop : null, subject);
     }

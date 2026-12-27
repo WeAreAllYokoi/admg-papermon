@@ -200,17 +200,18 @@ internal sealed class Poses
         }
 
         float support = _field.ActorSurface(pose.X / 16, pose.Y / 16, pose.Under);
-        float x = pose.X / 16 + .5f, z = pose.Y / 16 + .78f + south;
+        float x = pose.X / 16 + .5f, z = pose.Y / 16 + .78f + south, ahead = _field.Ahead(pose.X / 16, pose.Y / 16);
         if (pose.Kind == PoseKind.Mount)
         {
             float bob = pose.OffsetY;
-            Billboard(x, _field.Surface(pose.X / 16, pose.Y / 16, pose.Under) - .19f - bob * Sy, z - .03f, u, v, pose, 4);
+            float under = .19f + bob * Sy;
+            Billboard(x, _field.Surface(pose.X / 16, pose.Y / 16, pose.Under) - under, z - .03f, u, v, pose, 4, ahead, under);
             return;
         }
 
         if (pose.Kind == PoseKind.Emote)
         {
-            Billboard(x, support + 1.65f - pose.OffsetY * Sy, z + .05f, u, v, pose, 8);
+            Billboard(x, support + 1.65f - pose.OffsetY * Sy, z + .05f, u, v, pose, 8, ahead);
             return;
         }
 
@@ -258,7 +259,7 @@ internal sealed class Poses
             Ring(_marks, _markIndices, centre, z - gap * Sx / FieldCamera.FloorDepth, 0);
         }
 
-        Upright((centre, bottom, z), new Spot(u, v, pose.Width, pose.Height), pose.Reflects ? 4 : 26, gap, support);
+        Upright((centre, bottom, z), new Spot(u, v, pose.Width, pose.Height), pose.Reflects ? 4 : 26, gap, support, ahead);
         if (!_field.Meta.Outdoor && bottom >= -.02f && !pose.Swims && !pose.Mounted && pose.Alpha > .25f)
         {
             float foot = z - .42f * seated - gap * Sx / FieldCamera.FloorDepth;
@@ -304,7 +305,8 @@ internal sealed class Poses
 
         if (pose.Kind == PoseKind.Puff)
         {
-            Billboard(pose.X / 16 + .5f, _field.ActorSurface(pose.X / 16, pose.Y / 16, pose.Under) + .02f, pose.Y / 16 + .83f + south, u, v, pose, 8);
+            Billboard(pose.X / 16 + .5f, _field.ActorSurface(pose.X / 16, pose.Y / 16, pose.Under) + .02f, pose.Y / 16 + .83f + south, u, v, pose, 8,
+                _field.Ahead(pose.X / 16, pose.Y / 16));
             return true;
         }
 
@@ -408,8 +410,21 @@ internal sealed class Poses
         void Mark(float px, float py, float pz) => _marks.AddRange([px, py, pz, (px - x) / a, (pz - z) / b, 0, 1, 0, 7, 1, 1, 1, 0, 0, 0, 0]);
     }
 
-    // A plain upright picture, without the live poses' own depth and rim light
-    private void Billboard(float x, float y, float z, int u, int v, Pose pose, float kind) => Flat((x, y, z), pose.Height * Sy, (u, v), pose, kind);
+    // A plain upright picture, without the live poses' own depth and rim light. If it's drawn further forward, the part of it that's under
+    // water stays there.
+    private void Billboard(float x, float y, float z, int u, int v, Pose pose, float kind, float ahead = 0, float under = 0)
+    {
+        float high = pose.Height * Sy, wet = ahead > 0 ? Math.Clamp(under / high, 0, 1) : 0;
+        if (wet > 0)
+        {
+            Flat((x, y, z), high, (u, v), pose, kind, (0, wet));
+        }
+
+        if (wet < 1)
+        {
+            Flat((x, y, z), high, (u, v), pose, kind, (wet, 1), ahead);
+        }
+    }
 
     // The doorway's own geometry says where the door is
     private void Door(int x, int z, int u, int v, Pose pose)
@@ -420,19 +435,28 @@ internal sealed class Poses
         }
     }
 
-    private void Flat((float X, float Y, float Z) at, float height, (int U, int V) spot, Pose pose, float kind)
+    private void Flat((float X, float Y, float Z) at, float height, (int U, int V) spot, Pose pose, float kind) =>
+        Flat(at, height, spot, pose, kind, (0, 1));
+
+    // The part of a picture between two heights, each from 0 at its foot to 1 at its top
+    private void Flat((float X, float Y, float Z) at, float height, (int U, int V) spot, Pose pose, float kind, (float From, float To) part, float ahead = 0)
     {
         var ((x, y, z), (u, v)) = (at, spot);
-        float l = x - pose.Width * Sx / 2, r = x + pose.Width * Sx / 2, top = y + height;
+        float l = x - pose.Width * Sx / 2, r = x + pose.Width * Sx / 2, top = y + height * part.To;
         float u0 = u * Su, v0 = v * Sv, u1 = (u + pose.Width) * Su, v1 = (v + pose.Height) * Sv;
+        float high = v0 * part.To + v1 * (1 - part.To), low = v0 * part.From + v1 * (1 - part.From);
+        y += height * part.From;
         uint first = (uint)(_body.Count / 16);
-        foreach (var (px, py, s, t) in new[] { (l, top, u0, v0), (r, top, u1, v0), (r, y, u1, v1), (l, y, u0, v1) })
+        foreach (var (px, py, s, t) in new[] { (l, top, u0, high), (r, top, u1, high), (r, y, u1, low), (l, y, u0, low) })
         {
-            _body.AddRange([px, py, z, s, t, 0, 0, 1, kind, 1, 1, 1, u0, v0, u1, v1]);
+            _body.AddRange([px, py, z, s, t, 0, Forward(ahead), 1, kind, 1, 1, 1, u0, v0, u1, v1]);
         }
 
         _bodyIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
     }
+
+    // How light.glsl is told that a picture is drawn further forward: see FieldRenderer
+    private static float Forward(float ahead) => ahead > 0 ? 2 + ahead : 0;
 
     private float Seat(float x, float z)
     {
@@ -446,7 +470,7 @@ internal sealed class Poses
         return t * t * (3 - 2 * t);
     }
 
-    private void Upright((float X, float Y, float Z) at, Spot spot, float kind, float gap, float support)
+    private void Upright((float X, float Y, float Z) at, Spot spot, float kind, float gap, float support, float ahead = 0)
     {
         var ((x, y, z), (u, v, w, h)) = (at, spot);
         float l = x - w * Sx / 2, r = x + w * Sx / 2, top = y + h * Sy;
@@ -459,7 +483,7 @@ internal sealed class Poses
 
         // Upright pictures always face the camera, so their normal carries the ground's height instead
         void Corner(float px, float py, float s, float t) =>
-            _body.AddRange([px, py, z, s * Su, t * Sv, _field.MirrorsAnywhere ? support : MathF.Max(0, support), 0, 1, kind, 1, 1, 1, -Su, Sv, y, gap * Sy]);
+            _body.AddRange([px, py, z, s * Su, t * Sv, _field.MirrorsAnywhere ? support : MathF.Max(0, support), Forward(ahead), 1, kind, 1, 1, 1, -Su, Sv, y, gap * Sy]);
     }
 
     // Indoors a character's own outline lies on the floor behind it, over the edge of a ledge if there is one

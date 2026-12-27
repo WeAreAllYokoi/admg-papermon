@@ -12,14 +12,18 @@ namespace PapermonField;
 
 /// <summary>
 /// The one-time setup: reads the maps from the player's own game and runs Papermon's builders on them, in LÖVE with no window. The
-/// built maps stay in the mod's cache folder until the game or the mod changes.
+/// built maps stay in the mod's cache folder until the game or the mod changes. Maps that another mod changes are built apart from them
+/// (<see cref="ChangedMaps"/>).
 /// <para>
 /// The launcher runs it before the game opens. When the game is started another way, the mod starts it itself
 /// (<see cref="StartIfNeeded"/>) and the game stays in 2D until it's done.
 /// </para>
 /// </summary>
-internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPreparation
+internal sealed class FieldPreparation(Mod mod, ExpansionGame game, ChangedMaps changed) : IViewPreparation
 {
+    /// <summary>Another mod can change the maps.</summary>
+    public bool DependsOnOtherMods => true;
+
     public const string IndexFile = "index.json", InputFile = "input.zip";
     public const string Kit = "builder-kit.zip";
     private const string WorkFolder = "building", DoneFile = "built.json";
@@ -31,6 +35,7 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
     private const long BuilderMemory = 3L << 30, Spare = 4L << 30;
 
     private Task _beside = Task.CompletedTask;
+    private Region[]? _regions;
 
     /// <summary>Raised on a thread of its own when a region's maps are ready, with that region.</summary>
     public event Action<Region>? Ready;
@@ -38,6 +43,15 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
     public static string FolderOf(string cache, Region region) => Path.Combine(cache, region.Id);
 
     private sealed record Built(string Game, string Mod);
+
+    // Maps of one region to build, from an input folder to an output folder. `Changed` has the ones that mods changed, or is null for the region as the game has it.
+    private sealed record Batch(Region Region, GameExport Export, string Input, string Output, ChangedMapFile[]? Changed)
+    {
+        public int Count => Changed is null ? Export.Index.Count + Export.Versions.Sum(v => v.Value.Count) : Changed.Sum(c => 1 + Export.Versions[Export.FileOf(c.Map)].Count);
+    }
+
+    // The regions this game has. Not every game has Johto.
+    private Region[] Regions => _regions ??= [.. Region.All.Where(r => changed.ExportBefore(r).IsInGame)];
 
     private Built Wanted => new(game.Identity.GameId, mod.Manifest.Version.ToString());
 
@@ -59,15 +73,15 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
     {
         try
         {
-            var missing = Region.All.Where(r => (!IsBuilt(mod.CacheFolder, r) || !IsOffered(r)) && new GameExport(game, r).CanBuild).ToArray();
-            if (missing.Length == 0)
+            var clock = Stopwatch.StartNew();
+            Region[] missing = [.. Regions.Where(r => !IsBuilt(mod.CacheFolder, r) || !IsOffered(r))];
+            var work = Read(mod.CacheFolder, missing);
+            if (work.Count == 0)
             {
                 return;
             }
 
-            var clock = Stopwatch.StartNew();
-            var work = Read(mod.CacheFolder, missing);
-            mod.Log.Info($"The maps of {string.Join(" and ", missing.Select(r => r.Id))} are read ({clock.ElapsedMilliseconds} ms) and are being built.");
+            mod.Log.Info($"The maps of {string.Join(" and ", work.Select(b => b.Region.Id).Distinct())} are read ({clock.ElapsedMilliseconds} ms) and are being built.");
             _beside = Task.Run(() => BuildBesideGameAsync(work, cancellation), CancellationToken.None);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -95,7 +109,7 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
         }
     }
 
-    private async Task BuildBesideGameAsync(List<(Region Region, GameExport Export)> work, CancellationToken cancellation)
+    private async Task BuildBesideGameAsync(List<Batch> work, CancellationToken cancellation)
     {
         try
         {
@@ -114,20 +128,21 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
     public Task PrepareAsync(ViewPreparationContext context, IProgress<double> progress, CancellationToken cancellation)
     {
         // The game is read before anything is awaited, so that this stays on the thread the host called it on
-        var missing = Region.All.Where(r => !IsBuilt(context.CacheFolder, r) && new GameExport(game, r).CanBuild).ToArray();
+        Region[] missing = [.. Regions.Where(r => !IsBuilt(context.CacheFolder, r))];
         return BuildAsync(context.CacheFolder, Read(context.CacheFolder, missing), progress, cancellation);
     }
 
-    private List<(Region Region, GameExport Export)> Read(string cache, Region[] regions)
+    // What has to be built: these whole regions, and in each region the maps that mods changed and that aren't there yet
+    private List<Batch> Read(string cache, Region[] regions)
     {
         string work = Path.Combine(cache, WorkFolder);
         Remove(work);
-        var read = new List<(Region, GameExport)>();
+        var read = new List<Batch>();
         foreach (var region in regions)
         {
-            var export = new GameExport(game, region);
+            var export = changed.ExportBefore(region);
             export.Write(Path.Combine(work, "input-" + region.Id));
-            read.Add((region, export));
+            read.Add(new Batch(region, export, "input-" + region.Id, "../" + region.Id, null));
             foreach (string map in export.Limited)
             {
                 mod.Log.Info($"{map} can change in more ways than the setup builds. The others are built when they're first seen.");
@@ -136,26 +151,61 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
             mod.Log.Info($"The game can change the blocks of {export.Versions.Count(v => v.Value.Count > 0)} maps of {region.Id}, which takes {export.Versions.Sum(v => v.Value.Count)} more builds.");
         }
 
+        foreach (var region in Regions)
+        {
+            string folder = FolderOf(cache, region);
+            bool isWhole = regions.Contains(region);
+            var changes = changed.Of(region);
+            if (changes.Maps.All(m => m.File is null) || (!isWhole && changed.AreBuilt(folder, region)))
+            {
+                continue;
+            }
+
+            // A region that's built again starts with an empty folder
+            ChangedMapFile[] maps = isWhole ? [.. changes.Maps.Where(m => m.File is not null)] : changed.Missing(folder, region);
+            string input = $"input-{region.Id}-{ChangedMaps.Folder}";
+            changes.Export.Write(Path.Combine(work, input), maps.Select(m => m.Map.Id).ToHashSet(), changed.Before.ToDictionary(m => m.Id));
+            read.Add(new Batch(region, changes.Export, input, $"output-{region.Id}", maps));
+            mod.Log.Info($"Other mods change {changes.Maps.Count} maps of {region.Id}, or what shows beside them. {maps.Length} have to be built.");
+        }
+
         return read;
     }
 
-    private async Task BuildAsync(string cache, List<(Region Region, GameExport Export)> regions, IProgress<double> progress, CancellationToken cancellation)
+    private async Task BuildAsync(string cache, List<Batch> batches, IProgress<double> progress, CancellationToken cancellation)
     {
         string work = Path.Combine(cache, WorkFolder);
+        if (batches.Count == 0)
+        {
+            progress.Report(1);
+            return;
+        }
+
         progress.Report(GameRead);
         try
         {
             string love = await Programs.UnpackKitAsync(mod.ReadFile(Kit), work, cancellation).ConfigureAwait(false);
-            int total = regions.Sum(r => r.Export.Index.Count + r.Export.Versions.Sum(v => v.Value.Count)), built = 0;
-            foreach (var (region, export) in regions)
+            int total = Math.Max(1, batches.Sum(b => b.Count)), built = 0;
+            foreach (var batch in batches)
             {
-                string folder = FolderOf(cache, region);
-                Remove(folder);
-                Directory.CreateDirectory(Path.Combine(folder, "models"));
-                Directory.CreateDirectory(Path.Combine(folder, "objects"));
-                int flat = await RunBuildersAsync(love, work, region, export, () => progress.Report(GameRead + (0.98 - GameRead) * Interlocked.Increment(ref built) / total), cancellation).ConfigureAwait(false);
-                KeepInput(Path.Combine(work, "input-" + region.Id), folder);
-                KeepAtlases(Path.Combine(work, "input-" + region.Id, "atlas"), folder);
+                var (region, export) = (batch.Region, batch.Export);
+                string folder = FolderOf(cache, region), output = Path.GetFullPath(Path.Combine(work, batch.Output));
+                Remove(output);
+                Directory.CreateDirectory(Path.Combine(output, "models"));
+                Directory.CreateDirectory(Path.Combine(output, "objects"));
+                int flat = batch.Count == 0 ? 0 : await RunBuildersAsync(love, work, batch, output, () => progress.Report(GameRead + (0.98 - GameRead) * Interlocked.Increment(ref built) / total), cancellation).ConfigureAwait(false);
+                KeepAtlases(Path.Combine(work, batch.Input, "atlas"), folder);
+                if (batch.Changed is { } maps)
+                {
+                    changed.Keep(output, folder, region, maps);
+                    KeepInput(Path.Combine(work, batch.Input), Path.Combine(folder, changed.Of(region).Input));
+                    changed.Trim(folder, region);
+                    mod.Log.Info($"{maps.Length - flat} changed maps of {region.Id} are built.");
+                    Ready?.Invoke(region);
+                    continue;
+                }
+
+                KeepInput(Path.Combine(work, batch.Input), Path.Combine(folder, InputFile));
                 File.Copy(Path.Combine(work, "input-" + region.Id, ObjectPictures.FlatFile), Path.Combine(folder, ObjectPictures.FlatFile));
                 await File.WriteAllTextAsync(Path.Combine(folder, IndexFile), JsonSerializer.Serialize(export.Index), cancellation).ConfigureAwait(false);
 
@@ -174,38 +224,54 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
     }
 
     // What building one of the maps again takes, for changes that no setup can know. Its tilesets' pictures are kept as they're shown.
-    private static void KeepInput(string from, string to)
+    private static void KeepInput(string from, string to) => WriteWhole(to, part =>
     {
-        using var input = ZipFile.Open(Path.Combine(to, InputFile), ZipArchiveMode.Create);
+        File.Delete(part);
+        using var input = ZipFile.Open(part, ZipArchiveMode.Create);
         input.CreateEntryFromFile(Path.Combine(from, "maps.lua"), "maps.lua");
         foreach (string blocks in Directory.EnumerateFiles(Path.Combine(from, "atlas"), "*.lua"))
         {
             input.CreateEntryFromFile(blocks, "atlas/" + Path.GetFileName(blocks));
         }
+    });
+
+    /// <summary>Writes a file under another name until it's whole, so that a setup that's stopped leaves none that's cut off.</summary>
+    public static void WriteWhole(string file, Action<string> write)
+    {
+        write(file + ".part");
+        File.Move(file + ".part", file, overwrite: true);
     }
 
     private static void KeepAtlases(string from, string to)
     {
         foreach (string under in Directory.EnumerateFiles(from, "*.under"))
         {
-            using var file = new ZLibStream(File.Create(Path.Combine(to, Path.GetFileNameWithoutExtension(under) + ".tiles")), CompressionLevel.Optimal);
-            file.Write(File.ReadAllBytes(under));
-            file.Write(File.ReadAllBytes(Path.ChangeExtension(under, ".over")));
-            file.Write(File.ReadAllBytes(Path.ChangeExtension(under, ".live")));
+            string tiles = Path.Combine(to, Path.GetFileNameWithoutExtension(under) + ".tiles");
+            if (File.Exists(tiles))
+            {
+                continue;
+            }
+
+            WriteWhole(tiles, part =>
+            {
+                using var file = new ZLibStream(File.Create(part), CompressionLevel.Optimal);
+                file.Write(File.ReadAllBytes(under));
+                file.Write(File.ReadAllBytes(Path.ChangeExtension(under, ".over")));
+                file.Write(File.ReadAllBytes(Path.ChangeExtension(under, ".live")));
+            });
         }
     }
 
     // LÖVE's Lua opens files by the PC's own code page, so a player whose user name has other letters needs it to run from the
     // work folder, with every path given from there. Returns how many maps couldn't be built.
-    private async Task<int> RunBuildersAsync(string love, string work, Region region, GameExport export, Action onMap, CancellationToken cancellation)
+    private async Task<int> RunBuildersAsync(string love, string work, Batch batch, string folder, Action onMap, CancellationToken cancellation)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         int builders = BuildersNow();
         var failed = new ConcurrentQueue<string>();
         var cuts = new ConcurrentQueue<Task>();
         using var cutting = new SemaphoreSlim(1);
-        string folder = Path.Combine(work, "..", region.Id);
-        var job = new Job(love, work, region, onMap, OnBuilt);
+        var job = new Job(love, work, batch, onMap, OnBuilt);
         var parts = Enumerable.Range(1, builders).Select(part => RunBuilderAsync(job, [$"{part}", $"{builders}"], failed, stop.Token)).ToArray();
         var flat = new ConcurrentQueue<string>();
         try
@@ -251,7 +317,7 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
             await cutting.WaitAsync(stop.Token).ConfigureAwait(false);
             try
             {
-                CutPieces(folder, map, export);
+                CutPieces(folder, map, batch.Export);
             }
             finally
             {
@@ -307,7 +373,7 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
     }
 
     // What every builder of a region is given: LÖVE, the folder it runs in, and whom to tell of each build and of each map that's done
-    private sealed record Job(string Love, string Work, Region Region, Action OnMap, Action<string> OnBuilt);
+    private sealed record Job(string Love, string Work, Batch Batch, Action OnMap, Action<string> OnBuilt);
 
     private async Task RunBuilderAsync(Job job, string[] share, ConcurrentQueue<string> failed, CancellationToken cancellation)
     {
@@ -322,8 +388,9 @@ internal sealed class FieldPreparation(Mod mod, ExpansionGame game) : IViewPrepa
 
     private async Task<string?> RunBuilderOnceAsync(Job job, string[] share, ConcurrentQueue<string> failed, CancellationToken cancellation)
     {
-        var (love, work, region, onMap, onBuilt) = job;
-        string[] arguments = ["builder", "papermon", "input-" + region.Id, "../" + region.Id, region.Root, region.Id, .. share];
+        var (love, work, batch, onMap, onBuilt) = job;
+        var region = batch.Region;
+        string[] arguments = ["builder", "papermon", batch.Input, batch.Output, region.Root, region.Id, .. share];
         string last = "";
         string? next = null;
         int code = await Programs.RunAsync(love, work, arguments, line =>

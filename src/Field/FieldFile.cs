@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PapermonField;
 
@@ -111,6 +112,11 @@ internal sealed record FieldMeta
 
     /// <summary>Cells of a narrow bridge, and how far back characters stand on each: x, z, distance.</summary>
     public float[][] Feet { get; init; } = [];
+
+    /// <summary>Cells where whoever stands is drawn in front of what's south of them: x, z, and how many blocks high the rock is that they have
+    /// to come in front of. Null, and not in the file, without any.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float[][]? InFront { get; init; }
 
     /// <summary>Where the healing machine's tray and screen are: top left, top right, bottom right and bottom left.</summary>
     public Dictionary<string, float[][]> Anchors { get; init; } = [];
@@ -322,6 +328,22 @@ internal sealed class Field
     {
         int i = (int)MathF.Floor(x), j = (int)MathF.Floor(z);
         return _unders.Count > 0 && (_unders.ContainsKey(Key(i, j)) || (x > i && _unders.ContainsKey(Key(i + 1, j))) || (z > j && _unders.ContainsKey(Key(i, j + 1))));
+    }
+
+    /// <summary>How much nearer to the camera a character at (x, z) is drawn than they stand, in cells, so that the rock south of them doesn't
+    /// hide them, or 0.</summary>
+    public float Ahead(float x, float z)
+    {
+        float high = 0;
+        foreach (float[] cell in Meta.InFront ?? [])
+        {
+            if (MathF.Abs(cell[0] - x) < 1 && MathF.Abs(cell[1] - z) < 1)
+            {
+                high = MathF.Max(high, cell[2]);
+            }
+        }
+
+        return high > 0 ? (high + .1f) / FieldCamera.FloorDepth : 0;
     }
 
     /// <summary>How much further south than its map position something at (x, z) stands, in cells.</summary>

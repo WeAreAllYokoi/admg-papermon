@@ -55,7 +55,7 @@ internal static class FlatGround
         ground.Put("MODE", new byte[places.Count]);
         ground.Put("META", Field.Describe(meta with
         {
-            TextureHeight = height, Pairs = [new PairUse(pair ?? meta.Primary, places.Count)], Pictures = [], Models = [], Feet = [],
+            TextureHeight = height, Pairs = [new PairUse(pair ?? meta.Primary, places.Count)], Pictures = [], Models = [], Feet = [], InFront = null,
         }));
         return new PlacedPiece(ground, [.. places.Select(i => new CellRect(i % width, i / width, i % width + 1, i / width + 1))]) { Flat = true };
     }

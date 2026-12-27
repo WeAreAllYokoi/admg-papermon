@@ -221,8 +221,10 @@ def foam(make, r):
         m = Mesh()
         n = max(16, round(r * 32))
         for i in range(n):
-            a, b, k = TAU * i / n, TAU * (i + 1) / n, r * (1.1 + 0.05 * (i % 3) / max(r, 0.5))
-            face = [ring(k, 0.03, a), ring(k, 0.03, b), ring(r * 0.94, 0.03, b), ring(r * 0.94, 0.03, a)]
+            a, b = TAU * i / n, TAU * (i + 1) / n
+            # neighbours share their corners, or the edge would have teeth
+            outer = [ring(r * (1.13 + 0.04 * math.sin(3 * at + 1)), 0.03, at) for at in (a, b)]
+            face = [*outer, ring(r * 0.94, 0.03, b), ring(r * 0.94, 0.03, a)]
             m.add(face, (0, 1, 0), FOAM, WHITE)
         v, i = m.arrays()
         return picture, [(np.concatenate([a, v]), np.concatenate([b, i + len(a)])) for a, b in made]
@@ -312,7 +314,6 @@ def makers(models):
         "Broad palm tree": palm(broad_palm_shape, 27, 42, 1.55),
         "Banana plant": solid([banana_shape], (0, 1.2, 0), (0, 42)),
         "Big-leaf plant": solid([big_leaf_shape], (0, -0.4, 0), (0, 28)),
-        "Hibiscus": solid([lump([(0, 0.3, 0, 0.88)], 0.06, (8, 18), 0.85)], (0, 0, 0)),
         "Round bush": as_papermon(models, (288, -0.452, 0.042, -0.432, 0.452, 0.911, 0.472)),
         "White rock in the sea": as_papermon(models, (676, -0.508, -0.025, -0.478, 0.508, 0.457, 0.478)),
         "Sprouts": cards,

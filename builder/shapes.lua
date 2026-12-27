@@ -41,7 +41,7 @@ function S.load(region)
     for _, name in ipairs(rule.also or {}) do S.things[name] = rule end
   end
   S.rocks, S.mends, S.treetops = read('rocks'), read('mends'), read('treetops')
-  S.unknown, S.halls = {}, read('halls')
+  S.unknown, S.halls, S.shifted = {}, read('halls'), {}
   S.halls.flat, S.halls.maps = S.halls.flat or {}, S.halls.maps or {}
   S.halls.trims, S.halls.rocky = S.halls.trims or {}, S.halls.rocky or {}
   S.halls.shown, S.halls.dry = S.halls.shown or {}, S.halls.dry or {}
@@ -49,7 +49,155 @@ end
 -- Towers and ruins the game calls caves are rooms, with floors and walls and no rock. So is a room it calls a town.
 function S.kinds(raw)
   for id, m in pairs(raw) do
+    if m.from then S.move(id, m) end
+    -- A mod's own map has its rows wherever it likes
+    if m.added then S.shifted[id] = true end
     if m.mapType == 4 and S.halls[m.pair:match('__(.+)$')] or S.halls.maps[id] then m.mapType = 8 end
+  end
+end
+
+-- Where a mod changed a map, what mends.lua, treetops.lua, plans.lua and halls.lua say of its places goes with their squares, to every place
+-- they went, and is left out for squares that are gone. A thing or a house also needs its own blocks there. Places past the map's edge stay as far past it.
+local PAST = 64
+-- For each square a changed map had, the places it has now: {x, y, how far it went east, how far south, whether it has another block}
+local function places(m)
+  local wide, deep, now = m.was, m.first and m.first.height or m.height, {}
+  for z = -PAST, m.height + PAST - 1 do for x = -PAST, m.width + PAST - 1 do
+    local u, v = min(max(x, 0), m.width - 1), min(max(z, 0), m.height - 1)
+    local from = m.from[v * m.width + u + 1]
+    if from > 0 then
+      local a, b = (from - 1) % wide, floor((from - 1) / wide)
+      -- Past an edge lies what was as far past it before, also where squares were added at that edge or taken off
+      if x ~= u then a = x < 0 and x or wide + x - m.width end
+      if z ~= v then b = z < 0 and z or deep + z - m.height end
+      local key = a .. ' ' .. b
+      now[key] = now[key] or {}
+      table.insert(now[key], {x, z, x - a, z - b, x == u and z == v and m.changed and m.changed[v * m.width + u + 1]})
+    end
+  end end
+  return now
+end
+local function copy(q, x0, z0, x1, z1)
+  local n = {}
+  for k, v in pairs(q) do n[k] = v end
+  n[1], n[2], n[3], n[4] = x0, z0, q[3] and x1, q[4] and z1
+  return n
+end
+-- The moves that most of a thing's squares made together, the shortest first
+local function moves(now, x0, z0, x1, z1)
+  local count, list = {}, {}
+  for z = z0, z1 do for x = x0, x1 do
+    for _, c in ipairs(now[x .. ' ' .. z] or {}) do if not c[5] then
+      local key = c[3] .. ' ' .. c[4]
+      if not count[key] then
+        count[key] = {n = 0, x = c[3], z = c[4]}
+        list[#list + 1] = count[key]
+      end
+      count[key].n = count[key].n + 1
+    end end
+  end end
+  local out = {}
+  for _, c in ipairs(list) do if c.n * 2 > (x1 - x0 + 1) * (z1 - z0 + 1) then out[#out + 1] = c end end
+  table.sort(out, function(a, b)
+    local p, q = abs(a.x) + abs(a.z), abs(b.x) + abs(b.z)
+    if p ~= q then return p < q end
+    return a.x < b.x or a.x == b.x and a.z < b.z
+  end)
+  return out
+end
+-- Whether one square made that move, with its block
+local function went(now, x, z, move)
+  for _, c in ipairs(now[x .. ' ' .. z] or {}) do if c[3] == move.x and c[4] == move.z and not c[5] then return true end end
+  return false
+end
+local function moved(now, list, one)
+  local out = {}
+  for _, q in ipairs(list) do
+    local x0, z0, x1, z1 = q[1], q[2], q[3] or q[1], q[4] or q[2]
+    if q.courses then
+      -- Its first row goes with most of that row's squares
+      local cliff, down, best = moved(now, q.courses), {}, 0
+      for _, p in ipairs(q.courses) do if p[2] <= q.courses.from and p[4] >= q.courses.from then for x = p[1], p[3] do
+        for _, c in ipairs(now[x .. ' ' .. q.courses.from] or {}) do down[c[4]] = (down[c[4]] or 0) + 1 end
+      end end end
+      for by, n in pairs(down) do if n > (down[best] or 0) or n == down[best] and by < best then best = by end end
+      cliff.from = q.courses.from + best
+      if #cliff > 0 then out[#out + 1] = {courses = cliff} end
+    -- These are one thing each
+    elseif one or q.row or q.thing or q.stairs or q.whole or q.foot and not q.level then
+      for _, c in ipairs(moves(now, x0, z0, x1, z1)) do out[#out + 1] = copy(q, x0 + c.x, z0 + c.z, x1 + c.x, z1 + c.z) end
+    else
+      local cells, order = {}, {}
+      for z = z0, z1 do for x = x0, x1 do
+        for _, c in ipairs(now[x .. ' ' .. z] or {}) do
+          -- A height is the ground's, whatever stands on it now. The rest is about the block.
+          if not (c[5] and (q.solid or q.free or q.perch or q.fall)) then
+            cells[c[1] .. ' ' .. c[2]] = true
+            order[#order + 1] = c
+          end
+        end
+      end end
+      table.sort(order, function(a, b) return a[2] < b[2] or a[2] == b[2] and a[1] < b[1] end)
+      for _, c in ipairs(order) do
+        local x, z = c[1], c[2]
+        if cells[x .. ' ' .. z] then
+          local right, low = x, z
+          while cells[right + 1 .. ' ' .. z] do right = right + 1 end
+          local function whole(row)
+            for u = x, right do if not cells[u .. ' ' .. row] then return false end end
+            return true
+          end
+          while whole(low + 1) do low = low + 1 end
+          for v = z, low do for u = x, right do cells[u .. ' ' .. v] = nil end end
+          local n = copy(q, x, z, right, low)
+          -- The cell it takes its picture from can be gone
+          local like = q.like and (now[q.like[1] .. ' ' .. q.like[2]] or {})[1]
+          n.like = like and {like[1], like[2]}
+          out[#out + 1] = n
+        end
+      end
+    end
+  end
+  return out
+end
+function S.move(id, m)
+  local now = places(m)
+  -- A place modelled whole needs most of every row where it was, with its own blocks. The black round it, block 0, can seem to come from anywhere.
+  local deep = m.first and m.first.height or m.height
+  S.shifted[id] = deep > m.height
+  for z = 0, min(deep, m.height) - 1 do
+    local stayed, all = 0, 0
+    for i = z * m.width + 1, (z + 1) * m.width do
+      local other = m.changed and m.changed[i]
+      if other or m.blocks[i] % 1024 ~= 0 then
+        stayed, all = stayed + (not other and floor((m.from[i] - 1) / m.was) == z and 1 or 0), all + 1
+      end
+    end
+    if stayed * 2 < all then S.shifted[id] = true end
+  end
+  if S.mends[id] then S.mends[id] = moved(now, S.mends[id]) end
+  if S.treetops[id] then S.treetops[id] = moved(now, S.treetops[id], true) end
+  local plans = {}
+  for _, p in ipairs(S.plans) do
+    if p.map ~= id then plans[#plans + 1] = p
+    else
+      local x, z = p.x - p.left, p.y - p.deep + 1
+      for _, c in ipairs(moves(now, x, z, x + p.wide - 1, p.y)) do
+        -- A house is known by its door
+        if went(now, p.x, p.y, c) and went(now, p.x, p.y - 1, c) then
+          local n = {}
+          for k, v in pairs(p) do n[k] = v end
+          n.x, n.y = p.x + c.x, p.y + c.z
+          plans[#plans + 1] = n
+        end
+      end
+    end
+  end
+  S.plans = plans
+  local rail = S.halls.rail and S.halls.rail[id]
+  if rail then
+    local c = moves(now, rail[3], rail[1], rail[4], rail[2])[1]
+    S.halls.rail[id] = c and {rail[1] + c.z, rail[2] + c.z, rail[3] + c.x, rail[4] + c.x, rail[5]}
   end
 end
 
@@ -740,12 +888,12 @@ function S.enter(id)
   for _, p in ipairs(S.models.pictures or {}) do
     if near[p.map] then
       local raw, rows = H.raw()[p.map], {}
-      for j = 1, p.deep do
+      for j, row in ipairs(p.rows) do
         rows[j] = {}
-        for i = 1, p.wide do
+        for i in ipairs(row) do
           rows[j][i] = OWN + plan.count
           plan.count = plan.count + 1
-          plan.sheets[plan.own][rows[j][i]] = {pair = raw.pair, mid = raw.blocks[(p.y + j - 1) * raw.width + p.x + i] % 1024, count = 0}
+          plan.sheets[plan.own][rows[j][i]] = {pair = raw.pair, mid = p.rows[j][i], count = 0}
         end
       end
       plan.pictures[p.name] = rows
@@ -1100,7 +1248,7 @@ function S.interior(m, g, room, F, P, module)
   end
   -- A place modelled whole
   local scene = S.scenes[g.def.midLayout.realPair:match('__(.+)$')]
-  if scene then return scene(m, g) end
+  if scene and not S.shifted[S.map()] then return scene(m, g) end
   return S.rooms.draw(m, g, room)
 end
 -- The floor of a house: the light boards that go with the green wall, or FireRed's

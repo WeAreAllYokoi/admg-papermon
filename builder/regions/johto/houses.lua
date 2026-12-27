@@ -463,10 +463,10 @@ function H.lighthouse(p, b)
 end
 
 -- Goldenrod's houses stand so close that the map hides parts of most of them. Each is put together from one of its kind that's whole:
--- its place on the map. The build keeps a copy of it on every map from where such a house can be seen.
+-- its blocks, row by row. The build keeps a copy of it on every map from where such a house can be seen.
 H.pictures = {
-  {name = 'goldenHouse', map = 'JO_GOLDENROD_CITY', x = 21, y = 26, wide = 4, deep = 4},
-  {name = 'goldenBlock', map = 'JO_GOLDENROD_CITY', x = 51, y = 6, wide = 5, deep = 6},
+  {name = 'goldenHouse', map = 'JO_GOLDENROD_CITY', rows = {{661, 662, 662, 663}, {669, 670, 670, 671}, {677, 678, 655, 679}, {672, 673, 675, 676}}},
+  {name = 'goldenBlock', map = 'JO_GOLDENROD_CITY', rows = {{641, 642, 642, 645, 646}, {648, 649, 649, 653, 654}, {656, 657, 658, 659, 660}, {664, 665, 666, 667, 668}, {664, 665, 666, 667, 668}, {672, 673, 674, 675, 676}}},
 }
 -- Runs along a wall: the picture's two ends, with its middle as often as needed between them
 local function runs(p, W, whole, step, draw)

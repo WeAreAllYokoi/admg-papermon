@@ -44,8 +44,15 @@ local function origin(id)
   local maps = H.maps()
   if not origins then
     origins = {}
+    -- Every map of the game keeps the place it had before mods changed a size or a connection
+    local first, raw, added = {}, H.raw(), {}
     local ids = {}
-    for k in pairs(maps) do ids[#ids + 1] = k end
+    for k, m in pairs(maps) do
+      local was = raw[k].first
+      first[k] = was and {connections = was.connections, midLayout = was} or m
+      local list = raw[k].added and added or ids
+      list[#list + 1] = k
+    end
     table.sort(ids, function(a, b)
       -- The region's first town leads, so its own origin is zero as in the original
       local x, y = a == H.root, b == H.root
@@ -55,8 +62,19 @@ local function origin(id)
     for _, k in ipairs(ids) do
       if not origins[k] then
         origins[k] = {0, 0}
-        for _, e in ipairs(H.Map.computeWorld(maps, k, 1000)) do origins[e.id] = origins[e.id] or {e.ox, e.oy} end
+        for _, e in ipairs(H.Map.computeWorld(first, k, 1000)) do origins[e.id] = origins[e.id] or {e.ox, e.oy} end
       end
+    end
+    -- A mod's own map takes its place from one it's connected to
+    table.sort(added)
+    for _, k in ipairs(added) do
+      local world = origins[k] and {} or H.Map.computeWorld(maps, k, 1000)
+      local x, y = 0, 0
+      for _, e in ipairs(world) do
+        if origins[e.id] then x, y = origins[e.id][1] - e.ox, origins[e.id][2] - e.oy break end
+      end
+      origins[k] = origins[k] or {x, y}
+      for _, e in ipairs(world) do origins[e.id] = origins[e.id] or {x + e.ox, y + e.oy} end
     end
   end
   return origins[id]

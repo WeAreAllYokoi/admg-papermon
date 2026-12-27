@@ -49,8 +49,10 @@ The marks are what makes the 3D right, because a flat picture doesn't say what s
   `{"x": 42, "y": 27, "w": 3, "h": 3, "what": "water"}`: the left end of its lip, its width, the rows it's drawn over,
   and `water` or `lava`.
 - `ramps`: slopes along the end of a cliff, square by square, as `[x, y, left, right]`: the heights of the square's left
-  and right edge.
-- `cave`: `true` for a cave. It gets the light of Papermon's caves, and needs no `Sea`. `ways_out` lists the points
+  and right edge. A slope's sides lean like the cliff's where the ground beside them is lower, so make it two rows
+  deep or more, and don't let characters walk on its front row: the ground there drops away under their feet.
+- `cave`: `true` for a cave. It gets the light of Papermon's caves, and needs no `Sea`. That light is blue, so rock
+  that's at least as blue as it's red is toned against it. `ways_out` lists the points
   where daylight comes in, as `[x, y]`: `[5.5, 29.5]` is the middle of a square. The light of
   a way out, lava, water or ice fades above a height of one square and is gone at two.
 - `changes_of_height`: stairs, as `[x, y, "stairs", "up"]`. The last word says which way they climb: `up`, `left` or
@@ -85,6 +87,11 @@ put its name in `LAYERS` in `ground.py`.
   left` and `top right`.
 - No cliff of their own: `floor`, and any name that starts with `stairs` or `cave mouth`.
 
+A hill's outer corners are rounded. Past the curve, the corner's square shows the lower ground beside it, or where two
+kinds of ground meet there, the one that's drawn under the cliff. If none of them is, it's plain ground from beside the
+corner. A corner stays square on a hill one square wide, at stairs, a slope or a fall, where the lower squares round it
+differ in height, and on the scene's own edge.
+
 Where only more cliff lies behind a tile, one from a picture called `<rock>_cliffs.png` takes its ground from
 `<rock>_floor.png` on the layer `Rock ground`. In that layer's pictures, `edge` in the file's name marks a border. A
 picture with `snow` in its name is never taken for water.
@@ -115,7 +122,7 @@ names the tree. A trunk has to be redder than it's green or blue.
 
 | File | What it has shapes for |
 |---|---|
-| `wild.py` | Wild land: great trees, palms, ferns, flower beds, water plants, cacti, snowy trees, rocks and beach finds |
+| `wild.py` | Wild land: great trees, palms, ferns, bushes, flower beds, water plants, cacti, snowy trees, rocks and beach finds |
 | `plants.py` | Other plants and rocks, benches, umbrellas and small things |
 | `falls.py` | Waterfalls and lava falls |
 | `rims.py` | The stones round a healing spring |

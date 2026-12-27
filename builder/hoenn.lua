@@ -34,6 +34,22 @@ end
 -- The tree a secret base can be in, two blocks wide and two high, stands where a round one would. `SECRET` has its lower left
 -- block, before and after a player makes a base there.
 local SECRET = {[0x026] = true, [0x036] = true}
+-- Islands under open sky that the game counts as indoors or underground
+local ISLANDS = {EM_BIRTH_ISLAND_EXTERIOR = true, EM_FARAWAY_ISLAND_ENTRANCE = true, EM_FARAWAY_ISLAND_INTERIOR = true, EM_NAVEL_ROCK_EXTERIOR = true,
+  EM_NAVEL_ROCK_TOP = true}
+-- Entrances to caves in a tileset's own rock, and the wall whose colours the arch round them has
+local CAVES = {general__lavaridge = {[0x25E] = 0x274}, general__fallarbor = {[0x261] = 0x265, [0x34F] = 0x269}, general__fortree = {[0x2AF] = 0x07C},
+  general__sootopolis = {[0x221] = 0x2E1}}
+-- The single trees in Mossdeep and on Birth Island, three blocks wide and three high: Papermon's tree again, larger. `root` has the block at
+-- the middle of the foot, and how far into it the trunk stands. The other blocks get the ground the tree hides, where
+-- the voxel mod doesn't put grass already.
+local BIG = {
+  general__mossdeep = {root = {[0x313] = .5}, [0x2F2] = 0x170, [0x2F3] = 0x170, [0x2F4] = 0x170},
+  general__dewford = {root = {[0x339] = .5, [0x33D] = 0}, [0x328] = 0x170, [0x329] = 0x170, [0x32A] = 0x170, [0x330] = 0x001, [0x331] = 0x001,
+    [0x332] = 0x001, [0x338] = 0x001, [0x339] = 0x001, [0x33A] = 0x001, [0x32B] = 0x001, [0x32C] = 0x001, [0x32D] = 0x001, [0x32E] = 0x1D8,
+    [0x333] = 0x001, [0x334] = 0x001, [0x335] = 0x001, [0x336] = 0x1E0, [0x33B] = 0x001, [0x33C] = 0x001, [0x33D] = 0x001, [0x33E] = 0x001,
+    [0x32F] = 0x1DA, [0x337] = 0x1E2, [0x33F] = 0x001, [0x340] = 0x001, [0x348] = 0x001, [0x350] = 0x001},
+}
 local TREES = {[0x01E] = 0x1D6, [0x01F] = 0x1D7, [0x026] = 0x1E6, [0x027] = 0x1E7, [0x036] = 0x1E6, [0x037] = 0x1E7,
   [0x040] = 0x00F, [0x1FC] = 0x1D4, [0x1FD] = 0x1D5, [0x1F3] = 0x1E6, [0x1F2] = 0x1E7, [0x1FE] = 0x0A1, [0x1FF] = 0x0A1, [0x1F6] = 0x170, [0x1F7] = 0x170}
 -- The rooms of Pokémon Centers, Marts and some houses have their corners cut off, with the slanted wall painted on their corner blocks.
@@ -198,6 +214,19 @@ local function voxels(folder)
   end
   -- What's changed in the text of its files as they're loaded
   local EXPOSE = {
+  -- A building's own model is looked for where the building stands, but on its own map only in the one place. A mod can have moved it.
+  ['lib/BuildingVoxels.lua'] = function(text)
+    return swap(text, [[  elseif m and m.map==mapId and matches(0,0) then
+   place(0,0)
+]], [[  elseif m and m.map==mapId and matches(0,0) then
+   place(0,0)
+  elseif m and m.map==mapId and anchor[1] and CHANGED(mapId) then
+   local a=anchor[1]
+   for _,c in pairs(cells)do
+    if c.mid==a[3] and not c.bldModel and matches(c.cx-a[1],c.cy-a[2]) then place(c.cx-a[1],c.cy-a[2]) end
+   end
+]])
+  end,
   -- The railing beside the white house at the top of Sootopolis: rock with a railing on it like the others, no house
   ['lib/Gen3Parapet.lua'] = function(text)
     return swap(text, ' -- the gate frame round the cave door', ' [0x255]={posts={{1,7,2,16,1,7}}},[0x25F]={posts={{1,7,0,16,1,7}}},[0x25C]={bars={{0,7}},posts={{1,7,0,2,1,7}},capR=true},\n -- the gate frame round the cave door')
@@ -288,11 +317,19 @@ local function voxels(folder)
     -- The Battle Frontier's flowers are a layer of their own, which it leaves on the lowest ground
     text = swap(text, 'local starts={#b.v,#b.rv,#b.pv,#b.wv,#leaf}', 'local starts={#b.v,#b.rv,#b.pv,#b.wv,#leaf,#b.cv}')
     text = swap(text, '  if walkCanopy then local cs=#b.cv;', '  Elevation.lift(b.cv,starts[6],base,setBack)\n  if walkCanopy then local cs=#b.cv;')
+    -- The doorway in the Fossil Maniac's Tunnel is cliff like the block beside it, with Papermon's arch in front of it. The map has no
+    -- heights, because the game counts it as a house, so `MOUTH` doesn't reach it.
+    text = swap(text, " if V.require('Gen3Rock').CAVES[def.id or ''] then\n", " for _,c in pairs(cells)do if c.pair=='general__fallarbor' and (c.mid==0x34F or c.mid==0x347) then\n"
+      .. "  local n=cells[(c.cx-1)..':'..c.cy];if n and n.shape and n.shape.kind=='cliff' then c.mid,c.collision,c.shape=0x269,7,setmetatable({},{__index=n.shape}) end end end\n"
+      .. " if V.require('Gen3Rock').CAVES[def.id or ''] then\n")
     -- The heights it sets for a ship's decks, a roof and the Battle Pyramid are written over again by the ones from before
     -- The Trick House's fourth puzzle and Trainer Hill's mazes have one level floor, whose low walls it takes for the edges of higher ground
     text, a = text:gsub("\n V%.require%('Gen3Blocks'%)%.restoreHeights%(cells%)\n", "\n if def and (def.id=='EM_ROUTE110_TRICK_HOUSE_PUZZLE4' or def.id:find('^EM_TRAINER_HILL_[1-4]F$')) then\n"
       .. "  cache.floorRegions=nil for _,c in pairs(cells)do c.base=0;c.floorHigh=nil;c.slope=nil;if c.floor then c.floor.height=0;c.floor.slope=nil end;if c.prop then c.prop.groundHeight=0 end end\n"
-      .. " elseif not (def and Decks.MAPS[def.id]) then V.require('Gen3Blocks').restoreHeights(cells) end\n")
+      .. " elseif not (def and Decks.MAPS[def.id]) then V.require('Gen3Blocks').restoreHeights(cells) end\n"
+      -- One block of this square's floor has elevation 0, and the voxel mod took it for a slope down to the corner behind it
+      .. " if def and def.id=='EM_BATTLE_PYRAMID_SQUARE08' then for _,c in pairs(cells)do if c.mid==0x28D then\n"
+      .. "  c.base=16;c.floorHigh=nil;c.slope=nil;local f=c.floor;if f then f.height=16;f.slope=nil;f.low=nil;f.high=nil end end end end\n")
     assert(a == 1, 'the voxel mod has changed: the decks')
     return text
   end,
@@ -313,7 +350,12 @@ local function voxels(folder)
         .. "   if own then return not own[math.floor(r*255+.5)*65536+math.floor(g*255+.5)*256+math.floor(b*255+.5)] end\n   if pal then\n    local c=cells")
     end,
     -- The room builder keeps its wallpaper to itself
-    ['lib/InteriorDiorama.lua'] = function(t) return (t:gsub('return M%s*$', 'M.wallpaper=texture\nreturn M\n')) end,
+    ['lib/InteriorDiorama.lua'] = function(t)
+      -- A side wall starts an eighth of a pixel early, so past an empty corner its last step was a wall that thin, with both of its posts
+      t = swap(t, "     if open and not l then l=a elseif not open and l then run(l,math.min(a,finish));l=nil end",
+        "     if open and not l then if a<finish-.5 then l=a end elseif not open and l then run(l,math.min(a,finish));l=nil end")
+      return (t:gsub('return M%s*$', 'M.wallpaper=texture\nreturn M\n'))
+    end,
     -- It makes a ball, such as the two on a Pokémon Center's counter, of bars that run from front to back, which draw each pixel of
     -- the picture out into a stripe. Here it's a round one that wears the picture on the side the camera sees.
     ['lib/Gen3Furniture.lua'] = function(t) return swap(t, 'Pixel.append(p,x,z,pixel,colours,source,box,sample)', 'Pixel.append(p,x,z,pixel,colours,source,box,sample,emit)') end,
@@ -416,6 +458,24 @@ local function voxels(folder)
     ['lib/Gen3TileShape.lua'] = function(t)
       return swap(t, 'if behavior==0x61 then', "if behavior==0x61 and not (mid==0x21C and tostring(secondary):find('sootopolis_gym')) then")
     end,
+    -- Mossdeep's trees overlap. The block with one tree's lower left and the next one's upper right doesn't start a tree: its mirror image
+    -- does. The voxel mod has the two the wrong way round, and doesn't know the blocks of a tree on a shoal or on sand.
+    ['lib/Gen3TreeStamps.lua'] = function(t)
+      t = swap(t, "[0x324]=true,[0x355]=true}", "[0x325]=true,[0x356]=true,[0x2F0]=true,[0x308]=true}")
+      t = swap(t, "[0x325]=true,[0x326]=true,[0x327]=true,[0x356]=true}", "[0x324]=true,[0x326]=true,[0x327]=true,[0x355]=true,[0x2F1]=true,[0x2F8]=true,[0x2F9]=true,"
+        .. "[0x309]=true,[0x310]=true,[0x311]=true}")
+      t = swap(t, "root=cluster.roots[mid] or false,ground=ground,", "root=cluster.roots[mid] or false,"
+        .. "ground=(mid<0x300 or mid==0x324 or mid==0x325) and 0x19E or mid<0x312 and 0x124 or ground,")
+      return swap(t, "function M.claim(cells)\n", [[
+function M.claim(cells)
+ -- Where trees overlap on grass or sand, the ground is that
+ for _,c in pairs(cells)do if c.secondary=='mossdeep' and (c.mid==0x324 or c.mid==0x325 or c.mid==0x355 or c.mid==0x356) and c.shape and c.shape.kind=='tree' then
+  for _,o in ipairs({{-1,0},{1,0},{0,-1},{0,1}})do local n=cells[(c.cx+o[1])..':'..(c.cy+o[2])]
+   if n and (n.mid>=0x31A and n.mid<=0x323 or n.mid==0x355 or n.mid==0x356) then c.shape.ground=0x001
+   elseif n and n.mid>=0x308 and n.mid<=0x311 then c.shape.ground=0x124 end end
+ end end
+]])
+    end,
     -- The game draws the crown of a palm in Fortree three blocks wide, on a trunk not much higher than the trees around
     ['lib/Gen3Fortree.lua'] = function(t)
       local count
@@ -447,9 +507,64 @@ local function voxels(folder)
   if m.mid==0x17A or m.mid==0x17C or m.mid==0x079 or m.mid==0x0A9 then return end end end
 ]])
     end,
+    -- The hills and the sky far below Navel Rock's top are flat ground, not rock as high as the top
+    ['lib/Gen3Cave.lua'] = function(t)
+      return swap(t, "   local pit,boulder=M.PIT[c.pair],M.BOULDER[c.pair]\n", [[
+   local pit,boulder=M.PIT[c.pair],M.BOULDER[c.pair]
+   if c.pair=='general__navel_rock' and cells['0:0'] and cells['0:0'].mid==0x33C then pit={[0x33C]=1,[0x343]=1,[0x344]=1,[0x345]=1,[0x346]=1,[0x347]=1,[0x34C]=1,[0x35B]=1,[0x35C]=1,[0x35D]=1,[0x363]=1,[0x365]=1} end
+]])
+    end,
     -- A boulder two blocks wide is taken off the ground, so that this is level there. It's put back as a round stone further on.
     ['lib/Gen3Blocks.lua'] = function(t)
       t = swap(t, "local forced=Rock.FACE_TILE[Rock.mapId or '']", "local forced=Rock.FACE_TILE[c.homeMap or Rock.mapId or '']")
+      -- A doorway in a map's top row has no block behind it, so its arch lay flat on the floor. It stands at the back, with rock over it up to
+      -- the walls beside it. The black wall round a cave comes 0.8 of a pixel into the map, so they stand one pixel in front of the edge.
+      t = swap(t, " local door=doorAt(c,nb)\n", [[
+ local door=doorAt(c,nb)
+ local wall=not nb[4] and nb[1] and nb[2] and nb[1].blocks and nb[2].blocks and nb[3] and not nb[3].blocks and faceMid(c,cells)==c.mid
+  and darkHole(c.ts,c.mid) and math.min(nb[1].base,nb[2].base)
+ if wall and wall>T+15.75 then
+  door=true
+  face(emit,fuv,M.SHADE[3],x,z+1,x+16,z+1,0,-1,T,T+16,nil,true)
+  if wall>T+16.25 then face(emit,M.ledgeFaceUV(c,cells,uvFor) or fuv,M.SHADE[3],x,z+1,x+16,z+1,0,-1,T+16,wall,nil,true) end
+ end
+]])
+      -- The rock of Navel Rock's top: the picture for the top of each block, and the one for its side. Its own has the hills or the sky in it
+      -- where the rock ends. Left to choose from what's nearby, the rock takes the hills' picture.
+      t = swap(t, "function M.ledgeFaceUV(", [[
+-- Meteor Falls' loose rocks, and the ends of its cliffs and ledges, have their own picture on top. The lower corners take the middle row,
+-- since theirs has the front of the rock in it. 0x219 is that front.
+M.POINTED={[0x28D]=0x28D,[0x28E]=0x28E,[0x295]=0x295,[0x296]=0x296,[0x29D]=0x295,[0x29E]=0x296,[0x219]=0x219}
+M.TOWER={}
+for top,list in pairs({[0x210]={0x210,0x350,0x358,0x370},[0x212]={0x212,0x352,0x35A,0x372},[0x218]={0x218},[0x21A]={0x21A},
+ [0x219]={0x219,0x393,0x394,0x39B,0x39C},[0x3C1]={0x3C1,0x3A3,0x3A4},[0x36C]={0x36C,0x3AB,0x3AC}}) do
+ for _,mid in ipairs(list) do M.TOWER[mid]={top,top>0x300 and top or 0x219} end
+end
+function M.ledgeFaceUV(]])
+      t = swap(t, "fuv=M.ledgeFaceUV(c,cells,uvFor) or fuv end -- a notched corner tile: the ridge's clean rock instead\n",
+        "fuv=M.ledgeFaceUV(c,cells,uvFor) or fuv end\n if tower then fuv=uvFor(c.ts,tower[2]) end\n")
+      -- The top of a rock takes the picture of what's nearby when its own has something dark or blue in it. In Seafloor Cavern's two rooms with a
+      -- current that put plain ground on the walls, and took the line off the edge of the ground above them (0x276). Block 0x286 is the foot of a wall,
+      -- with water in its picture, which showed above the sea too. 0x281 is the same rock without water.
+      t = swap(t, " local fm=faceMid(c,cells)\n local E=V.require('Gen3Elevation')", " local fm=faceMid(c,cells)\n"
+        .. " if c.pair=='general__pacifidlog' and (fm or c.mid)==0x286 then fm=0x281 end\n local E=V.require('Gen3Elevation')")
+      t = swap(t, " local uv=best and cropWater(ts,best,uvFor(ts,best)) or nil\n c[slot]=uv", " if best==0x286 and c.pair=='general__pacifidlog' then best=0x281 end\n"
+        -- These blocks have a shoal or the sea in them
+        .. " if best and best>=0x15E and best<=0x16F and c.pair:sub(1,9)=='general__' then best=lid and 0x071 or 0x079 end\n"
+        .. " local uv=best and cropWater(ts,best,uvFor(ts,best)) or nil\n c[slot]=uv")
+      t = swap(t, " if c.ts and c.mid and wet(c.ts,c.mid)>.005 then lid=lidUV0(c,cells,uvFor,c.mass and massStats(c.mass) or nil,true) or lid\n elseif c.floor and", [[
+ local cavern=c.pair=='general__pacifidlog' and c.shape.kind or nil
+ local tower=c.pair=='general__navel_rock' and cells['0:0'] and cells['0:0'].mid==0x33C and M.TOWER[c.mid]
+ local own=c.pair=='general__meteor_falls' and M.POINTED[c.mid]
+ if tower then lid=uvFor(c.ts,tower[1])
+ elseif own then lid=uvFor(c.ts,own)
+ elseif cavern and c.mid==0x276 then lid=uvFor(c.ts,c.mid)
+ elseif cavern and c.mid==0x286 then lid=uvFor(c.ts,0x281)
+ elseif c.ts and c.mid and wet(c.ts,c.mid)>.005 then lid=lidUV0(c,cells,uvFor,c.mass and massStats(c.mass) or nil,true) or lid
+ elseif cavern~='caveWall' and c.floor and]])
+      -- A boulder at the map's edge isn't let down to the sea behind it
+      t = swap(t, "     if nb and not (nb.shape and nb.shape.stoneMask) and ((nb.collision or 0)==0 or (nb.shape and nb.shape.kind=='water')) then",
+        "     if nb and nb.hmap and not (nb.shape and nb.shape.stoneMask) and ((nb.collision or 0)==0 or (nb.shape and nb.shape.kind=='water')) then")
       -- The end of Route 114's green rock that's level with the rest is plain rock on top, without the picture of a wall
       t = swap(t, "     if a and c.shape and c.shape.stoneMask then", [[
      if not a and c.pair=='general__fallarbor' and (c.mid==0x23A or c.mid==0x242) and (c.heightmapBase or 0)>0 then
@@ -473,6 +588,27 @@ local function voxels(folder)
    if whole then four.ground=other and other.ground;found[#found+1]=four end
   end
  end
+ -- A cave's entrance and the arch over it are wall like the blocks beside them. Papermon's own arch stands in front of it. The voxel mod
+ -- makes two flat steps of them, and the entrance is a slit that's open at the top.
+ local GREY={[0x079]=0x079,[0x091]=0x091}
+ local MOUTH={general__lavaridge={[0x25E]={0x256,0x274}},general__fallarbor={[0x261]={0x259,0x265},[0x34F]={0x347,0x269}},general__fortree={[0x2AF]={0x2A7}},
+  general__sootopolis={[0x221]={0x25B,0x2E1}}}
+ for _,c in pairs(cells)do local up,own=c.pair:sub(1,9)=='general__' and cells[key(c.cx,c.cy-1)],(MOUTH[c.pair] or {})[c.mid]
+  local front=cells[key(c.cx,c.cy+1)]
+  -- Where the height map has no rock, as on Route 131 once Sky Pillar is there, the entrance stays as it is
+  if up and front and (c.mid==0x0A7 and (up.mid==0x09F or up.mid==0x064) or own and up.mid==own[1]) and (c.base or 0)>(front.base or 0) then
+   local wall=own and own[2]
+   for _,q in ipairs({c,up})do
+    local n,o=cells[key(q.cx-1,q.cy)],cells[key(q.cx+1,q.cy)]
+    if not (n and n.shape and n.shape.kind=='cliff') then n=o end
+    if n and n.shape and n.shape.kind=='cliff' then
+     q.mid=wall or GREY[n.mid] or 0x07C;q.shape=setmetatable({},{__index=n.shape})
+     q.collision=7;q.object,q.objectTop,q.objectOwner=nil,nil,nil
+     if q.floor then local f={};for k,v in pairs(q.floor)do f[k]=v end;f.object=nil;q.floor=f end
+    elseif q.mid==0x256 then q.mid=0x274 end
+   end
+  end
+ end
  -- Lilycove's walls with a shoal beside them and sea behind are the plain walls
  for _,c in pairs(cells)do if c.pair=='general__lilycove' and (c.mid==0x1FA or c.mid==0x1FB) then c.mid=c.mid==0x1FA and 0x17A or 0x17C end end
  -- The lower blocks of a boulder in the sea are a bigger rock's corners too, with that rock beside or above them
@@ -491,9 +627,11 @@ local function voxels(folder)
  -- A wall beside the sea is drawn like any other wall of rock. The voxel mod puts half a block or a whole one on top of it,
  -- or on Routes 104 to 106 makes a round lump of each block. One that it can't build as an object of its own, as beside a boulder or
  -- in a long wall, it takes for a bank, lower or rounded off, though there's rock behind it.
+ local ROCK={[0x088]=1,[0x089]=1,[0x093]=1,[0x094]=1,[0x09B]=1,[0x09C]=1,[0x0B4]=1,[0x0BE]=1,[0x17A]=1,[0x17C]=1,[0x33E]=1}
+ for i=0x068,0x07D do ROCK[i]=1 end
  for _,c in pairs(cells)do local s=c.shape
  local behind=s and s.bank and (cells[key(c.cx+(c.mid==0x17A and 1 or -1),c.cy)] or {}).mid or 0
- if s and ((c.mid==0x17A or c.mid==0x17C) and (s.seaRock or s.reef or behind>=0x068 and behind<=0x07D) or (c.mid==0x182 or c.mid==0x184) and s.reef)
+ if s and ((c.mid==0x17A or c.mid==0x17C) and (s.seaRock or s.reef or ROCK[behind]) or (c.mid==0x182 or c.mid==0x184) and s.reef)
   and c.floor and not c.floor.object and c.collision==7 then
   c.shape={kind='cliff',height=32,ground=s.ground or 0x170,cap=0x071,side=0x079};c.object,c.objectTop,c.objectOwner=nil,nil,nil
  end end
@@ -537,6 +675,27 @@ local function voxels(folder)
  for _,c in pairs(cells)do if c.mid==0x194 and c.pair:sub(1,9)=='general__' then
   c.stone={0x194};c.mid=0x19E;c.shape={kind='flat',reviewedSurface=true};c.object,c.objectTop,c.objectOwner=nil,nil,nil
  end end
+ -- A shoal, and the corners and sides it ends in
+ local wides,SHOAL={},{[0x19E]=1,[0x23E]=1,[0x23F]=1,[0x24E]=1,[0x24F]=1,[0x25E]=1,[0x25F]=1,[0x246]=1,[0x247]=1}
+ -- A wider rock comes off the water or the shoal too
+ for _,c in pairs(cells)do if c.pair:sub(1,9)=='general__' then
+  local wide,deep,mids=V.wideRock(function(x,z)local q=cells[key(x,z)];return q and q.pair==c.pair and q.mid end,c.cx,c.cy)
+  if wide then
+   local water,shoal
+   for i=-1,wide do for j=-1,deep do local n=cells[key(c.cx+i,c.cy+j)]
+    if n and n.mid==0x170 and n.shape and n.shape.kind=='water' then water=n.shape elseif n and SHOAL[n.mid] then shoal=true end end end
+   if water or shoal then wides[#wides+1]={c,wide,deep,water,mids} end
+  end
+ end end
+ for _,r in ipairs(wides)do
+  local c,mids=r[1],r[5]
+  for j=0,r[3]-1 do for i=0,r[2]-1 do
+   local q=cells[key(c.cx+i,c.cy+j)]
+   local f={};for k,v in pairs(q.floor or {})do f[k]=v end;f.object=nil;q.floor=f;q.object,q.objectTop,q.objectOwner=nil,nil,nil
+   q.mid=r[4] and 0x170 or 0x19E;q.shape=r[4] or {kind='flat',reviewedSurface=true}
+  end end
+  c.stone=mids
+ end
  for _,four in ipairs(found)do
   four[1].stone={four[1].mid,four[2].mid,four[3].mid,four[4].mid}
   if four.long then four[3].stone,four.ground={four[3].mid,four[4].mid,four[5].mid,four[6].mid},0x19E end
@@ -555,6 +714,14 @@ local function voxels(folder)
     ['lib/Gen3Outdoor.lua'] = function(t) return swap(t, 'M.HEDGE_JOIN=6', 'M.HEDGE_JOIN=0') end,
     -- Blocks of Magma Hideout's ground and cliffs with a glint on them are no rocks
     ['data/gen3_emerald_auto.lua'] = function(t)
+      -- The hills and the sky below Navel Rock's top don't take the height of the rock beside them. Only its top has these blocks.
+      local first, last = t:find("%['navel_rock'%]={.-},\n  }")
+      local rock = t:sub(first, last)
+      for _, mid in ipairs({'0x33C,', '0x343,', '0x344,', '0x345,', '0x34C,', '0x35C,'}) do rock = swap(rock, mid, '') end
+      t = t:sub(1, first - 1) .. rock .. t:sub(last + 1)
+      -- The walls of Seafloor Cavern's two rooms with a current. The table has them as rock, which nothing reads from it, so they got no slopes.
+      t = swap(t, "  ['pacifidlog']={floor=0x263,\n", "  ['pacifidlog']={floor=0x263,\n   caveWall={0x275,0x277,0x278,0x27A,0x27D,0x27F,0x280,0x281,0x282,0x285,0x286,0x287,"
+        .. "0x288,0x289,0x28A,0x28D,0x28E,0x28F,0x290,0x292,0x297,0x29C,0x2C3,0x2C5},\n")
       local from = t:find("['sootopolis']={", 1, true)
       local head, town = t:sub(1, from - 1), t:sub(from)
       for _, mid in ipairs({'0x255,', '0x25F,'}) do town = swap(town, mid, '') end
@@ -774,6 +941,8 @@ local function voxels(folder)
   -- Papermon's camera looks down at this angle; a face with this shade is wound the way it faces already
   local lean = math.rad(90 - 48.68)
   E.PALM = isPalm
+  -- Whether a mod changed the blocks of this map
+  function E.CHANGED(id) return H.raw()[id] and H.raw()[id].from ~= nil end
   function E.LAB(top)
     -- The Weather Institute's walls are built like other rooms'
     if top < 0x250 then return top == 0x209 and top or 0x208, 0x20A end
@@ -926,6 +1095,8 @@ local function voxels(folder)
     -- makes them. And a bookshelf in the Fossil Maniac's house that is painted partly on the wall (`SHAPED`).
     local hidden = {}
     m.partitions, m.pines, m.stones, m.mounds, m.signs, m.secrets, m.vines, m.bridges, m.subs, m.flags = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+    m.big, m.mouths = {}, {}
+    local big = BIG[raw.pair]
     for i = 1, w * raw.height do
       local x, y, mid = (i - 1) % w, floor((i - 1) / w), bit.band(blocks[i], 0x3FF)
       if raw.pair == 'general__lavaridge' and mid == 0x2D8 then m.pines[#m.pines + 1] = {x, y} end
@@ -940,6 +1111,10 @@ local function voxels(folder)
         m.subs[#m.subs + 1] = {x = x, z = y}
         for j = 0, 2 do for a = 0, 3 do hidden[(y + j) * w + x + a] = Made.SUB_FLOOR end end
       end
+      if big and big[mid] then hidden[i - 1] = big[mid] end
+      if big and big.root[mid] then m.big[#m.big + 1] = {x + big.root[mid], y} end
+      local cave = raw.pair:sub(1, 9) == 'general__' and (mid == 0x0A7 and 0x07C or (CAVES[raw.pair] or {})[mid])
+      if cave then m.mouths[#m.mouths + 1] = {x, y, cave, mid} end
       -- The game's level 15: whoever comes keeps the level they had, on the bridge or below it
       if bit.rshift(blocks[i], 12) == 15 then m.bridges[#m.bridges + 1] = {x, y} end
       if SECRET[mid] and raw.pair:sub(1, 9) == 'general__' then m.secrets[#m.secrets + 1] = {x, y} end
@@ -1118,6 +1293,23 @@ WALLS.EM_BATTLE_FRONTIER_BATTLE_PALACE_LOBBY = {{0, 24, 5, 5}}
 WALLS.EM_BATTLE_FRONTIER_BATTLE_PYRAMID_LOBBY = {{0, 1, 4, 4}, {2, 2, 6, 6}, {3, 11, 4, 4}, {12, 12, 6, 6}, {13, 14, 4, 4}, y = 48, deck = true}
 WALLS.EM_BATTLE_FRONTIER_RANKING_HALL = {{3, 4, 7, 3}, {5, 11, 5, 3}, {12, 13, 7, 3}, {14, 18, 9, 3}, {19, 20, 7, 3}, {21, 22, 4, 3}, {23, 29, 3, 3},
   {30, 31, 4, 3}, {32, 33, 7, 3}, {34, 38, 9, 3}, {39, 40, 7, 3}, {41, 47, 5, 3}, {48, 49, 7, 3}}
+WALLS.EM_LILYCOVE_CITY_DEPARTMENT_STORE_ELEVATOR = {{0, 4, 3, 3}, clip = 8}
+WALLS.EM_SLATEPORT_CITY_OCEANIC_MUSEUM_1F = {{0, 19, 2, 2}}
+WALLS.EM_BATTLE_FRONTIER_BATTLE_TOWER_MULTI_CORRIDOR = {{0, 16, 2, 2}}
+WALLS.EM_TRADE_CENTER = {{0, 11, 3, 3}, clip = 8}
+WALLS.EM_BATTLE_COLOSSEUM_2P = {{0, 13, 3, 3}, clip = 8}
+WALLS.EM_BATTLE_COLOSSEUM_4P = WALLS.EM_BATTLE_COLOSSEUM_2P
+WALLS.EM_RECORD_CORNER = {{3, 16, 2, 2}}
+-- Rooms with an empty corner at the back, where the voxel mod's wall further in would hang at the very back: how many blocks high the picture of
+-- that wall is, or 0 where there is none
+local INNER = {EM_TRAINER_HILL_ENTRANCE = 1, EM_TRAINER_HILL_1F = 2, EM_TRAINER_HILL_2F = 2, EM_TRAINER_HILL_3F = 2, EM_TRAINER_HILL_4F = 2,
+  EM_MAUVILLE_CITY_GYM = 2, EM_PETALBURG_CITY_GYM = 2, EM_MT_PYRE_1F = 2, EM_ROUTE110_TRICK_HOUSE_CORRIDOR = 2,
+  EM_MOSSDEEP_CITY_GYM = 0, EM_BATTLE_FRONTIER_BATTLE_ARENA_CORRIDOR = 0, EM_SS_TIDAL_CORRIDOR = 0, EM_ABANDONED_SHIP_ROOMS_1F = 0,
+  EM_ABANDONED_SHIP_ROOMS2_B1F = 0, EM_ABANDONED_SHIP_HIDDEN_FLOOR_ROOMS = 0}
+-- Rooms whose pictures are black past their slanted corners: {how much of the first and last blocks is black too, how deep a corner is at the
+-- side, how much less for each pixel towards the middle}
+local SLANTED = {EM_TRADE_CENTER = {8, 8, .5}, EM_BATTLE_COLOSSEUM_2P = {8, 8, .5}, EM_BATTLE_COLOSSEUM_4P = {8, 8, .5}, EM_RECORD_CORNER = {8, 8, .5},
+  EM_UNION_ROOM = {0, 8, .5}, EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM = {0, 46, 1}}
 WALLS.EM_BATTLE_FRONTIER_LOUNGE1 = {{0, 8, 2, 2}, plain = {[1] = 0x3C5}}
 for _, who in ipairs({'SIDNEYS', 'PHOEBES', 'GLACIAS', 'DRAKES'}) do WALLS['EM_EVER_GRANDE_CITY_' .. who .. '_ROOM'] = {{0, 12, 3, 3}} end
 for n = 1, 5 do WALLS['EM_EVER_GRANDE_CITY_HALL' .. n] = {{0, 10, 3, 3}, y = 24} end
@@ -1131,8 +1323,24 @@ local voxel, own, cover, seats
 local AT_SEA = {}
 for _, mid in ipairs({0x150, 0x151, 0x158, 0x159, 0x172, 0x174, 0x175, 0x176, 0x17D, 0x17E}) do AT_SEA[mid] = true end
 -- Whole stretches of rock whose heights in the voxel mod's height map are a jumble: where they start, and each cell in the map's own words. A dot
--- leaves a cell as it is. Worked out from the blocks, which show where a wall goes up.
+-- leaves a cell as it is. Worked out from the blocks, which show where a wall goes up. A stretch that's only in one version of a map also has a
+-- cell and the block that has to be there.
 local TERRACES = {
+  -- The sea in the south-west is the one the western half has, not a block higher
+  EM_BATTLE_FRONTIER_OUTSIDE_EAST = {
+    {0, 28, [[
+      N1.5:3 N1.5:3 N1.5:3 N1.5:3 NEi1.5:3
+      N0:1.5 N0:1.5 N0:1.5 NEi0:1.5 E1.5:3
+      0 0 0 E0:1.5 E1.5:3
+      0 0 0 E0:1.5 E1.5:3
+      0 0 0 E0:1.5 E1.5:3
+      0 0 0 E0:1.5 E1.5:3
+      0 0 0 E0:1.5 NEo1.5:3 N1.5:3 N1.5:3 N1.5:3 N1.5:3 N1.5:3 N1.5:3
+      0 0 0 NEo0:1.5 N0:1.5 N0:1.5 N0:1.5 N0:1.5 N0:1.5 N0:1.5 N0:1.5
+      0 0 0 0 0 0 0 0 0 0 0
+      0 0 0 0 0 0 0 0 0 0 0
+      0 0 0 0 0 0 0 0 0 0 0]]},
+  },
   EM_EVER_GRANDE_CITY = {
     {22, 78, [[
       . 1 .
@@ -1174,6 +1382,35 @@ local TERRACES = {
       E0:1 1 2 2 W0:1]]},
   },
   EM_ROUTE105 = {
+    {30, 22, [[
+      . . . 1 1 .
+      . . 1 1 W0:1 .
+      . . E0:1 1 W0:1 .
+      . . E0:1 1 W0:1 .
+      . . E0:1 1 W0:1 .
+      . 1 1 1 W0:1 .
+      . E0:1 1 1 W0:1 .
+      . E0:1 1 1 W0:1 .
+      . E0:1 E1:2 W1:2 W0:1 .
+      . E0:1 E1:2 W1:2 W0:1 .
+      . E0:1 E1:2 W1:2 1 1
+      . E0:1 E1:2 W1:2 1 W0:1
+      . E0:1 E1:2 2 W1:2 W0:1
+      . E0:1 E1:2 2 W1:2 W0:1
+      1 1 E1:2 2 W1:2 W0:1
+      E0:1 1 E1:2 NWi1:2 1 W0:1
+      E0:1 E1:2 2 W1:2 NWi0:1 NWo0:1
+      E0:1 E1:2 2 W1:2 W0:1 .
+      E0:1 1 NEi1:2 W1:2 W0:1 .
+      NEo0:1 NEi0:1 E1:2 W1:2 W0:1 .
+      . E0:1 1 1 W0:1 .
+      . E0:1 1 NWi0:1 NWo0:1 .
+      . E0:1 1 W0:1 . .
+      . E0:1 1 W0:1 . .
+      . E0:1 NWi0:1 NWo0:1 . .
+      . E0:1 W0:1 . . .
+      . E0:1 W0:1 . . .
+      . NEo0:1 NWo0:1 . . .]]},
     {29, 7, [[
       . . . . . .
       . . 1 W0:1 . .
@@ -1241,6 +1478,10 @@ local TERRACES = {
       NEo0:1 N0:1 NWo0:1 .]]},
   },
   EM_ROUTE124 = {
+    {17, 5, [[
+      . 1 .
+      E0:1 NWi0:1 NWo0:1
+      NEo0:1 NWo0:1 .]]},
     {26, 15, [[
       1 1 1
       E0:1 1 W0:1
@@ -1386,6 +1627,21 @@ local TERRACES = {
       . 1 1 E1:2 2 2 2 2 2 2 2 2]]},
   },
   EM_ROUTE125 = {
+    {4, 36, [[
+      . 1 1 1 1 1 1 1 . . .
+      1 1 1 2 2 2 2 1 1 1 1
+      E0:1 1 1 E1:2 2 2 W1:2 1 1 1 W0:1
+      E0:1 1 1 NEo1:2 N1:2 N1:2 NWo1:2 1 1 1 W0:1]]},
+    {0, 17, [[
+      . . .
+      . . .
+      . 1 .
+      1 1 W0:1
+      1 1 W0:1
+      N0:1 N0:1 NWo0:1]]},
+    {4, 14, [[
+      . 1 1 .
+      NEo0:1 N0:1 N0:1 NWo0:1]]},
     {11, 11, [[
       1 1 1
       E0:1 1 W0:1
@@ -1459,6 +1715,41 @@ local TERRACES = {
       . NEo0:1 N0:1 N0:1 NWo0:1]]},
   },
   EM_ROUTE126 = {
+    {25, 6, [[
+      . 1 1 1 .
+      E0:1 1 1 1 W0:1
+      NEo0:1 NEi0:1 1 1 W0:1
+      . NEo0:1 N0:1 N0:1 NWo0:1]]},
+    {68, 0, [[
+      E0:1 1 2 2 2 2 2 3 3 3 3 3
+      E0:1 1 E1:2 2 2 2 3 3 3 3 3 3
+      E0:1 1 E1:2 2 2 2 E2:3 3 3 3 3 3
+      E0:1 1 E1:2 2 2 3 3 3 3 3 3 3
+      E0:1 1 E1:2 2 2 E2:3 3 3 3 3 3 3
+      E0:1 1 E1:2 2 2 E2:3 3 3 3 3 3 3
+      E0:1 1 NEo1:2 NEi1:2 2 E2:3 3 3 3 3 3 3
+      E0:1 1 1 E1:2 2 E2:3 3 3 3 3 3 3
+      NEo0:1 NEi0:1 1 E1:2 2 E2:3 3 3 3 3 3 3
+      . E0:1 1 E1:2 2 E2:3 3 3 3 3 3 NWi2:3
+      . E0:1 1 NEo1:2 NEi1:2 E2:3 3 3 3 3 3 W2:3
+      . E0:1 1 1 E1:2 NEo2:3 N2:3 NEi2:3 3 3 3 W2:3
+      . E0:1 1 1 E1:2 2 2 E2:3 3 3 NWi2:3 NWo2:3
+      . E0:1 1 1 E1:2 2 2 NEo2:3 N2:3 N2:3 NWo2:3 2
+      . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 2 2 2 2
+      . . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2
+      . . . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 2 2
+      . . . . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2
+      . . . . . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2
+      . . . . . . . E0:1 NEo1:2 N1:2 NEi1:2 2
+      . . . . . . . NEo0:1 N0:1 NEi0:1 NEo1:2 N1:2
+      . . . . . . . . . NEo0:1 N0:1 NEi0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . E0:1
+      . . . . . . . . . . . NEo0:1]]},
     {74, 22, [[
       1 1 1
       E0:1 1 W0:1
@@ -1471,6 +1762,37 @@ local TERRACES = {
       . . . . . NEo0:1 N0:1 N0:1 NWo0:1 . .]]},
   },
   EM_ROUTE128 = {
+    {91, 29, [[
+      1 1 1 1 1 1 1 1 . . . . . . . . . . . . .
+      E0:1 2 2 2 2 2 1 1 1 1 1 . . . . . . . . . .
+      E0:1 NEo1:2 NEi1:2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 . . .
+      NEo0:1 NEi0:1 NEo1:2 N1:2 NEi1:2 2 2 2 2 2 2 2 2 2 2 1 1 1 1 . .
+      . NEo0:1 N0:1 NEi0:1 NEo1:2 NEi1:2 2 2 2 2 2 2 2 2 2 2 2 1 1 1 1
+      . . . E0:1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 NEi1:2 2 2 2 2 NWi1:2 NWo1:2 1 NWi0:1 N0:1 NWo0:1
+      . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 NEi0:1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 1 NWi0:1 NWo0:1 . .
+      . . . . . . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . . .]]},
+    {19, 19, [[
+      . . 1 .
+      . E0:1 1 W0:1
+      . 1 1 W0:1
+      E0:1 1 1 W0:1
+      E0:1 2 2 W0:1
+      E0:1 E1:2 W1:2 W0:1
+      E0:1 1 1 W0:1
+      NEo0:1 NEi0:1 1 W0:1
+      . E0:1 1 W0:1
+      . E0:1 NWi0:1 NWo0:1
+      . NEo0:1 NWo0:1 .]]},
+    {24, 31, [[
+      . . . .
+      E0:1 W0:1 . .
+      E0:1 1 . .
+      E0:1 1 W0:1 .
+      E0:1 1 W0:1 .
+      NEo0:1 NEi0:1 W0:1 .
+      . E0:1 1 .
+      . NEo0:1 NEi0:1 W0:1
+      . . NEo0:1 NWo0:1]]},
     {51, 27, [[
       1 1 1
       NEo0:1 N0:1 NWo0:1]]},
@@ -1529,6 +1851,25 @@ local TERRACES = {
       . . . . . . . . . . . NEo0:1 N0:1 N0:1 NWo0:1 . . .]]},
   },
   EM_ROUTE129 = {
+    {30, 6, [[
+      . . .
+      E0:1 W0:1 .
+      E0:1 1 .
+      NEo0:1 NEi0:1 W0:1
+      . NEo0:1 NWo0:1]]},
+    {49, 11, [[
+      . . . . .
+      . . E0:1 1 .
+      . . E0:1 1 W0:1
+      . 1 1 1 W0:1
+      E0:1 1 1 NWi0:1 NWo0:1
+      E0:1 1 1 W0:1 .
+      E0:1 1 NWi0:1 NWo0:1 .
+      E0:1 1 W0:1 . .
+      NEo0:1 NEi0:1 W0:1 . .
+      . E0:1 1 . .
+      . NEo0:1 NEi0:1 W0:1 .
+      . . NEo0:1 NWo0:1 .]]},
     {8, 17, [[
       . 1 1 1 . . . . .
       NEo0:1 NEi0:1 1 1 1 . . . .
@@ -1644,6 +1985,25 @@ local TERRACES = {
       . . . NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 . .]]},
   },
   EM_ROUTE131 = {
+    {0, 31, [[
+      . . . . . . . . E0:1 1 W0:1 . . . . . NEo0:1 NEi0:1 1
+      1 1 1 1 1 . . . NEo0:1 N0:1 NWo0:1 . . . . . . NEo0:1 N0:1
+      1 1 1 1 1 1 1 . . . . . . . . . . . .
+      2 2 2 2 2 1 1 1 1 1 1 . . . . . . . .
+      2 2 2 2 2 2 2 2 1 1 1 1 1 . . . . . .
+      2 2 2 2 2 2 2 2 2 1 1 1 W0:1 1 . . . . .
+      2 2 2 2 2 2 2 2 2 2 2 2 W0:1 W0:1 1 1 . . .
+      2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 . .
+      2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 W1:2 1 .]]},
+    -- The rock with the way to Sky Pillar, in the version of the map that has it
+    {27, 0, [[
+      NEo0:1 NEi0:1 1 E1:2 NEo2:3 NEi2:3 3 o3 3 3 3 3 o3 3 3 W2:3 W1:2 1 W0:1
+      . NEo0:1 NEi0:1 NEo1:2 NEi1:2 E2:3 3 3 3 3 3 3 3 3 NWi2:3 NWo2:3 W1:2 NWi0:1 NWo0:1
+      . 0 E0:1 1 E1:2 NEo2:3 NEi2:3 3 3 3 o3 3 NWi2:3 N2:3 NWo2:3 2 W1:2 W0:1 0
+      0 0 E0:1 1 NEo1:2 NEi1:2 NEo2:3 NEi2:3 o3 3 3 NWi2:3 NWo2:3 2 NWi1:2 N1:2 NWo1:2 W0:1 0
+      0 0 NEo0:1 NEi0:1 1 NEo1:2 NEi1:2 NEo2:3 N2:3 N2:3 N2:3 NWo2:3 2 NWi1:2 NWo1:2 NWi0:1 N0:1 NWo0:1 0
+      0 0 0 NEo0:1 NEi0:1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 1 W0:1 0 0 0
+      0 0 0 0 NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 0 0 0]], {36, 6, 0x0A7}},
     {8, 30, [[
       1 1 1
       E0:1 1 W0:1
@@ -1684,6 +2044,15 @@ local TERRACES = {
       NEo0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1]]},
   },
   EM_ROUTE132 = {
+    {68, 32, [[
+      . . . . . . . . . . E0:1 1
+      . . . . . . . E0:1 1 1 1 1
+      . . . . . . E0:1.5 1.5 1.5 1.5 1.5 1.5
+      . . . . . E0:0.75 E0.75:1.5 E1.5:2 2 2 2 2
+      . . . . E0:0.75 E0.75:1.5 E1.5:2 2 2 2 2 2
+      . . E0:1.5 1.5 1.5 1.5 E1.5:2 2 2 2 2 2
+      . . E0:1.5 1.5 E1.5:2 2 2 2 2 2 2 2
+      0.5 E0.5:1 E1:1.5 1.5 E1.5:2 2 2 2 2 2 2 2]]},
     {75, 12, [[
       1 1 1 1
       NEo0:1 NEi0:1 1 W0:1
@@ -1705,6 +2074,160 @@ local TERRACES = {
       NEo0:1 N0:1 NWo0:1 .]]},
   },
   EM_ROUTE127 = {
+    {0, 0, [[
+      2 2 2 2 2 2 1 1 1 1 1 E1:2 2 NEo2:3 N2:3 N2:3 NEi2:3 3 W2:3 2 W1:2 1 W0:1 . .
+      3 3 2 2 2 2 2 1 1 1 1 NEo1:2 N1:2 N1:2 N1:2 NEi1:2 NEo2:3 N2:3 NWo2:3 NWi1:2 NWo1:2 NWi0:1 NWo0:1 . .
+      3 W2:3 2 2 2 2 W1:2 1 1 1 1 1 1 1 1 NEo1:2 N1:2 NEi1:2 2 W1:2 NWi0:1 NWo0:1 . . .
+      3 W2:3 2 2 2 2 W1:2 1 1 1 NWi0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NEi0:1 E1:2 2 W1:2 W0:1 . . . .
+      3 W2:3 2 2 2 2 W1:2 1 1 1 W0:1 . . . . . E0:1 NEo1:2 N1:2 NWo1:2 W0:1 . . . .
+      3 W2:3 2 2 2 NWi1:2 NWo1:2 1 NWi0:1 N0:1 NWo0:1 . . . . . NEo0:1 N0:1 NEi0:1 1 W0:1 . . . .
+      3 W2:3 2 2 2 W1:2 1 1 W0:1 . . . . . . . . . E0:1 1 W0:1 . . . .
+      3 W2:3 2 2 2 W1:2 1 1 W0:1 . . . . . . . . . E0:1 1 W0:1 . . . .
+      NWi2:3 NWo2:3 2 2 NWi1:2 NWo1:2 NWi0:1 N0:1 NWo0:1 . . . . . . . . . NEo0:1 N0:1 NWo0:1 . . . .
+      NWo2:3 2 2 NWi1:2 NWo1:2 1 W0:1 . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 1 W0:1 . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 1 W0:1 . . . . . . . . . . . . . . . . . .
+      2 2 NWi1:2 NWo1:2 1 1 W0:1 . . . . . . . . . . . . . . . . . .
+      2 2 W1:2 1 1 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . .
+      2 2 W1:2 1 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      NEi1:2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      E1:2 2 2 W1:2 1 W0:1 . . . . . . . . . . . . . . . . . . .
+      E1:2 2 NWi1:2 NWo1:2 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . .
+      E1:2 2 W1:2 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . .
+      E1:2 2 W1:2 W0:1 . . . . . . . . . . . . . . . . . . . . .
+      NEo1:2 NEi1:2 W1:2 W0:1 . . . . . . . . . . . . . . . . . . . . .
+      1 E1:2 W1:2 W0:1 . . . . . . . . . . . . . . . . . . . . .
+      1 NEo1:2 NWo1:2 W0:1 . . . . . . . . . . . . . . . . . . . . .
+      NEi0:1 1 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . . .
+      E0:1 1 W0:1 . . . . . . . . . . . . . . . . . . . . . .
+      E0:1 NWi0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . . . .
+      NEo0:1 NWo0:1 . . . . . . . . . . . . . . . . . . . . . . .]]},
+    {2, 49, [[
+      . . . . . . . . . . . . . . . .
+      . . . 1 W0:1 . . . . . . . . . . .
+      . . E0:1 1 W0:1 . . . . . . . . . . .
+      . . 1 1 W0:1 . . . . . . . . . . .
+      . E0:1 2 2 W0:1 . . . . . . . . . . .
+      . E0:1 E1:2 W1:2 W0:1 . . . . . . . . . . .
+      . 1 E1:2 W1:2 W0:1 . . . . . . . . . . .
+      E0:1 1 E1:2 W1:2 1 . . . . . . . . . . .
+      E0:1 1 E1:2 2 2 W0:1 . . . . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . . . . .
+      NEo0:1 NEi0:1 E1:2 2 W1:2 W0:1 . . . . . . . . . .
+      . E0:1 E1:2 2 W1:2 1 . . . . . . . . . .
+      . E0:1 NEo1:2 NEi1:2 W1:2 1 W0:1 . . . . . . . . .
+      . E0:1 1 E1:2 2 2 W0:1 . . . . . . . . .
+      . E0:1 1 E1:2 2 W1:2 1 . . . . . . . . .
+      . NEo0:1 NEi0:1 NEo1:2 NEi1:2 2 2 W0:1 . . . . . . . .
+      . . NEo0:1 NEi0:1 E1:2 2 W1:2 1 . . . . . . . .
+      . . . E0:1 E1:2 2 W1:2 1 W0:1 . . . 1 . . .
+      . . . E0:1 E1:2 2 2 2 W0:1 . . E0:1 1 W0:1 . .
+      . . . E0:1 NEo1:2 NEi1:2 2 W1:2 1 . . 1 1 W0:1 . .
+      . . . NEo0:1 NEi0:1 E1:2 2 W1:2 1 W0:1 E0:1 2 2 W0:1 . .
+      . . . . E0:1 E1:2 2 W1:2 1 W0:1 E0:1 E1:2 W1:2 W0:1 . .
+      . . . . E0:1 NEo1:2 NEi1:2 W1:2 1 W0:1 E0:1 E1:2 W1:2 W0:1 . .
+      . . . . E0:1 1 E1:2 2 2 1 1 E1:2 W1:2 W0:1 . .
+      . . . . NEo0:1 NEi0:1 NEo1:2 NEi1:2 2 2 1 E1:2 W1:2 1 . .
+      . . . . . E0:1 1 E1:2 2 2 2 E1:2 2 2 W0:1 .
+      . . . . . NEo0:1 NEi0:1 E1:2 2 2 2 2 2 W1:2 W0:1 .
+      . . . . . . E0:1 E1:2 2 2 2 2 2 W1:2 W0:1 .
+      . . . . . . E0:1 NEo1:2 N1:2 NEi1:2 2 2 2 W1:2 1 .
+      . . . . . . NEo0:1 N0:1 NEi0:1 E1:2 2 2 2 W1:2 1 W0:1]]},
+    {9, 57, [[
+      . 1 .
+      E0:1 1 W0:1
+      NEo0:1 N0:1 NWo0:1]]},
+    {16, 26, [[
+      . . . 1 . . . .
+      . . E0:1 1 W0:1 . . .
+      . . 1 1 W0:1 . . .
+      . E0:1 2 2 W0:1 . 1 .
+      . E0:1 E1:2 W1:2 W0:1 E0:1 1 W0:1
+      . 1 E1:2 W1:2 W0:1 NEo0:1 N0:1 NWo0:1
+      E0:1 1 E1:2 W1:2 1 . . .
+      E0:1 1 E1:2 2 2 W0:1 . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . .
+      NEo0:1 NEi0:1 NEo1:2 NEi1:2 W1:2 W0:1 . .
+      . E0:1 1 NEo1:2 NWo1:2 W0:1 . .
+      . E0:1 1 1 NWi0:1 NWo0:1 . .
+      . NEo0:1 NEi0:1 1 W0:1 . . .
+      . . E0:1 1 W0:1 . . .
+      . . E0:1 1 W0:1 . . .
+      . . E0:1 NWi0:1 NWo0:1 . . .
+      . . NEo0:1 NWo0:1 . . . .]]},
+    {20, 68, [[
+      . . 1 .
+      . E0:1 1 W0:1
+      . 1 1 W0:1
+      E0:1 1 1 W0:1
+      E0:1 1 1 W0:1
+      NEo0:1 NEi0:1 1 W0:1
+      . E0:1 1 W0:1
+      . E0:1 1 W0:1
+      . E0:1 NWi0:1 NWo0:1
+      . NEo0:1 NWo0:1 .]]},
+    {33, 2, [[
+      . . . . . . . . . . . 1 .
+      . . . . . . . . . . E0:1 1 W0:1
+      . . . . . . . . . . E0:1 1 W0:1
+      . . . . . . . . . . 1 1 W0:1
+      . . . . . . . . . 1 1 1 W0:1
+      . . . . . . . . E0:1 2 2 2 W0:1
+      . . . . . . . . 1 E1:2 2 W1:2 W0:1
+      . . . . . . . 1 2 2 2 W1:2 W0:1
+      . . . . . . E0:1 1 E1:2 2 NWi1:2 NWo1:2 W0:1
+      . . . . . . 1 1 NEo1:2 N1:2 NWo1:2 NWi0:1 NWo0:1
+      . . . . 1 1 1 1 1 NWi0:1 N0:1 NWo0:1 .
+      . . . E0:1 1 1 1 NWi0:1 N0:1 NWo0:1 . . .
+      . 1 1 1 1 1 1 W0:1 . . . . .
+      E0:1 1 2 2 2 1 1 W0:1 . . . . .
+      E0:1 2 2 2 W1:2 NWi0:1 N0:1 NWo0:1 . . . . .
+      E0:1 E1:2 2 2 W1:2 W0:1 . . . . . . .
+      E0:1 E1:2 2 NWi1:2 NWo1:2 W0:1 . . . . . . .
+      E0:1 E1:2 2 W1:2 NWi0:1 NWo0:1 . . . . . . .
+      E0:1 NEo1:2 NEi1:2 W1:2 W0:1 . . . . . . . .
+      E0:1 1 NEo1:2 NWo1:2 W0:1 . . . . . . . .
+      E0:1 1 1 NWi0:1 NWo0:1 . . . . . . . .
+      NEo0:1 NEi0:1 1 W0:1 . . . . . . . . .
+      . E0:1 1 W0:1 . . . . . . . . .
+      . E0:1 NWi0:1 NWo0:1 . . . . . . . . .
+      . E0:1 W0:1 . . . . . . . . . .
+      . E0:1 W0:1 . . . . . . . . . .
+      . NEo0:1 NWo0:1 . . . . . . . . . .]]},
+    {41, 29, [[
+      . . . 1 .
+      . . E0:1 1 W0:1
+      . . 1 1 W0:1
+      . E0:1 2 2 W0:1
+      . 1 E1:2 W1:2 W0:1
+      E0:1 1 NEo1:2 NWo1:2 W0:1
+      E0:1 1 1 NWi0:1 NWo0:1
+      NEo0:1 NEi0:1 1 W0:1 .
+      . E0:1 NWi0:1 NWo0:1 .
+      . NEo0:1 NWo0:1 . .]]},
+    {42, 64, [[
+      . . . 1 . . . . . . . . .
+      . . E0:1 1 W0:1 . . . . . . . .
+      . . 1 1 W0:1 . . . . . . . .
+      . E0:1 2 2 W0:1 . . . . . . . .
+      . E0:1 E1:2 W1:2 W0:1 . . . . . . . .
+      . 1 E1:2 W1:2 W0:1 . . . . . . . .
+      E0:1 1 E1:2 W1:2 1 . . . . . . . .
+      E0:1 1 E1:2 2 2 W0:1 . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . .
+      E0:1 1 E1:2 2 W1:2 W0:1 . . . . . . .
+      NEo0:1 NEi0:1 E1:2 2 W1:2 W0:1 . . . . . . .
+      . E0:1 NEo1:2 NEi1:2 W1:2 1 . . . . . . .
+      . E0:1 1 E1:2 2 2 1 1 . . . . .
+      . NEo0:1 NEi0:1 E1:2 2 W1:2 1 1 1 1 1 1 .]]},
     {70, 34, [[
       1 1 1
       NEo0:1 NEi0:1 W0:1
@@ -1722,9 +2245,138 @@ local TERRACES = {
       NEo0:1 N0:1 NWo0:1 .]]},
   },
 }
+-- The voxel mod has no heights for these islands, and guesses. They're worked out here from the islands' blocks, which show where a wall goes
+-- up. The outermost wall in the east of Faraway Island is two blocks high: the game draws four steps there and five on the other sides.
+-- Birth Island's sides rise two or three blocks in one, since the game draws fewer walls there than in front. Each step of Navel Rock's
+-- cave is two blocks high, so that it stands out from the rock around it.
+local HEIGHTS = {
+  EM_FARAWAY_ISLAND_ENTRANCE = {34, 46, [[
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 5 5 5 o5 o5 5 5 5 5 5 5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 5 5 5 5 o5 5 5 5 5 5 5 5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 5 5 5 o5 o5 o5 o5 o5 5 5 5 o5 5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 5 5 o5 o5 o5 o5 o5 o5 o5 5 5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 o5 o5 o5 o5 5 5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 o5 o5 5 o5 5 5 o5 o5 o5 o5 o5 o5 o5 5 5 o5 o5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 o5 5 5 5 o5 o5 o5 5 o5 o5 o5 o5 o5 o5 5 5 o5 o5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 E4:5 o5 o5 5 5 5 o5 o5 o5 o5 o5 5 o5 5 5 o5 o5 5 5 o5 o5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 E3:4 NEo4:5 NEi4:5 o5 5 5 o5 o5 o5 5 o5 o5 o5 5 5 5 o5 5 5 o5 o5 o5 o5 5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 NEo3:4 NEi3:4 E4:5 o5 o5 5 o5 o5 5 5 o5 5 o5 5 5 5 o5 5 o5 o5 o5 5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 E4:5 o5 o5 o5 o5 5 5 5 5 5 o5 o5 5 5 5 o5 o5 o5 o5 o5 o5 o5 5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 E4:5 o5 o5 o5 o5 o5 o5 5 o5 5 o5 o5 o5 5 o5 o5 o5 o5 o5 o5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 E4:5 o5 o5 5 o5 o5 o5 o5 o5 5 5 5 o5 o5 o5 o5 5 o5 o5 5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 E4:5 o5 o5 5 5 5 5 o5 5 o5 o5 o5 5 o5 o5 5 5 o5 o5 5 o5 o5 o5 W4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 NEo4:5 NEi4:5 o5 5 o5 o5 o5 5 5 o5 o5 o5 o5 5 5 5 o5 NWi4:5 N4:5 N4:5 N4:5 N4:5 N4:5 NWo4:5 W3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 E3:4 4 NEo4:5 NEi4:5 5 o5 o5 o5 o5 NWi4:5 N4:5 N4:5 NEi4:5 o5 W4:5 N4:5 N4:5 o5 W4:5 NWi3:4 N3:4 N3:4 N3:4 N3:4 N3:4 NWo3:4 W2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 NEo3:4 N3:4 NEi3:4 NEo4:5 sN4:5 N4:5 NEi4:5 o5 o5 W4:5 4 4 NEo4:5 N4:5 NWo4:5 4 E4:5 o5 W4:5 W3:4 3 NWi2:3 N2:3 N2:3 N2:3 N2:3 NWo2:3 W0:2 0
+    0 E0:1 E1:2 E2:3 3 3 3 E3:4 4 4 4 E4:5 o5 NWi4:5 NWo4:5 NWi3:4 N3:4 N3:4 N3:4 N3:4 NEi3:4 NEo4:5 N4:5 NWo4:5 W3:4 NWi2:3 NWo2:3 NWi1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 0
+    0 E0:1 E1:2 NEo2:3 NEi2:3 3 3 NEo3:4 N3:4 NEi3:4 4 E4:5 o5 W4:5 NWi3:4 NWo3:4 3 3 3 3 NEo3:4 N3:4 NEi3:4 4 W3:4 W2:3 2 W1:2 NWi0:1 N0:1 N0:1 N0:1 N0:1 0
+    0 E0:1 E1:2 2 E2:3 3 3 3 3 E3:4 4 E4:5 NWi4:5 NWo4:5 W3:4 3 3 3 3 NWi2:3 N2:3 NEi2:3 NEo3:4 NEi3:4 W3:4 W2:3 NWi1:2 NWo1:2 W0:1 0 0 0 0 0
+    0 E0:1 E1:2 2 NEo2:3 N2:3 NEi2:3 3 3 E3:4 4 E4:5 W4:5 o4 W3:4 3 NWi2:3 sN2:3 NEi2:3 W2:3 2 NEo2:3 NEi2:3 NEo3:4 NWo3:4 W2:3 W1:2 1 W0:1 0 0 0 0 0
+    0 E0:1 E1:2 2 2 2 E2:3 3 3 E3:4 4 E4:5 W4:5 NWi3:4 NWo3:4 3 W2:3 2 E2:3 W2:3 2 2 E2:3 3 o3 W2:3 W1:2 NWi0:1 NWo0:1 0 0 0 0 0
+    0 E0:1 NEo1:2 sN1:2 NEi1:2 2 E2:3 3 3 E3:4 4 E4:5 W4:5 W3:4 3 3 W2:3 2 E2:3 W2:3 2 2 NEo2:3 NEi2:3 3 W2:3 W1:2 W0:1 0 0 0 o0 o0 0
+    0 E0:1 1 1 E1:2 2 E2:3 3 3 E3:4 4 NEo4:5 NWo4:5 W3:4 3 3 W2:3 2 E2:3 W2:3 2 2 2 NEo2:3 NEi2:3 W2:3 W1:2 W0:1 0 0 0 o0 o0 0
+    0 E0:1 1 1 E1:2 2 E2:3 3 3 E3:4 4 4 NWi3:4 NWo3:4 3 NWi2:3 NWo2:3 2 E2:3 W2:3 2 2 2 2 NEo2:3 NWo2:3 W1:2 W0:1 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 E2:3 3 3 E3:4 4 4 W3:4 3 3 W2:3 2 2 E2:3 W2:3 2 NWi1:2 NEi1:2 2 NWi1:2 N1:2 NWo1:2 W0:1 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 E2:3 3 3 E3:4 4 4 W3:4 3 3 W2:3 2 2 NEo2:3 NWo2:3 2 W1:2 NEo1:2 N1:2 NWo1:2 1 NWi0:1 NWo0:1 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 NEo2:3 NEi2:3 3 E3:4 NWi3:4 sN3:4 NWo3:4 3 NWi2:3 NWo2:3 2 2 2 NWi1:2 N1:2 NWo1:2 1 NWi0:1 N0:1 N0:1 NWo0:1 0 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 2 E2:3 3 E3:4 W3:4 3 3 3 W2:3 2 2 2 2 W1:2 NWi0:1 N0:1 N0:1 NWo0:1 0 0 0 0 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 2 NEo2:3 NEi2:3 NEo3:4 NWo3:4 3 NWi2:3 N2:3 NWo2:3 2 2 2 NWi1:2 NWo1:2 W0:1 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 E0:1 1 1 E1:2 2 2 2 NEo2:3 NEi2:3 NWi2:3 N2:3 NWo2:3 2 2 2 2 2 W1:2 NWi0:1 NWo0:1 0 0 0 0 0 0 0 0 0 0 1 1 1
+    0 E0:1 1 o1 NEo1:2 N1:2 NEi1:2 2 2 NEo2:3 NWo2:3 2 2 2 2 2 2 2 W1:2 W0:1 0 0 0 0 0 0 0 0 0 0 0 E0:1 o1 o1
+    0 E0:1 1 1 1 1 NEo1:2 NEi1:2 2 2 2 2 2 2 2 2 2 2 W1:2 W0:1 0 0 0 0 o0 o0 0 0 0 0 0 E0:1 o1 o1
+    0 E0:1 1 1 1 1 1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 sN1:2 sN1:2 N1:2 NWo1:2 W0:1 0 0 0 0 o0 o0 0 0 0 0 0 E0:1 o1 o1
+    0 E0:1 1 1 NWi0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 o1 o1 o1 o1 N0:1 NWo0:1 0 0 0 0 0 0 0 0 o0 o0 0 E0:1 o1 o1
+    0 E0:1 1 NWi0:1 NWo0:1 0 o0 o0 0 0 0 0 0 0 o1 o1 o1 o1 0 0 0 0 0 0 0 0 0 0 o0 o0 0 E0:1 o1 o1
+    0 E0:1 1 W0:1 0 0 o0 o0 0 0 o1 o1 o1 o1 o1 o1 o1 o1 0 0 0 0 0 0 0 0 0 0 0 0 0 E0:1 o1 o1
+    0 NEo0:1 N0:1 NWo0:1 0 o0 o0 0 0 0 o1 o1 o1 o1 o1 o1 o1 o1 0 0 0 0 0 0 0 0 0 0 0 0 0 E0:1 o1 o1
+    0 o0 o0 0 0 o0 o0 0 0 0 o0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 E0:1 o1 o1
+    0 o0 o0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 NEo0:1 N0:1 N0:1
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 0
+    0 0 0 0 0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]]},
+  EM_BIRTH_ISLAND_EXTERIOR = {30, 30, [[
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 SEo0:3 o3 o3 o3 SWo0:3 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 SEo0:1 E1:3 o3 o3 o3 W1:3 SWo0:1 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 SEo0:3 3 3 3 3 3 3 3 SWo0:3 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 SEo0:3 3 3 3 3 3 3 3 3 3 SWo0:3 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 SEo0:1 E1:3 3 3 3 3 3 3 3 3 3 W1:3 SWo0:1 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 SEo0:3 3 3 3 3 3 3 3 3 3 3 3 3 3 SWo0:3 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 SEo0:1 E1:3 3 3 3 3 3 3 3 3 3 3 3 3 3 W1:3 SWo0:1 0 0 0 0 0 0
+    0 0 0 0 0 0 SEo0:1 SEo1:3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 SWo1:3 SWo0:1 0 0 0 0 0
+    0 0 0 0 0 SEo0:1 SEo1:2 E2:3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 SWo1:3 SWo0:1 0 0 0 0
+    0 0 0 0 SEo0:1 SEo1:3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 W2:3 W1:2 SWo0:1 0 0 0
+    0 0 0 SEo0:1 SEo1:2 E2:3 3 o3 o3 o3 o3 3 3 3 3 3 3 3 3 3 o3 o3 o3 o3 3 SWo2:3 SWo1:2 SWo0:1 0 0
+    0 0 SEo0:1 SEo1:2 2 E2:3 3 o3 o3 o3 o3 3 3 3 3 3 3 3 3 3 o3 o3 o3 o3 3 W2:3 2 SWo1:2 SWo0:1 0
+    0 0 E0:1 E1:2 SEo2:3 3 3 o3 o3 o3 o3 3 3 3 3 3 3 3 3 3 o3 o3 o3 o3 3 3 SWo2:3 W1:2 W0:1 0
+    0 0 E0:1 E1:2 NEo2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 sN2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 N2:3 NWo2:3 W1:2 W0:1 0
+    0 0 E0:1 NEo1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 sN1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NWo1:2 W0:1 0
+    0 0 NEo0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 sN0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]]},
+  EM_NAVEL_ROCK_EXTERIOR = {21, 24, [[
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 o0 o0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 o0 o0 0 SEo0:2 2 2 2 2 2 2 2 2 2 SWo0:2 0 0 0 0 0
+    0 0 0 0 SEo0:1 2 NWi1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 N1:2 NEi1:2 2 SWo0:1 0 0 0 0
+    0 0 0 SEo0:1 E1:2 NWi1:2 NWo1:2 1 1 1 1 1 1 1 NEo1:2 NEi1:2 W1:2 SWo0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 1 1 SEo1:5 5 5 5 SWo1:5 1 o1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 o1 SEo1:3 E3:5 5 5 5 W3:5 SWo1:3 1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 1 E1:3 E3:5 5 5 5 W3:5 W1:3 1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 1 E1:3 NEo3:5 NEi3:5 5 NWi3:5 NWo3:5 W1:3 1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 W1:2 o1 NEo1:3 NEi1:3 NEo3:5 N3:5 NWo3:5 NWi1:3 NWo1:3 1 E1:2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 E1:2 2 SWo1:2 1 NEo1:3 N1:3 N1:3 N1:3 NWo1:3 o1 SEo1:2 2 W1:2 W0:1 0 0 0
+    0 0 0 E0:1 NEo1:2 NEi1:2 2 SWo1:2 1 1 1 1 1 SEo1:2 2 NWi1:2 NWo1:2 W0:1 0 0 0
+    0 0 0 NEo0:1 NEi0:1 NEo1:2 N1:2 NWo1:2 1 1 1 1 1 NEo1:2 N1:2 NWo1:2 NWi0:1 NWo0:1 0 0 0
+    0 0 0 0 NEo0:1 N0:1 N0:1 N0:1 N0:1 sN0:1 sN0:1 sN0:1 N0:1 N0:1 N0:1 N0:1 NWo0:1 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 o0 o0 0 0 0
+    0 0 0 0 o0 o0 0 0 0 0 0 0 0 o0 o0 0 o0 o0 0 0 0
+    0 0 0 0 o0 o0 0 0 0 0 0 0 0 o0 o0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0 0
+    0 0 0 0 o0 o0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0
+    0 0 0 0 o0 o0 0 o0 o0 o0 o0 o0 o0 o0 0 o0 o0 0 0 0 0
+    0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 o0 o0 0 0 0 0
+    0 0 0 0 0 0 0 o0 o0 o0 o0 o0 o0 o0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]]},
+}
 -- Places where the voxel mod's height map isn't what the game draws: a cell and how high it is, in the map's own words (a level, or the way a
 -- slope rises, from and to)
 local LEVELS = {
+  -- The wall round a doorway goes on over it
+  EM_MAGMA_HIDEOUT_2F_3R = {{16, 0, '11'}, {16, 1, 'N10:11'}, {37, 18, 'E1:2'}},
+  -- Two pointed rocks have both halves at one height, above the ground behind them, and a block of rock is higher than the ground on every side of it
+  EM_METEOR_FALLS_1F_2R = {{9, 14, 'E2:3'}, {10, 14, 'W2:3'}, {11, 18, 'W0:1'}, {15, 15, 'E1:2'}, {15, 16, 'E1:2'}, {15, 17, 'E1:2'}, {16, 15, '2'}, {17, 15, '2'}, {16, 16, '2'}, {17, 16, '2'}, {16, 17, '2'}, {17, 17, '2'}, {15, 18, 'NEo1:2'}, {16, 18, 'N1:2'}, {17, 18, 'N1:2'}, {18, 18, 'NWo1:2'}},
+  -- The island's rock is two blocks high with the sea round it at its foot, and the south shore is one
+  EM_SEAFLOOR_CAVERN_ROOM6 = {{12, 9, '0'}, {13, 9, '0'}, {14, 9, '0'}, {15, 9, '0'}, {16, 9, '0'}, {17, 9, '0'}, {13, 10, '0'}, {14, 10, '0'}, {12, 7, 'NEo1:2'},
+    {13, 7, 'N1:2'}, {15, 7, 'N1:2'}, {16, 7, 'NWo1:2'}, {11, 8, 'NEo0:1'}, {12, 8, 'N0:1'}, {13, 8, 'N0:1'}, {15, 8, 'N0:1'}, {16, 8, 'N0:1'},
+    {17, 8, 'NWo0:1'}, {20, 19, '1'}, {21, 19, '1'}, {22, 19, '1'}, {23, 19, '1'}, {13, 20, 'E0:1'}, {14, 20, '1'}, {18, 20, '1'},
+    {19, 20, '1'}, {20, 20, '1'}, {21, 20, '1'}, {22, 20, '1'}, {23, 20, '1'}, {0, 21, '1'}, {1, 21, '1'}, {2, 21, '1'}, {3, 21, '1'},
+    {4, 21, '1'}, {5, 21, '1'}, {6, 21, '1'}, {7, 21, '1'}, {8, 21, '1'}, {14, 21, '1'}, {15, 21, '1'}, {16, 21, '1'}, {17, 21, '1'},
+    {18, 21, '1'}, {19, 21, '1'}, {20, 21, '1'}, {21, 21, '1'}, {22, 21, '1'}, {23, 21, '1'}, {0, 22, '1'}, {1, 22, '1'}, {2, 22, '1'},
+    {3, 22, '1'}, {4, 22, '1'}, {5, 22, '1'}, {6, 22, '1'}, {7, 22, '1'}, {8, 22, '1'}, {9, 22, '1'}, {10, 22, '1'}, {11, 22, '1'},
+    {12, 22, '1'}, {13, 22, '1'}, {14, 22, '1'}, {15, 22, '1'}, {16, 22, '1'}, {17, 22, '1'}, {18, 22, '1'}, {19, 22, '1'}, {20, 22, '1'},
+    {21, 22, '1'}, {22, 22, '1'}, {23, 22, '1'}},
+  -- The ledge beside the way out is one block high, and two ends of the cliffs are corners
+  EM_SEAFLOOR_CAVERN_ROOM7 = {{0, 19, 'W1:2'}, {1, 19, '1'}, {0, 20, 'W1:2'}, {1, 20, '1'}, {0, 21, 'W1:2'}, {1, 21, '1'}, {2, 22, 'NWo0:1'}, {12, 3, 'NEo0:1'}},
+  -- The rock in front of the way out is one block high, as in many other caves. As high as the walls beside it, it hid half the room
+  EM_SKY_PILLAR_ENTRANCE = {{1, 17, '1'}, {2, 17, '1'}, {3, 17, '1'}, {4, 17, '1'}, {5, 17, '1'}, {6, 17, 'o1'}, {7, 17, '1'}, {8, 17, '1'}, {9, 17, '1'}, {10, 17, '1'}, {11, 17, '1'}, {12, 17, '1'}},
+  EM_MAGMA_HIDEOUT_3F_1R = {{21, 8, 'N4:5'}, {21, 9, 'N3:4'}},
+  EM_MAGMA_HIDEOUT_4F = {{46, 6, 'N6:7'}, {46, 7, 'N5:6'}},
   -- Boulders stand on level ground, and the slopes beside four of them are whole
   EM_MAGMA_HIDEOUT_1F = {{32, 6, '2'}, {33, 6, '2'}, {32, 7, '2'}, {33, 7, '2'}, {29, 14, '2'}, {30, 14, '2'}, {29, 15, '2'}, {30, 15, '2'},
     {7, 25, '2'}, {8, 25, '2'}, {7, 26, '2'}, {8, 26, '2'}, {13, 25, '2'}, {14, 25, '2'}, {13, 26, '2'}, {14, 26, '2'},
@@ -1760,7 +2412,7 @@ local LEVELS = {
     {23, 3, '20'}, {24, 3, '20'}, {23, 4, '20'}, {24, 4, '20'},
     {15, 6, '20'}, {16, 6, '20'}, {15, 7, '20'}, {16, 7, '20'},
     {23, 6, '20'}, {24, 6, '20'}, {23, 7, '20'}, {24, 7, '20'}},
-  EM_ROUTE125 = {{45, 15, '0'}, {46, 15, '0'}, {45, 16, '0'}, {46, 16, '0'},
+  EM_ROUTE125 = {{18, 5, '0'}, {17, 9, '0'}, {16, 11, '0'}, {45, 15, '0'}, {46, 15, '0'}, {45, 16, '0'}, {46, 16, '0'},
     {43, 17, '0'}, {44, 17, '0'}, {43, 18, '0'}, {44, 18, '0'},
     {47, 17, '0'}, {48, 17, '0'}, {47, 18, '0'}, {48, 18, '0'},
     {46, 27, '0'}, {47, 27, '0'}, {46, 28, '0'}, {47, 28, '0'}},
@@ -1783,7 +2435,7 @@ local LEVELS = {
     {71, 75, '1'}, {72, 75, '1'}, {71, 76, '1'}, {72, 76, '1'},
     {75, 75, '1'}, {76, 75, '1'}, {75, 76, '1'}, {76, 76, '1'},
     {76, 78, '2'}, {77, 78, '2'}, {76, 79, '2'}, {77, 79, '2'}},
-  EM_MOSSDEEP_CITY = {{6, 38, '1'}, {7, 38, '1'}, {6, 39, '1'}, {7, 39, '1'}, {78, 26, 'NWo0:0.5'}},
+  EM_MOSSDEEP_CITY = {{6, 38, '1'}, {7, 38, '1'}, {6, 39, '1'}, {7, 39, '1'}, {78, 26, 'NWo0:0.5'}, {60, 5, '0'}, {61, 5, 'o0'}},
   EM_ROUTE128 = {{79, 14, '0'}, {80, 14, '0'}, {79, 15, '0'}, {80, 15, '0'},
     {68, 28, '0'}, {69, 28, '0'}, {68, 29, '0'}, {69, 29, '0'},
     {73, 28, '0'}, {74, 28, '0'}, {73, 29, '0'}, {74, 29, '0'},
@@ -1810,13 +2462,182 @@ local LEVELS = {
     {22, 28, 'E1.5:2'}, {22, 29, 'E1.5:2'}, {22, 30, 'E1.5:2'},
   },
 }
+-- The hills and the sky below Navel Rock's top
+local BELOW = {[0x33C] = true, [0x343] = true, [0x344] = true, [0x345] = true, [0x346] = true, [0x347] = true, [0x34C] = true, [0x35B] = true, [0x35C] = true, [0x35D] = true, [0x363] = true, [0x365] = true}
+-- The upper half of the doorways in Seafloor Cavern and two caves like it
+local ARCH = {general__cave = 0x2FE, general__pacifidlog = 0x289}
+-- A rock at sea or on a shoal, three to seven blocks wide and two to four deep, that stands alone: how wide and deep it is if it starts at this cell.
+-- `at` gives a cell's block.
+local ROCK = {nw = {}, ne = {}, back = {}, west = {}, east = {}, sw = {}, se = {}}
+for part, mids in pairs({nw = {0x33B, 0x172, 0x175, 0x15E}, ne = {0x33D, 0x174, 0x176, 0x15F}, back = {0x33C, 0x17B, 0x157}, west = {0x17A, 0x166},
+  east = {0x17C, 0x167}, sw = {0x182, 0x17D, 0x16E}, se = {0x184, 0x17E, 0x16F}}) do
+  for _, mid in ipairs(mids) do ROCK[part][mid] = true end
+end
+-- Two that overlap share two blocks: the front left of the one behind, and the back right of the one in front. In a rock's back row such a
+-- block is read as the one in front has it, in any other row as the one behind has it. The last of a chain can be two blocks wide.
+local BACK, FRONT = {[0x0BE] = 0x157, [0x0BF] = 0x157, [0x074] = 0x15F, [0x166] = 0x15E}, {[0x0BE] = 0x16E, [0x0BF] = 0x16E, [0x074] = 0x079, [0x166] = 0x16E}
+local function outline(at, x, z)
+  if not ROCK.nw[at(x, z)] then return end
+  local w = 1
+  while w < 6 and ROCK.back[at(x + w, z)] do w = w + 1 end
+  if w < (at(x, z, true) == 0x166 and 1 or 2) or not ROCK.ne[at(x + w, z)] then return end
+  for d = 1, 3 do
+    local first, last, inner = at(x, z + d), at(x + w, z + d), nil
+    for i = 1, w - 1 do
+      local mid = at(x + i, z + d)
+      if mid ~= 0x071 and mid ~= 0x079 or inner and inner ~= mid then return end
+      inner = mid
+    end
+    if inner == 0x079 or w == 1 then return ROCK.sw[first] and ROCK.se[last] and w + 1, d + 1 end
+    if not (ROCK.west[first] and ROCK.east[last]) then return end
+  end
+end
+-- Where a point of such a rock is in its picture, across and down from the picture's top left corner. Behind the top there's no picture, so
+-- that side has the top's again, turned round. The corners of the picture have water in them, and at the right there's the rock's shadow on it.
+function P.pixel(across, down, left, right)
+  if down < 5 then down = min(15, 10 - down) end
+  local corner = max(0, 15 - down) * .8
+  if left then across = max(across, left + 3 + corner) end
+  if right then across = min(across, right - 5 - corner) end
+  return across, down
+end
+-- Its width and depth, and its blocks row by row
+function P.wideRock(at, x, z)
+  for try = 1, 2 do
+    local function own(i, j, plain) local mid = at(i, j) return not plain and try == 2 and (j == z and BACK or FRONT)[mid] or mid end
+    local w, d = outline(own, x, z)
+    if w then
+      local mids = {w = w, d = d}
+      for j = 0, d - 1 do for i = 0, w - 1 do mids[#mids + 1] = own(x + i, z + j) end end
+      -- One of two blocks by two is an ordinary boulder
+      if w == 2 then mids.w = nil end
+      return w, d, mids
+    end
+  end
+end
+-- Where a changed map's squares went: `to` has the first place of each one it had, and `wide` how wide it was
+local MOVES = {}
+local function movesOf(id)
+  local raw = H.raw()[id]
+  if MOVES[id] == nil then
+    MOVES[id] = false
+    if raw and raw.from then
+      local to = {}
+      for i, from in ipairs(raw.from) do if from > 0 and not to[from] then to[from] = i end end
+      MOVES[id] = {to = to, wide = raw.was}
+    end
+  end
+  return MOVES[id]
+end
+-- The place in a map's list of what a table has at x, z, or nil when a mod took that square out
+local function placeOf(id, wide, x, z)
+  local moves = movesOf(id)
+  if moves then return moves.to[z * moves.wide + x + 1] end
+  return z * wide + x + 1
+end
+-- A changed map's heights go where its squares went. This runs more than once, so they're always moved from where they were at first.
+local FIRST
+local function move(maps)
+  local stairs = voxel.V.data('gen3_stair_terraces')
+  local first = not FIRST
+  FIRST = FIRST or {}
+  for id, raw in pairs(H.raw()) do
+    local moves = movesOf(id)
+    if moves then
+      if first and maps[id] then FIRST[id] = {maps[id][1], maps[id][2], maps[id][3]} end
+      if FIRST[id] then
+        local tokens, moved = {}, {}
+        for token in FIRST[id][3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+        for i, from in ipairs(raw.from) do moved[i] = tokens[from] or '.' end
+        maps[id] = {raw.width, raw.height, table.concat(moved, ' ')}
+      end
+      local own = first and stairs[id]
+      if own then
+        -- Where the squares of a rectangle went. The numbers of its corners are part of it.
+        local function squares(x0, y0, x1, y1)
+          local list = {}
+          for y = max(y0, 0), y1 do
+            for x = max(x0, 0), min(x1, moves.wide - 1) do
+              local i = moves.to[y * moves.wide + x + 1]
+              if i then list[#list + 1] = {(i - 1) % raw.width, floor((i - 1) / raw.width)} end
+            end
+          end
+          return list
+        end
+        local cells = {}
+        for _, c in ipairs(own.cells or {}) do
+          local wide = c[5] ~= nil
+          for _, s in ipairs(squares(c[1], c[2], wide and c[3] or c[1], wide and c[4] or c[2])) do cells[#cells + 1] = {s[1], s[2], wide and c[5] or c[3]} end
+        end
+        own.cells = own.cells and cells
+        for _, pin in ipairs(own.pins or {}) do
+          if pin[5] then
+            local box = {1e9, 1e9, -1, -1}
+            for _, s in ipairs(squares(unpack(pin[5]))) do
+              box = {min(box[1], s[1]), min(box[2], s[2]), max(box[3], s[1]), max(box[4], s[2])}
+            end
+            pin[5] = box
+          end
+        end
+      end
+      -- Shapes that the voxel mod gives by place
+      local shapes = voxel.V.require('Gen3ShapesByMap').shapes
+      if first and shapes[id] and shapes[id].at then
+        local own, at = {}, shapes[id].at
+        for k, v in pairs(shapes[id]) do own[k] = v end
+        own.at = function(x, y, ...)
+          local from = (raw.from[y * raw.width + x + 1] or 0) - 1
+          if from >= 0 then return at(from % moves.wide, floor(from / moves.wide), ...) end
+        end
+        shapes[id] = own
+      end
+      for _, list in ipairs(own and {own.pins or {}, own.stairs or {}} or {}) do
+        for n = #list, 1, -1 do
+          local i = moves.to[list[n][2] * moves.wide + list[n][1] + 1]
+          if i then list[n][1], list[n][2] = (i - 1) % raw.width, floor((i - 1) / raw.width) else table.remove(list, n) end
+        end
+      end
+    end
+  end
+end
 function P.levels()
   local maps = voxel.V.data('gen3_heightmaps')
+  for id, map in pairs(HEIGHTS) do maps[id] = {map[1], map[2], map[3]} end
+  move(maps)
   for id, cells in pairs(LEVELS) do
     local map, tokens = maps[id], {}
     if map then
       for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
-      for _, c in ipairs(cells) do tokens[c[2] * map[1] + c[1] + 1] = c[3] end
+      for _, c in ipairs(cells) do
+        local at = placeOf(id, map[1], c[1], c[2])
+        if at then tokens[at] = c[3] end
+      end
+      map[3] = table.concat(tokens, ' ')
+    end
+  end
+  local top = maps.EM_NAVEL_ROCK_TOP
+  if top then
+    local tokens = {}
+    for token in top[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+    for i, block in ipairs(H.raw().EM_NAVEL_ROCK_TOP.blocks) do
+      if BELOW[bit.band(block, 0x3FF)] then tokens[i] = '0' end
+    end
+    top[3] = table.concat(tokens, ' ')
+  end
+  -- A doorway's upper half is a dark arch in the wall. The height map has it level with the floor, which left a gap in the rock. As part of the
+  -- wall, the voxel mod stands an arch there.
+  for id, map in pairs(maps) do
+    local raw = H.raw()[id]
+    local arch = raw and ARCH[raw.pair]
+    if arch then
+      local tokens = {}
+      for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
+      for i, block in ipairs(raw.blocks) do
+        if bit.band(block, 0x3FF) == arch then
+          local left, right = (tokens[i - 1] or ''):match('^N[%d.]+:([%d.]+)$'), (tokens[i + 1] or ''):match('^N[%d.]+:([%d.]+)$')
+          if left and right then tokens[i] = tostring(min(tonumber(left), tonumber(right))) end
+        end
+      end
       map[3] = table.concat(tokens, ' ')
     end
   end
@@ -1838,11 +2659,14 @@ function P.levels()
     if map then
       for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end
       for _, stretch in ipairs(stretches) do
-        local z = stretch[2]
-        for row in stretch[3]:gmatch('[^\n]+') do
+        local z, only = stretch[2], stretch[4]
+        local raw = only and H.raw()[id]
+        local there = not only or raw and bit.band(raw.blocks[placeOf(id, map[1], only[1], only[2]) or 0] or 0, 0x3FF) == only[3]
+        for row in (there and stretch[3] or ''):gmatch('[^\n]+') do
           local x = stretch[1]
           for token in row:gmatch('%S+') do
-            if token ~= '.' then tokens[z * map[1] + x + 1] = token end
+            local at = token ~= '.' and placeOf(id, map[1], x, z)
+            if at then tokens[at] = token end
             x = x + 1
           end
           z = z + 1
@@ -1913,6 +2737,24 @@ function P.levels()
       map[3] = table.concat(tokens, ' ')
     end
   end
+  voxel.V.wideRock = P.wideRock
+  -- Last, so that nothing lifts one of them again
+  for id, map in pairs(maps) do
+    local raw = H.raw()[id]
+    if raw and raw.pair:sub(1, 9) == 'general__' then
+      local w, tokens = map[1], nil
+      local function at(x, z) return x >= 0 and x < w and z >= 0 and raw.blocks[z * w + x + 1] and bit.band(raw.blocks[z * w + x + 1], 0x3FF) end
+      for i = 1, #raw.blocks do
+        local x, z = (i - 1) % w, floor((i - 1) / w)
+        local wide, deep = P.wideRock(at, x, z)
+        if wide then
+          if not tokens then tokens = {} for token in map[3]:gmatch('%S+') do tokens[#tokens + 1] = token end end
+          for j = 0, deep - 1 do for k = 0, wide - 1 do tokens[(z + j) * w + x + k + 1] = '0' end end
+        end
+      end
+      if tokens then map[3] = table.concat(tokens, ' ') end
+    end
+  end
   return maps
 end
 function P.build(id, module, padX, padZ, folder)
@@ -1923,6 +2765,7 @@ function P.build(id, module, padX, padZ, folder)
     local back, rooms = voxel.V.require('InteriorDiorama').BACK_BY_MAP, voxel.V.require('Gen3EmeraldInteriors')
     -- The top row of these rooms' pictures is empty: the back wall stands in front of it
     back.EM_RUSTBORO_CITY_POKEMON_SCHOOL = 1
+    back.EM_TRAINER_HILL_ENTRANCE = 2
     for n = 1, 5 do back['EM_FORTREE_CITY_HOUSE' .. n] = 2 end
     back.EM_FORTREE_CITY_DECORATION_SHOP = 2
     -- Stairs go up or down behind a doorway in the wall, whose picture has their steps, not in front of it
@@ -2027,7 +2870,7 @@ function P.build(id, module, padX, padZ, folder)
   H.Map.enter(id)
   local Grid, Mesh, Water, I, Art = module('grid'), module('mesh'), module('water'), module('instances'), module('art')
   local l = def.midLayout
-  local outdoor = def.mapType <= 3 or def.mapType == 5 or def.mapType == 6
+  local outdoor = def.mapType <= 3 or def.mapType == 5 or def.mapType == 6 or ISLANDS[id]
   if not outdoor then padX, padZ = 1, 1 end
   local x0, z0, x1, z1 = -padX, -padZ, l.width - 1 + padX, l.height - 1 + padZ
 
@@ -2044,7 +2887,7 @@ function P.build(id, module, padX, padZ, folder)
 
   -- Papermon's grid: the bookkeeping its shadows, water and characters use
   local g = setmetatable({x0 = x0, x1 = x1, z0 = z0, z1 = z1, cx = 0, cz = 0, mapId = id, cells = {}, def = def, layout = l,
-    batches = {}, primary = l.pair, outdoor = outdoor, cave = def.mapType == 4 and id ~= 'EM_ABANDONED_SHIP_DECK', building = {}, contacts = {}, sources = {},
+    batches = {}, primary = l.pair, outdoor = outdoor, cave = def.mapType == 4 and not ISLANDS[id] and id ~= 'EM_ABANDONED_SHIP_DECK', building = {}, contacts = {}, sources = {},
     samples = {}, sampleCount = 0, originX = 0, originZ = 0, whole = not outdoor}, Grid)
   local o = B.origin(id)
   g.originX, g.originZ = o[1], o[2]
@@ -2159,12 +3002,16 @@ function P.build(id, module, padX, padZ, folder)
   local flights, flown = Made.planFlights(cellAt, ground, slot, x0, x1, z0, z1)
   local banked = {}
   for _, ledge in ipairs(ledges and ledges.list or EMPTY) do banked[key(ledge.x, ledge.z)] = ledge end
+  local entered = {}
   function g:surface(x, z)
     -- Whoever is in a hot spring stands on its floor, 8 pixels of them under the water, as the game draws them
     local c, bank = g.cells[g.key(floor(x + .5), floor(z + .5))], banked[key(floor(x + .5), floor(z + .5))]
     -- On a stone, whoever is there stands on its top
     if stood[key(floor(x + .5), floor(z + .5))] then return (bank and bank.y or ground(x * 16 + 8, z * 16 + 12)) + Made.STONE_HIGH end
     if bank then return bank.y end
+    -- The way into a cave is level, though the wall over it isn't
+    local mouth = entered[key(floor(x + .5), floor(z + .5))]
+    if mouth then return mouth end
     local at, here = ground(x * 16 + 8, z * 16 + 12), cellAt(floor(x + .5), floor(z + .5))
     if here and here.pair == 'general__mauville' and ROADSIDE[here.mid] and at > ROAD_HIGH - .1 then return at - ROAD_HIGH end
     return at - (c and c.beh == 0x28 and .665 or 0)
@@ -2313,7 +3160,9 @@ function P.build(id, module, padX, padZ, folder)
     if pair:sub(1, 9) ~= 'general__' or not outdoor and pair ~= 'general__lavaridge' or not wet and not liquid(pair, mid) then return end
     local low, high = min(a[2], b[2], c[2], d[2]), max(a[2], b[2], c[2], d[2])
     if low < 3 or high - low > 2 then return end
+    -- The rocket in Mossdeep and its towers stand on the grass at the cliff's edge. The voxel mod puts a piece of the sea there.
     local x, z = floor((a[1] + c[1]) / 32), floor((a[3] + c[3]) / 32)
+    if pair == 'general__mossdeep' and mid == 0x170 and low > 100 then return ((cellAt(x, z - 1) or EMPTY).base or 0) < low - 16 and 0x002 or 0x001 end
     local on = cellAt(x, z)
     if not on or on.bldModel or on.civic or WET[on.mid] or liquid(on.pair, on.mid) or not (COAST[on.mid] or on.shape and ROCKY[on.shape.kind])
       -- What one can walk or surf on is no rock
@@ -2555,17 +3404,55 @@ function P.build(id, module, padX, padZ, folder)
   -- A room's walls, without the one the camera looks over
   if not outdoor then
     local Room = voxel.V.require('InteriorDiorama')
-    local room = Room.forMap(vdef)
+    -- The game puts a floor of the Battle Pyramid together from sixteen of these squares, so they have no walls of their own. The Ranking
+    -- Hall's walls are all in its picture, and stand in and out so much that the voxel mod's would hang in the dark between them.
+    local room = not id:find('^EM_BATTLE_PYRAMID_SQUARE') and id ~= 'EM_BATTLE_FRONTIER_RANKING_HALL' and Room.forMap(vdef)
     if room then
       Room.setOpenings(room, cache.openings)
       room.openedSides = {false, false, true, false}
+      -- The outer halves of these rooms' first and last blocks are empty
+      local side = SLANTED[id] and SLANTED[id][1] or 0
+      if side > 0 then
+        local b = room.bounds
+        room.bounds = {b[1] + side, b[2], b[3] - side, b[4]}
+        -- The empty blocks beside the room would get a second wall there
+        local void = {}
+        for at in pairs(room.voidCells or EMPTY) do
+          local x = tonumber(at:match('^%-?%d+')) * 16
+          if x >= b[1] and x < b[3] then void[at] = true end
+        end
+        room.voidCells = next(void) and void
+      elseif id == 'EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM' then
+        -- Its front corners are empty blocks, and each would get a piece of wall that stands alone
+        local b = room.bounds
+        room.bounds, room.voidCells = {b[1], b[2], b[3], b[4] - 16}, nil
+      end
       for _, side in ipairs({1, 2, 4}) do
         local v, i = Room.geometry(room, side, false)
         if v and #v > 0 then
           local paper = data(room.surround or Room.wallpaper(room.theme))
           -- The voxel mod's skirting board and rails stand out from the back wall, in front of the wall's own picture: flush with it here
           if side == 1 and not room.cave then
-            for _, q in ipairs(v) do q[3] = min(q[3], room.bounds[2]) end
+            -- A wall further in, past an empty corner of the room, goes back to its own picture's foot, or away
+            local inner = INNER[id]
+            if inner == 0 then
+              local kept = {}
+              for n = 1, #i, 3 do
+                if max(v[i[n]][3], v[i[n + 1]][3], v[i[n + 2]][3]) <= room.bounds[2] + 8 then
+                  kept[#kept + 1], kept[#kept + 2], kept[#kept + 3] = i[n], i[n + 1], i[n + 2]
+                end
+              end
+              i = kept
+            end
+            for _, q in ipairs(v) do
+              if inner and inner > 0 and q[3] > room.bounds[2] + 8 then q[3] = min(q[3], floor(q[3] / 16 + .1) * 16) + inner * 16 - .12
+              else q[3] = min(q[3], room.bounds[2]) end
+            end
+          end
+          if id == 'EM_TRAINER_HILL_ENTRANCE' then
+            for _, q in ipairs(v) do
+              if abs(q[1] - 6 * 16) < 8 then q[1] = q[1] + 8 elseif abs(q[1] - 13 * 16) < 8 then q[1] = q[1] - 8 end
+            end
           end
           if corners then
             corners.line = floor(room.bounds[2] / 16 + .5) * 16
@@ -3290,7 +4177,34 @@ function P.build(id, module, padX, padZ, folder)
   -- picture is taken from inside the foam round it.
   for z = z0, z1 do for x = x0, x1 do
     local c = cellAt(x, z)
-    if c and c.stone then
+    if c and c.stone and c.stone.w then
+      -- A wider one: rounded at its corners, level on top, and a little over a block high. A point of it is in the picture where one sees it from the
+      -- front, as far up as it's high.
+      local w, d, y0 = c.stone.w, c.stone.d, c.base or 0
+      local rx, front, rear, high = w * 8 - 2.5, d * 16 - 2.5, 12, d == 2 and 19 or 22
+      local rz = (front - rear) / 2
+      local X, Z = w * 8, rear + rz
+      local rings, turns = 9, w * 12
+      local function at(ring, turn)
+        local e, way = ring / rings, turn * 2 * math.pi / turns
+        local s, k = math.sin(way), math.cos(way)
+        local out = (1 - e) ^ .5 / (abs(s) ^ 3 + abs(k) ^ 3) ^ (1 / 3)
+        return X + rx * out * s, high * (1 - (1 - e) ^ 2.4), Z + rz * out * k
+      end
+      for ring = 0, rings - 1 do for turn = 0, turns - 1 do
+        local corners, u, v = {}, 0, 0
+        for n, q in ipairs({{ring + 1, turn}, {ring + 1, turn + 1}, {ring, turn + 1}, {ring, turn}}) do
+          local i, up, k = at(q[1], q[2])
+          corners[n] = {x * 16 + i, y0 + up, z * 16 + k, P.pixel(i, k - up, 0, w * 16)}
+          u, v = u + corners[n][4] / 4, v + corners[n][5] / 4
+        end
+        local bx, bz = max(0, min(w - 1, floor(u / 16))), max(0, min(d - 1, floor(v / 16)))
+        for _, q in ipairs(corners) do q[4], q[5] = max(.05, min(15.95, q[4] - bx * 16)), max(.05, min(15.95, q[5] - bz * 16)) end
+        -- The last ring comes to a point
+        if ring == rings - 1 then corners[2], corners[3], corners[4] = corners[3], corners[4], nil end
+        piece(c.stone[bz * w + bx + 1], corners[1], corners[2], corners[3], corners[4], nil, c.pair)
+      end end
+    elseif c and c.stone then
       local small = #c.stone == 1
       local size, inner = small and .5 or 1, small and .84 or 1
       local X, Z, y0 = x * 16 + (small and 8 or 14.5), z * 16 + 21 * size, c.base or 0
@@ -3536,6 +4450,73 @@ function P.build(id, module, padX, padZ, folder)
     end
   end
 
+  -- What's left of a face where `inside` isn't negative
+  local function cut(poly, inside)
+    local out = {}
+    for n, a in ipairs(poly) do
+      local b = poly[n % #poly + 1]
+      local p, q = inside(a), inside(b)
+      if p >= 0 then out[#out + 1] = a end
+      if p >= 0 and q < 0 or p < 0 and q >= 0 then
+        local t, v = p / (p - q), {}
+        for k = 1, #a do v[k] = type(a[k]) == 'number' and a[k] + (b[k] - a[k]) * t or a[k] end
+        out[#out + 1] = v
+      end
+    end
+    return out
+  end
+  -- The low walls are the highest thing in these squares, a block and a quarter up. The voxel mod puts the end of a room's wall, two blocks high,
+  -- beside one that runs up to the square's east edge, and two raised pieces of floor at the sides of square 04.
+  if id:find('^EM_BATTLE_PYRAMID_SQUARE') then
+    local kept = {}
+    for _, f in ipairs(faces) do
+      if max(f[2][2], f[3][2], f[4][2], (f[5] or f[4])[2]) < 20.1 then kept[#kept + 1] = f end
+    end
+    for n = 1, #faces do faces[n] = kept[n] end
+  end
+  -- The passage at the back of this room starts in the middle of its first block and ends in the middle of its last. Its walls end where the
+  -- back wall stands.
+  if id == 'EM_TRAINER_HILL_ENTRANCE' then
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local poly, far, high = {f[2], f[3], f[4], f[5]}, -1e9, -1e9
+      for _, q in ipairs(poly) do far, high = max(far, q[3]), max(high, q[2]) end
+      if far < 7 * 16 + 1 then
+        poly = cut(poly, function(q) return q[1] - 6.5 * 16 end)
+        poly = cut(poly, function(q) return 12.5 * 16 - q[1] end)
+        if high > 1 then poly = cut(poly, function(q) return q[3] - 31.8 end) end
+        for n = 3, #poly do kept[#kept + 1] = {f[1], poly[1], poly[n - 1], poly[n], nil, f[6]} end
+      else
+        kept[#kept + 1] = f
+      end
+    end
+    for n = 1, max(#faces, #kept) do faces[n] = kept[n] end
+  end
+  -- What's black past a slanted corner goes: at the back the wall behind fills the corner, and at the front the floor ends there
+  local slant = SLANTED[id]
+  if slant then
+    local walls = WALLS[id] or {{0, l.width - 1, 2, 2}}
+    local x0, x1 = walls[1][1] * 16 + slant[1], (walls[#walls][2] + 1) * 16 - slant[1]
+    local z1 = (id == 'EM_EVER_GRANDE_CITY_CHAMPIONS_ROOM' and l.height or l.height - 1) * 16
+    local top = walls[1][4] * 16 - (walls.clip or 0)
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local poly, low, high = {f[2], f[3], f[4], f[5]}, 1e9, -1e9
+      for _, q in ipairs(poly) do low, high = min(low, q[2]), max(high, q[2]) end
+      if f[6].tile and (high - low > .5 or high < 1 or low > top - 1) then
+        local flat = high < 1
+        for _, across in ipairs({function(q) return q[1] - x0 end, function(q) return x1 - q[1] end}) do
+          poly = cut(poly, function(q) return across(q) end)
+          poly = cut(poly, function(q) return (flat and z1 - q[3] or top - q[2]) + across(q) * slant[3] - slant[2] end)
+        end
+        for n = 3, #poly do kept[#kept + 1] = {f[1], poly[1], poly[n - 1], poly[n], nil, f[6]} end
+      else
+        kept[#kept + 1] = f
+      end
+    end
+    for n = 1, max(#faces, #kept) do faces[n] = kept[n] end
+  end
+
   -- Papermon's plants, in Emerald's colours
   local function stamp(pair, rows)
     local first
@@ -3555,6 +4536,28 @@ function P.build(id, module, padX, padZ, folder)
       local x, z = pine[1] + at.x, pine[2] + at.y
       if x >= x0 and x < x1 and z >= z0 and z < z1 then
         plants[#plants + 1] = {'tree', x + 1, ground(x * 16 + 16, z * 16 + 24), z + 1.5}
+        trees = trees + 1
+      end
+    end
+  end
+  local mouths = {}
+  for name, at in pairs(placed) do
+    for _, mouth in ipairs(voxel.mapOf(name).mouths) do
+      local x, z = mouth[1] + at.x, mouth[2] + at.y
+      -- Only where the voxel mod has a wall now
+      if x >= x0 and x <= x1 and z >= z0 and z <= z1 and cellAt(x, z) and cellAt(x, z).mid ~= mouth[4] then
+        local y = ground(x * 16 + 8, z * 16 + 20)
+        mouths[#mouths + 1], entered[key(x, z)] = {x = x, z = z, y = y, mid = mouth[3]}, y
+      end
+    end
+  end
+  table.sort(mouths, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.x < b.x end)
+  for _, s in ipairs(mouths) do s.wall = slot((cellAt(s.x, s.z) or l).pair, s.mid, 0) end
+  for name, at in pairs(outdoor and placed or EMPTY) do
+    for _, big in ipairs(voxel.mapOf(name).big) do
+      local x, z = big[1] + at.x, big[2] + at.y
+      if x >= x0 and x < x1 and z >= z0 and z < z1 then
+        plants[#plants + 1] = {'tree', x, ground(x * 16, z * 16 + 8), z + .8, big = true}
         trees = trees + 1
       end
     end
@@ -3648,8 +4651,23 @@ function P.build(id, module, padX, padZ, folder)
       end
     end end
   end
+  -- The sky below Navel Rock's top is the map's border too, one plain blue
+  if id == 'EM_NAVEL_ROCK_TOP' then
+    local ts = H.Tiles.get(l.pair)
+    local cu, cv = 0x33C % ts.cols, floor(0x33C / ts.cols)
+    local where, u, v = {tile = {l.pair, 0x33C, 0}, cu = cu, cv = cv, cols = ts.cols, rows = ts.rows}, (cu + .5) / ts.cols, (cv + .5) / ts.rows
+    local function sky(left, back, right, front)
+      for z = back, front - 1, 4 do for x = left, right - 1, 4 do
+        local X, Z = min(x + 4, right) * 16, min(z + 4, front) * 16
+        face(nil, {x * 16, 0, z * 16, u, v}, {x * 16, 0, Z, u, v}, {X, 0, Z, u, v}, {X, 0, z * 16, u, v}, where)
+      end end
+    end
+    sky(x0, z0, x1 + 1, 0)
+    sky(x0, 0, 0, l.height)
+    sky(l.width, 0, x1 + 1, l.height)
+  end
   -- Sides that the voxel mod leaves out
-  if outdoor and l.pair:sub(1, 9) == 'general__' or CLIFF[l.pair] then
+  if outdoor and l.pair:sub(1, 9) == 'general__' and id ~= 'EM_NAVEL_ROCK_TOP' or CLIFF[l.pair] then
     local sides, where = {}, {}
     Made.sides(faces, function(x, z, u, v)
       if ledges and (ledges.kinds[g.key(x, z)] or ledges.kinds[g.key(u, v)]) then return true end
@@ -3808,6 +4826,33 @@ function P.build(id, module, padX, padZ, folder)
       I[n - 2], I[n - 1], I[n] = first + k[1], first + k[2], first + k[3]
     end
   end
+  -- South of a cave's last row there's nothing, so from below one sees under the rock there: the back of a wall round an exit hangs in the
+  -- dark. Whether a triangle in the last three rows shows only that way: the rock south of it hides all its corners from above, and the line from
+  -- at least one to the camera passes below the edge. A side wall leans over its own rock, so there has to be rock south of both its sides.
+  -- How fast that line rises in the middle of the view: FloorDepth / WallRise in FieldCamera.cs
+  local STEEP = 1.1375
+  local function beneath(a, b, c)
+    local edge = l.height * 16
+    if max(a[3], b[3], c[3]) < edge - 48 then return false end
+    local x, low = (a[1] + b[1] + c[1]) / 3, false
+    local top = ground(x, edge - 1) * 16
+    for _, p in ipairs({a, b, c}) do
+      local y, z = p[2], p[3]
+      local hidden = false
+      for south = z + 2, edge - 1, 2 do hidden = hidden or min(ground(x - 4, south), ground(x + 4, south)) * 16 > y + (south - z) * STEEP + .5 end
+      if not hidden then return false end
+      low = low or y + (edge - z) * STEEP < top - .5
+    end
+    return low
+  end
+  -- A face without its triangles that show only from beneath, or nothing
+  local function above(f)
+    local kind, a, b, c, d, w = unpack(f, 1, 6)
+    local first, second = beneath(a, b, c), d and beneath(a, c, d)
+    if not first and not second then return f end
+    return not first and {kind, a, b, c, nil, w} or d and not second and {kind, a, c, d, nil, w} or nil
+  end
+  local cave = not outdoor and l.pair:sub(1, 9) == 'general__'
   for _, f in ipairs(faces) do
     -- What the voxel mod made of a ledge gives way to Papermon's bank
     local bank
@@ -3829,12 +4874,20 @@ function P.build(id, module, padX, padZ, folder)
     for _, s in ipairs(f[6].tile and loose or EMPTY) do
       if f[6].tile[2] == s.mid and f[2][1] >= s.x * 16 and f[2][1] <= s.x * 16 + 33 and f[2][3] > s.z * 16 + 1 and f[2][3] < s.z * 16 + 16 then bank = s end
     end
-    if not bank then emit(f) end
+    if cave and not bank then f = above(f) end
+    if f and not bank then emit(f) end
   end
   if ledges then Made.makeLedges(g, m, ledges) end
   Made.makeStones(g, m, stones)
   Made.makeMounds(g, m, mounds)
   Made.makeSigns(g, m, signs)
+  for _, s in ipairs(mouths) do
+    local wall = s.wall
+    local from = {sampleOr = function() return wall.u, wall.v end}
+    -- Emerald's entrances are taller than FireRed's. Where the step has room for that, so is the arch.
+    local step = ((cellAt(s.x, s.z) or EMPTY).base or 0) / 16 - s.y
+    module('archway')(m, from, s.x, s.z, s.mid, wall.pair, step > 1.5 and 1.45 or 1, 0, 1, s.y)
+  end
   Made.makeVines(m, vines)
   Made.makeFlags(m, flags)
   Made.makeSubs(g, m, subs)
@@ -3851,8 +4904,10 @@ function P.build(id, module, padX, padZ, folder)
       local wide, tall, light = .92 * (.957 + .074 * n), .88 * (.936 + .135 * own.hash(sz, sx)), .953 + .077 * own.hash(sx + 31, sz - 9)
       -- The one a secret base can be in is low, wide and dark, as the game draws it, so that players can tell it apart
       if secrets[key(floor(px + .01) - 1, floor(pz))] then wide, tall, light = 1.02, .58, .74 end
-      I.place(g, own.pines[1 + floor(n * 3)], px + (n - .5) * .084, py, pz, wide, tall, .92, x0, z0 + treeV + treeDown, light)
-      g:contact(px, pz, 1.3, 1.23, .84, py > .024 and py or nil)
+      local deep, shade = .92, 1
+      if p.big then wide, tall, deep, shade = 1.55, 1.3, 1.45, 1.65 end
+      I.place(g, own.pines[1 + floor(n * 3)], px + (n - .5) * .084, py, pz, wide, tall, deep, x0, z0 + treeV + treeDown, light)
+      g:contact(px, pz, 1.3 * shade, 1.23 * shade, .84, py > .024 and py or nil)
     elseif what == 'grass' then
       I.place(g, cover.grass, px + .5, py, pz + .55 + .035 * math.sin(n * 19), 1, .92 + .16 * n, 1, x0 + s.u, z0 + s.v, 1)
       g:contact(px + .5, pz + .65, .85, .66, .29, py > .024 and py or nil)
@@ -3972,6 +5027,23 @@ function P.build(id, module, padX, padZ, folder)
     local c = g:at(x, z)
     if c and c.beh == 0x69 then for _, v in ipairs({x, z, ground(x * 16 + 8, z * 16 + 24), 1}) do g.doors[#g.doors + 1] = v end end
   end end
+  -- In front of a cave's exit the rock is one to three blocks high here, not a third of a block as in Kanto, and would hide whoever stands in it.
+  -- They're drawn in front of it, as the game does: each such cell, and how high the rock is that they have to come in front of.
+  g.inFront = {}
+  -- What the game counts as an exit to the south: on foot, in the water, and Shoal Cave's own
+  local SOUTH_EXIT = {[0x65] = true, [0x6D] = true, [0x1C] = true}
+  for z = z0, z1 do for x = x0, x1 do
+    local c = g:at(x, z)
+    if not outdoor and c and SOUTH_EXIT[c.beh] and l.pair:sub(1, 9) == 'general__' then
+      local own, high = g:surface(x, z), 0
+      for n = 1, 3 do high = math.max(high, g:surface(x, z + n) - own) end
+      if high > .5 then g.inFront[#g.inFront + 1] = {x, z, high} end
+    end
+  end end
+  -- On the last step into an entrance its arch would cover them. It stands so close that coming as far forward as for .3 of a block is enough.
+  -- Sootopolis's has a frame that the game draws over them.
+  if id ~= 'EM_SOOTOPOLIS_CITY' then for _, s in ipairs(mouths) do g.inFront[#g.inFront + 1] = {s.x, s.z, .3} end end
+  if #g.inFront == 0 then g.inFront = nil end
   g:prepareContact()
   if #m.indices > 768 then m:partition(g, 8) end
   Water.prepare(g)
