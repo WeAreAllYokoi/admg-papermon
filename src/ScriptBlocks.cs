@@ -20,6 +20,10 @@ internal sealed class ScriptBlocks
 {
     // The map script tables whose entries wait for a variable: ON_FRAME_TABLE and ON_WARP_INTO_MAP_TABLE
     private const int FrameTable = 2, WarpTable = 4, MostCommands = 4000, MostScripts = 20000, FirstVar = 0x4000;
+
+    // What a script adds to the address of a function that asks for effects (ROM_SIZE, constants/gba_constants.inc), and the options of
+    // givemon and createmon that have a value after them
+    private const uint AsksForEffects = 0x02000000, MonValues = 0x03FFFFFF;
     private readonly Dictionary<byte, (string Name, int Length)> _commands = [];
     private readonly Dictionary<uint, int> _natives = [];
     private readonly uint _createMon;
@@ -200,8 +204,8 @@ internal sealed class ScriptBlocks
                     break;
                 case "CALLNATIVE":
                     known = Known.Nothing;
-                    uint native = Word(at + 1) & ~1u;
-                    next += native == _createMon ? 10 + 2 * (uint)BitOperations.PopCount(Word(at + 11)) : (uint)_natives.GetValueOrDefault(native);
+                    uint native = Word(at + 1) & ~(AsksForEffects | 1u);
+                    next += native == _createMon ? 10 + 2 * (uint)BitOperations.PopCount(Word(at + 11) & MonValues) : (uint)_natives.GetValueOrDefault(native);
                     break;
             }
 
