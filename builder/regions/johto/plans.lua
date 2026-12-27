@@ -90,7 +90,7 @@ return {
   {map = 'JO_ROUTE38', x = 34, y = 41, left = 1, wide = 6, deep = 5, split = 53, top = 3, flue = {'none', strip = 16}},
   {door = 'mahoganytown 59', over = 'mahoganytown 51', beside = 'mahoganytown 58', left = 1, wide = 3, deep = 4, split = 24, top = 0, free = true, model = 'watchtower'},
   {door = 'mahoganytown 81', over = 'mahoganytown 79', beside = 'mahoganytown 80', left = 1, wide = 3, deep = 4, split = 24, top = 0, free = true, model = 'watchtower'},
-  {map = 'JO_TRAINER_HILL_COURTYARD', x = 12, y = 7, left = 9, wide = 19, deep = 8, split = 64, top = 0, model = 'trainerHill'},
+  {map = 'JO_TRAINER_HILL_COURTYARD', x = 12, y = 7, left = 8, wide = 17, deep = 8, split = 64, top = 0, model = 'trainerHill'},
   {door = 'johtogeneral 62', over = 'trainerhillcourtyard CB', beside = 'trainerhillcourtyard D2', left = 2, wide = 5, deep = 6, split = 64, top = 0, model = 'dome'},
   {door = 'johtogeneral 62', over = 'trainerhillcourtyard 95', beside = 'trainerhillcourtyard 9C', left = 2, wide = 5, deep = 6, split = 64, top = 0, model = 'dome'},
   {door = 'johtogeneral 62', over = 'trainerhillcourtyard 103', beside = 'trainerhillcourtyard 10A', left = 2, wide = 5, deep = 6, split = 64, top = 0, model = 'dome'},

@@ -428,6 +428,9 @@ function S.source(name, text)
     change('return m:floor(x,z,1,1,0,u,v)\n        end\n        return grass(m,g,x,z,1)',
       'return m:floor(x,z,1,1,0,u,v)\n        end\n        if require("shapes").yard(m,g,x,z,building) then return end\n        return grass(m,g,x,z,1)')
     change('    m:stitch(g)\n', '    m:stitch(g)\n    if g.outdoor then require("shapes").tide(m,g,Water) end\n')
+  elseif name == 'walls.lua' then
+    -- The top of a wall seen from above isn't the wall at a room's back, even where a plant stands behind it
+    change('and W.panel(g,x,z,last) then', 'and not require("shapes").coping(g,x,z) and W.panel(g,x,z,last) then')
   elseif name == 'partitions.lua' then
     -- Papermon knows a wall across a room by its bare panels. Johto's have ends, telephones and machines in them.
     change('if #shafts==0 then return end\n    for _,q in ipairs(shafts) do\n        local z=',
@@ -1120,6 +1123,10 @@ function S.unnamed(g, x, z)
   local pair, mid = S.maker.block(g, x, z)
   return pair and not stands(pair, mid)
 end
+function S.coping(g, x, z)
+  local _, _, name = S.maker.block(g, x, z)
+  return name and S.halls.coping[name]
+end
 function S.rocky(g, x, z)
   local _, _, name = S.maker.block(g, x, z)
   return name and S.halls.rocky[name]
@@ -1653,6 +1660,9 @@ function S.level(g, cells)
           s.low = low + (q[4] - z) * rise
           s.high, s.rise = s.low + rise, rise / s.profile.count
         end
+        -- Ground above that lies as high as the flight's top is its landing as it is
+        local above = z == q[2] and g:at(x, z - 1)
+        if above and above.apron and abs((above.plate or 0) - (g:at(x, z).plate or 0) - high) < .01 then above.apron = 0 end
       end end
     end
     if q.straight then
@@ -1665,6 +1675,8 @@ function S.level(g, cells)
         local c, x, z = unpack(cells[i])
         if x >= q[1] and z >= q[2] and x <= q[3] and z <= q[4] and not c.void then
           c.bankRise = q.rise
+          -- Rock without height is floor, and nobody stands a step above it
+          if q.rise == 0 then c.support = nil end
           if q.wet then c.plate = q.level end
           local name = (q.floor or q.foot) and select(3, S.maker.block(g, x, z))
           if q.floor and (name == 'whirlislands 17' or name == 'whirlislands 1') then

@@ -786,10 +786,10 @@ return {
     [235] = {'general__rom_082d5064', 710}, [240] = {'general__rom_082d5064', 723},
     [241] = {'general__rom_082d5064', 724}, [242] = {'general__rom_082d5064', 725},
     [248] = {'general__rom_082d5064', 731}, [249] = {'general__rom_082d5064', 732},
-    [250] = {'general__rom_082d5064', 733}, [258] = 1, [264] = {'general__rom_082d5064', 739},
+    [250] = {'general__rom_082d5064', 733}, [258] = {'general__rom_082d5064', 735}, [264] = {'general__rom_082d5064', 739},
     [265] = {'general__rom_082d5064', 740}, [266] = {'general__rom_082d5064', 741},
     [267] = {'general__rom_082d5064', 742}, [268] = {'general__rom_082d5064', 743},
-    [270] = {'general__rom_082d5064', 736}, [271] = 1, [283] = {'general__rom_082d5064', 747},
+    [270] = {'general__rom_082d5064', 736}, [271] = {'general__rom_082d5064', 737}, [283] = {'general__rom_082d5064', 747},
     [284] = {'general__rom_082d5064', 748},
   },
   ['powerplantgeneratorroom'] = {

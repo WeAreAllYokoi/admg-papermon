@@ -45,12 +45,17 @@ return {
   dry = {['johtogeneral__mtsilversnow 856'] = true, ['johtogeneral__mtsilversnow 857'] = true, ['johtogeneral__mtsilversnow 908'] = true},
   -- Sides of a cliff with bare rock at their foot
   rocky = {['cianwoodcity 154'] = true, ['cianwoodcity 165'] = true},
+  -- The tops of walls seen from above
+  coping = {['johtobuilding 530'] = true},
   -- Floor with a corner of a kerb on it, which can't be the floor under anything else
   uneven = {['blackthorngym 35'] = true, ['blackthorngym 145'] = true, ['blackthorngym 141'] = true, ['blackthorngym 201'] = true, ['blackthorngym 193'] = true},
   -- Blocks inside a rock that the game counts as walkable
   rock = {['blackthorngym 145'] = true, ['blackthorngym 35'] = true, ['blackthorngym 17'] = true, ['blackthorngym 140'] = true},
   -- Blocks nobody can walk on that are no furniture: the port's sea, the shaded floor behind a gate's counters
   flat = flat {['portindoor 17'] = true, ['gatestandard 1'] = true, ['gatestandard 2'] = true, ['gatestandard 3'] = true,
+    -- The outer halves of doormats
+    ['pokemondaycare 170'] = true, ['pokemondaycare 178'] = true, ['pokemondaycare 186'] = true,
+    ['ecruteaktheater 335'] = true, ['ecruteaktheater 343'] = true, ['ecruteaktheater 342'] = true,
     ['pokemonleague 84'] = true, ['pokemonleague 85'] = true,
     ['pokemonleague 89'] = true, ['pokemonleague 90'] = true, ['pokemonleague 121'] = true, ['pokemonleague 122'] = true},
 }

@@ -717,7 +717,7 @@ H.radioWing = radio(3, 3, false, true, function(p, v, y, F) dish(p, 23, y, F + 3
 function H.trainerHill(p, b)
   local v = p.v
   -- It stands on the cliff, whose last two rows of ground lie in front of its cells
-  local L, R, F, D, H1 = 16, 288, -23, 118, 150
+  local L, R, F, D, H1 = 0, 272, -23, 118, 150
   local foot, base = 158, 8
   p.bounds(L, R, F, D, H1)
   -- The plinth, wider than the walls
@@ -737,22 +737,22 @@ function H.trainerHill(p, b)
   round(5.6, 1.6, base - 1.4, 0x8494a5)
   round(6, base - 1.4, base, 0xb5c6ce, 0xc6d6de)
   -- The front, then the corners, then the sides in stripes like the corner's
-  p.front(L + 16, base, F, R - 16, H1, 32, foot - H1, 240, H1 - base, 1.1)
-  face(p, v(L, H1, F + 16), v(L + 16, H1, F), v(L + 16, base, F), v(L, base, F + 16), {16.5, 0}, {31.5, 8}, {31.5, 150}, {16.5, 142}, 1.1)
-  face(p, v(R - 16, H1, F), v(R, H1, F + 16), v(R, base, F + 16), v(R - 16, base, F), {272.5, 8}, {287.5, 0}, {287.5, 142}, {272.5, 150}, 1.05)
+  p.front(L + 16, base, F, R - 16, H1, 16, foot - H1, 240, H1 - base, 1.1)
+  face(p, v(L, H1, F + 16), v(L + 16, H1, F), v(L + 16, base, F), v(L, base, F + 16), {.5, 0}, {15.5, 8}, {15.5, 150}, {.5, 142}, 1.1)
+  face(p, v(R - 16, H1, F), v(R, H1, F + 16), v(R, base, F + 16), v(R - 16, base, F), {256.5, 8}, {271.5, 0}, {271.5, 142}, {256.5, 150}, 1.05)
   for d = F + 16, D - 1, 24 do
     local e = min(D, d + 24)
     local w = e - d
-    face(p, v(R, H1, d), v(R, H1, e), v(R, base, e), v(R, base, d), {32, 8}, {32 + w * 2 / 3, 8}, {32 + w * 2 / 3, 136}, {32, 136}, .95)
-    face(p, v(L, H1, e), v(L, H1, d), v(L, base, d), v(L, base, e), {32, 8}, {32 + w * 2 / 3, 8}, {32 + w * 2 / 3, 136}, {32, 136}, 1)
+    face(p, v(R, H1, d), v(R, H1, e), v(R, base, e), v(R, base, d), {16, 8}, {16 + w * 2 / 3, 8}, {16 + w * 2 / 3, 136}, {16, 136}, .95)
+    face(p, v(L, H1, e), v(L, H1, d), v(L, base, d), v(L, base, e), {16, 8}, {16 + w * 2 / 3, 8}, {16 + w * 2 / 3, 136}, {16, 136}, 1)
   end
   plain(p, v(R, H1, D), v(L, H1, D), v(L, base, D), v(R, base, D), 0x319c84, .8)
   -- The roof: a grey parapet round a sunk floor
   round(1.6, H1, H1 + 3, 0x8494a5, 0xb5c6ce)
   round(-7, H1 + 3, H1 + 3.2, 0x5a6b7b, 0x73848c)
   round(-9, H1 + 3.2, H1 + 3.4, 0x218c73, 0x319c84)
-  p.box(110, H1 + 3.2, 60, 160, H1 + 15, 96, 0xb5c6ce)
-  p.box(108, H1 + 15, 58, 162, H1 + 17, 98, 0x8494a5)
+  p.box(94, H1 + 3.2, 60, 144, H1 + 15, 96, 0xb5c6ce)
+  p.box(92, H1 + 15, 58, 146, H1 + 17, 98, 0x8494a5)
 end
 
 -- The wooden watchtowers: a cabin on four legs, its front from the picture

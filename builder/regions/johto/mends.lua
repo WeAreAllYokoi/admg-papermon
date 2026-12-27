@@ -7,7 +7,7 @@
 -- `apart` for a map whose slopes stay as they are (S.even),
 -- `straight` for rock that Papermon would bend down to open ground under a building,
 -- `courses` for a high cliff (courses.lua), whose heights are in courses of .375, `lift` for how much higher the ground lies and the rock that isn't
--- that high yet, `stairs` for the heights of a flight's foot and top, `fall` for a river that has to fall on to the water below,
+-- that high yet, `stairs` for the heights of a flight's foot and top (ground above as high as its top lies level), `fall` for a river that has to fall on to the water below,
 -- `up` for how much higher rock lies than the planner found,
 -- `wet` beside `level` for a corner of rock with water in its picture,
 -- `free` for ground that the map blocks,
@@ -64,6 +64,18 @@ for x = 0, 9 do ramp[#ramp + 1] = {x, 10, x, 13, ground = .0375 * x} end
 -- The corner of the rim in Blackthorn's Gym with the rock beside it: floor under the rim, rock under its top corner
 local floor = 'blackthorngym 169'
 local rim = {high = 10, ground = {['blackthorngym 162'] = 'blackthorngym 145', ['blackthorngym 170'] = floor, ['blackthorngym 178'] = floor, ['blackthorngym 25'] = floor}}
+-- Mt. Mortar's platform with the ladder lies three steps above the ground round it. In the south six rows of rock and a flight of stairs lead up
+-- to it from ground as high as that, so each is half a step.
+local mortar = {{16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}, {48, 47, 60, 47, ground = 1.125}, {49, 48, 59, 48, ground = 1.5}, {50, 49, 58, 52, ground = 1.875},
+  {48, 54, 50, 57, solid = true}, {52, 53, 53, 58, stairs = {0, 1.125}}}
+for i = 0, 2 do
+  mortar[#mortar + 1] = {47 + i, 48, 47 + i, 52, level = .75 + .375 * i}
+  mortar[#mortar + 1] = {61 - i, 48, 61 - i, 52, level = .75 + .375 * i}
+end
+for i = 0, 5 do
+  local west, east = i < 3 and 43 or 44 + i, i < 3 and 59 or 63 - i
+  for _, q in ipairs({{west, 51}, {54, east}}) do mortar[#mortar + 1] = {q[1], 58 - i, q[2], 58 - i, level = .75 + .1875 * i, rise = .1875} end
+end
 return {
   -- The end of a low rail beside the wall
   JO_ECRUTEAK_CITY_SAGE_OFFICE1 = {{17, 5, 17, 5, thing = {high = 6}}, {2, 5, 2, 5, thing = {high = 6}}},
@@ -109,7 +121,11 @@ return {
   JO_CLIFF_EDGE_CAVE = {{0, 15, 60, 17, level = 1.125}, {0, 18, 13, 23, level = 1.125}, {14, 18, 14, 23, level = 1.125}, {15, 18, 15, 18, level = 1.125}, {15, 19, 15, 23, level = .75},
     {33, 18, 60, 23, level = 1.125}, {32, 18, 32, 18, level = 1.125}, {32, 19, 32, 23, level = .75}},
   JO_UNION_CAVE_1F = {{16, 17, 16, 19, solid = true}},
-  JO_DARK_CAVE_SOUTH_SIDE = {{43, 15, 45, 20, level = 1.125}, {44, 16, 44, 20, ground = 1.5}, {34, 15, 36, 15, solid = true}, {34, 15, 36, 15, level = 1.125}, {34, 16, 36, 17, ground = 1.5}, {37, 12, 38, 17, ground = 1.5}, {37, 11, 38, 11, level = 1.5}},
+  JO_DARK_CAVE_SOUTH_SIDE = {{2, 7, 6, 11, ground = 0}, {5, 12, 5, 12, ground = 0}, {0, 0, 37, 3, level = .375}, {0, 4, 9, 5, level = .375}, {10, 4, 37, 4, ground = .75}, {38, 0, 40, 3, level = 1.5}, {42, 0, 42, 3, level = 1.5}, {38, 0, 42, 6, ground = 1.875}, {38, 7, 39, 10, ground = 1.875}, {37, 6, 37, 10, level = .375, rise = 1.5}, {31, 27, 48, 28, level = 0}, {31, 27, 31, 27, solid = true}, {36, 28, 36, 28, solid = true}, {43, 15, 45, 20, level = 1.125}, {44, 16, 44, 20, ground = 1.5}, {34, 15, 36, 15, solid = true}, {34, 15, 36, 15, level = 1.125}, {34, 16, 36, 17, ground = 1.5}, {37, 12, 38, 17, ground = 1.5}, {37, 11, 38, 11, level = 1.5},
+    {61, 2, 67, 2, level = 2.625}, {61, 3, 68, 3, level = 2.25}, {61, 4, 69, 4, level = 1.875}, {62, 5, 77, 13, level = 1.5}, {65, 14, 77, 49, level = 1.5}, {67, 0, 77, 1, level = 1.5}, {68, 2, 77, 2, level = 1.5}, {69, 3, 77, 3, level = 1.5}, {70, 4, 77, 4, level = 1.5},
+    {61, 5, 61, 13, level = 1.5}, {61, 14, 64, 14, level = 1.5}, {64, 15, 64, 47, level = 1.5}, {62, 5, 63, 6, level = 1.875, rise = 0}, {62, 8, 63, 9, level = 1.875, rise = 0}},
+  -- The wall behind the rock that stands out of it
+  JO_MT_SILVER_1F_ITEM_ROOM = {{6, 0, 8, 0, level = .75}, {6, 1, 8, 1, level = .375}},
   -- Rock beside water, which lies as low as the water
   JO_MT_SILVER_1F_WATERFALL_ROOM = {{11, 4, 15, 4, level = .75}, {11, 3, 15, 3, level = 1.125, rise = .75}, {6, 12, 9, 13, solid = true}, {6, 12, 10, 13, level = 0},
     -- The wall over a doorway in the upper room
@@ -128,8 +144,10 @@ return {
   JO_VICTORY_ROAD_KANTO_1F = {{15, 22, 17, 25, level = 0}, {8, 8, 8, 8, row = {650}}, {0, 8, 8, 24, level = 0}},
   -- Stones in front of a ridge and the rock south of them, on the higher ground
   JO_VICTORY_ROAD_KANTO_B2F = {{13, 28, 15, 28, ground = 1.125}, {11, 28, 12, 30, ground = 1.125}, {12, 29, 12, 31, level = 1.125}, {13, 29, 13, 29, level = 1.125}},
+  -- The way out lies on the floor
+  JO_DRAGONS_DEN_ENTRANCE = {{5, 16, 5, 16, ground = 0}},
   JO_ICE_PATH_1F = {{10, 11, 10, 14, level = 0}},
-  JO_ICE_PATH_B1F = {{28, 45, 31, 45, level = 0}, {24, 29, 26, 30, ground = 0}},
+  JO_ICE_PATH_B1F = {{0, 23, 30, 23, ground = .75}, {0, 24, 30, 24, level = .75}, {0, 24, 30, 24, ground = 1.125}, {31, 23, 34, 24, solid = true}, {31, 23, 34, 24, level = 1.125}, {28, 45, 31, 45, level = 0}, {24, 29, 26, 30, ground = 0}},
   -- The bank under a bridge, whose blocks are all left corners
   JO_ROUTE45 = {{18, 12, 19, 12, row = {108}}},
   -- The grass before the Dragon's Den lies as high as the town, and the wall goes on behind the lanterns
@@ -146,7 +164,10 @@ return {
     {72, 14, 72, 15, level = 0}, {73, 15, 73, 15, level = 0, rise = .75}, {72, 16, 73, 16, row = {108}}},
   -- The ends of two terraces, which trees close off
   JO_MT_SILVER_MOUNTAIN_SIDE = {{21, 45, 25, 60, ground = 2.25}, {28, 50, 32, 60, ground = 1.5}},
-  JO_MT_MORTAR_1F_NORTH = {{16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}},
+  -- The floor and the wall behind it are as high in the middle as at both ends
+  JO_WHIRL_ISLANDS_B1F_INNER = {{9, 1, 20, 1, level = .375}, {9, 2, 20, 2, level = 0}, {8, 3, 21, 3, ground = 0}, {9, 3, 20, 3, level = 0, rise = 0}, {9, 9, 20, 9, level = .375}, {9, 10, 20, 10, level = 0}, {8, 11, 21, 11, ground = 0}, {9, 11, 20, 11, level = 0, rise = 0}},
+  JO_MT_MORTAR_B1F = {{28, 57, 28, 57, ground = .375}},
+  JO_MT_MORTAR_1F_NORTH = mortar,
   -- The lower half of the Gym's back wall
   JO_GOLDENROD_CITY_GYM = {{0, 4, 99, 4, solid = true}},
   JO_ROUTE28 = hill,
