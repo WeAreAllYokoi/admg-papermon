@@ -49,7 +49,8 @@ The marks are what makes the 3D right, because a flat picture doesn't say what s
   `{"x": 42, "y": 27, "w": 3, "h": 3, "what": "water"}`: the left end of its lip, its width, the rows it's drawn over,
   and `water` or `lava`.
 - `ramps`: slopes along the end of a cliff, square by square, as `[x, y, left, right]`: the heights of the square's left
-  and right edge.
+  and right edge. A slope's sides lean like the cliff's where the ground beside them is lower, so make it two rows
+  deep or more, and don't let characters walk on its front row: the ground there drops away under their feet.
 - `cave`: `true` for a cave. It gets the light of Papermon's caves, and needs no `Sea`. That light is blue, so rock
   that's at least as blue as it's red is toned against it. `ways_out` lists the points
   where daylight comes in, as `[x, y]`: `[5.5, 29.5]` is the middle of a square. The light of

@@ -6,6 +6,7 @@ import json
 import pathlib
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image
@@ -20,7 +21,7 @@ from mesh import CROWN, FAN, FOAM, GROUND, HANGING, LEAF, SOLID, Mesh
 from plants import CAMERA
 from rims import raise_rim
 from scene import Scene
-from sheet import GLASS, LAMP, MOLTEN, SEAS, THINGS, TILE, Sheet
+from sheet import GLASS, LAMP, MOLTEN, SEAS, SIZE, THINGS, TILE, Sheet
 from terrain import Terrain, place_of
 
 WIDE, DEEP = 40, 30
@@ -478,7 +479,7 @@ class BakeTest(unittest.TestCase):
         self.assertTrue((layers == layers[:, :1]).all(), "a face shows one layer")
 
     def test_mushrooms_of_another_colour_stay_as_drawn(self):
-        """Only red caps with pale dots get dots of their own. A brown outline doesn't make a blue cap red."""
+        """Only red or orange caps with pale dots get dots of their own. A brown outline doesn't make a blue cap red."""
         brown, blue, red, pale = (143, 39, 24), (60, 80, 220), (245, 65, 82), (189, 205, 230)
         for cap, dot, layers in ((blue, pale, 1), (red, red, 1), (red, pale, 4), (red, None, 1)):
             with self.subTest(cap=cap, dot=dot):
@@ -688,9 +689,88 @@ class BakeTest(unittest.TestCase):
         line = [Terrain(scene).stand(21 + k / 2, 13.5) for k in range(8)]
         np.testing.assert_allclose(line, [1 - k / 8 for k in range(8)], atol=0.01)
         corners = np.frombuffer(self.built(scene, "ISLE")["VERT"], "f4").reshape(-1, 16)
-        side = corners[(abs(corners[:, 2] - 15) < 0.01) & (corners[:, 0] > 21.1) & (corners[:, 0] < 22)]
-        self.assertGreater(side[:, 1].max(), 0.7)
-        self.assertEqual(side[:, 1].min(), 0)
+        front = corners[
+            (corners[:, 0] > 21.1) & (corners[:, 2] > 14) & (corners[:, 2] <= 15) & (corners[:, 8] == SOLID)
+        ]
+        self.assertGreater(front[:, 1].max(), 0.8)
+        self.assertEqual(front[:, 1].min(), 0)
+        along = (front[:, 3] - front[:, 12]) * SIZE[0] / TILE  # the rock's picture isn't turned on its side
+        np.testing.assert_allclose(along % 1, front[:, 0] % 1, atol=0.01)
+        self.assertLess(front[:, 0].max(), 24.8, "level at its foot, with no rock")
+        top = corners[(corners[:, 8] == GROUND) & (corners[:, 0] > 21.1) & (corners[:, 0] < 24.7)]
+        top = top[(top[:, 2] > 12.1) & (top[:, 2] < 14.4)]
+        self.assertTrue((top[:, 5] > 0.05).all(), "all of it is lit as a slope")
+        middle = (corners[:, 0] > 21.1) & (corners[:, 0] < 24.9) & (corners[:, 2] > 13.05) & (corners[:, 2] < 14.2)
+        self.assertEqual(set(corners[middle & (corners[:, 1] > 0.05), 8].tolist()), {GROUND}, "no rock past its crest")
+
+    def test_sides_of_a_slope_go_on_from_the_cliff(self):
+        """They lean back as far as the cliff does where they meet, and narrow with the height down to nothing."""
+
+        def slope(_plan, marks, height):
+            marks["exact"] = True
+            marks["ramps"] = [[21 + k, y, 1 - k / 4, 0.75 - k / 4] for k in range(4) for y in (12, 13, 14)]
+            for y in (12, 13, 14):
+                height[y][20] = 1
+
+        land = Terrain(self.scene(change=slope))
+        for y, foot in ((12, 0), (14, -1)):
+            with self.subTest(row=y):
+                for x in (20, 21, 22, 23) if y == 14 else (21, 22, 23):
+                    here, there = land.fine[x, y], land.fine[x + 1, y]
+                    np.testing.assert_allclose([row[-1] for row in here], [row[0] for row in there], atol=1e-6)
+                self.assertEqual(land.fine[21, y][foot][0], 0)
+        rows = np.array([[row[0] for row in land.crest[21 + k, 14]] for k in range(4)])
+        width = (rows > 0).sum(1).tolist()
+        self.assertEqual(width, sorted(width, reverse=True))
+        self.assertGreater(width[0], width[3])
+        self.assertAlmostEqual(land.stand(21.5, 14.75), 0.875, places=2)
+
+    def test_slope_at_the_edge_of_the_scene(self):
+        """What lies past the edge doesn't matter, nor does the far side of the scene."""
+        for left, top in ((30, DEEP - 3), (WIDE - 4, 20), (30, 0), (0, 20)):
+
+            def slope(_plan, marks, height, left=left, top=top):
+                marks["exact"] = True
+                marks["ramps"] = [[left + k, top + j, 1 - k / 4, 0.75 - k / 4] for k in range(4) for j in range(3)]
+                if top == 0:
+                    height[DEEP - 1][:] = [3] * WIDE
+
+            with self.subTest(left=left, top=top):
+                land = Terrain(self.scene(change=slope))
+                rows = {y for _, y in land.fine if y in (top, top + 2) and (left, y) in land.fine}
+                self.assertEqual(rows, {y for y, past in ((top, top - 1), (top + 2, top + 3)) if 0 <= past < DEEP})
+
+    def test_slope_beside_higher_ground(self):
+        """It's never bent up to the ground beside it. Where that's higher, upright rock closes the gap."""
+
+        def slope(_plan, marks, height):
+            marks["exact"] = True
+            marks["ramps"] = [[24 + k, y, 1 - k / 4, 0.75 - k / 4] for k in range(4) for y in (20, 21, 22)]
+            for x in range(24, 28):
+                height[23][x], marks["ground"][23][x] = 0.6, "grass"
+
+        scene = self.scene(change=slope)
+        land = Terrain(scene)
+        for k in range(4):
+            for i in range(5):
+                self.assertLessEqual(land.point(24 + k, 22, i, 4), 1 - k / 4 - i / 16 + 1e-6)
+        corners, triangles = Ground(scene, land, Sheet(), (0, 0, WIDE, DEEP)).mesh.arrays()
+        faces = corners[triangles.reshape(-1, 3)]
+        wall = faces[(abs(faces[:, :, 2] - 23) < 0.001).all(1) & (faces[:, 0, 8] == SOLID)]
+        self.assertGreater(len(wall), 0)
+        self.assertTrue((wall[:, :, 0] >= 25).all())
+        self.assertAlmostEqual(float(wall[:, :, 1].max()), 0.6, places=3)
+
+    def test_slope_has_the_rock_of_the_cliff_at_its_top(self):
+        """However long it is, and whatever other rock is nearer to its foot. Two slopes may meet at a peak."""
+        ground = Ground.__new__(Ground)
+        ground.sheet = SimpleNamespace(strips={0: 100, 1: 200})
+        cliffs = {(9, 5): (1, "front"), (17, 5): (0, "front")}
+        ramps = {(10 + k, 5): (1 - k / 6, 1 - (k + 1) / 6) for k in range(6)}
+        ground.terrain = SimpleNamespace(cliffs=cliffs, ramps=ramps)
+        self.assertEqual([ground.rock(x, 5) for x in range(10, 16)], [200] * 6)
+        ground.terrain.ramps = {(10, 5): (0, 1), (11, 5): (1, 0)}
+        self.assertIn(ground.rock(10, 5), (100, 200))
 
     def test_river_falls_from_a_hill(self):
         """A stream on a hill lies at the hill's height, and falls to the grass over its edge."""

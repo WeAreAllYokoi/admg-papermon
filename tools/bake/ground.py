@@ -53,7 +53,7 @@ FEET = 0.5, 0.78  # where in its square a character at rest has its feet, as the
 CORNERS = (0, 0), (1, 0), (1, 1), (0, 1)
 FAR = 400  # how far the sea goes on past a map
 STEPS, LIP = 5, 0.15  # steps in one square of stairs, and how much of each is its tread
-LINE = 0.1  # how wide the dark line along a slope is
+GENTLE = 0.35  # how much of its tilt a slope is lit with, so that it goes with the ground it joins
 TURF, EARTH = rgb(96, 158, 66), rgb(118, 76, 44)  # what closes a small gap and a large one
 
 
@@ -72,8 +72,8 @@ class Ground:
         self.plain = {n: scene.common(n)[0] for n in self.order}
         self.names = scene.marks["cliff_tiles"]
         self.mesh, self.heights = Mesh(), []
-        # Of each rock: how much more light its crest catches, its darkest colour, and how much redder than blue it is
-        self.shine, self.dark, self.warm = {}, {}, {}
+        # Of each rock: how much more light its crest catches, and how much redder than blue it is
+        self.shine, self.warm = {}, {}
         # The tiles that are rock, and what the ground at each place on the sheet is multiplied by
         self.rocks = {t for n in ("Rock ground", "Rock edges", "Cliffs") for t in scene.layers.get(n, {}).values()}
         self.tones = {}
@@ -96,7 +96,6 @@ class Ground:
         self._draw_rock()
         self._lay_flat()
         self._lay_cliffs()
-        self._edge_slopes()
         self._close_gaps()
         for (x, y), way in terrain.stairs.items():
             if self._built(x, y):
@@ -207,14 +206,16 @@ class Ground:
             self.sheet.strip(number, strip)
             self.shine[self.sheet.strips[number]] = shine
             shown = strip.reshape(-1, 4)[:, :3].astype(float)
-            shown = shown[np.argsort(shown.sum(1))]
-            self.dark[self.sheet.strips[number]] = shown[len(shown) // 50] / 255 * 0.72
             red, _, blue = shown.mean(0)
             self.warm[self.sheet.strips[number]] = max(0, 1 - blue / red)
 
     def rock(self, x, y):
         """Where on the sheet the rock of the cliff at a square is, or of the nearest one."""
         cliffs, strips = self.terrain.cliffs, self.sheet.strips
+        if (x, y) in self.terrain.ramps:  # a slope has the rock of the cliff at its top, which can be far off
+            left, right = self.terrain.ramps[x, y]
+            while (x, y) in self.terrain.ramps:
+                x += 1 if right > left else -1
         for far in range(4):
             around = itertools.product(range(x - far, x + far + 1), range(y - far, y + far + 1))
             near = collections.Counter(cliffs[q][0] for q in around if q in cliffs and cliffs[q][0] in strips)
@@ -234,8 +235,8 @@ class Ground:
         tall = np.array([(terrain.height[y, x],) * 4 if terrain.wet[y, x] else terrain.corners[y][x] for x, y in flat])
         across = (tall[:, 1] - tall[:, 0] + tall[:, 3] - tall[:, 2]) / 2
         down = (tall[:, 2] - tall[:, 0] + tall[:, 3] - tall[:, 1]) / 2
-        gentle = np.array([0.35 if q in terrain.ramps else 1 for q in flat])
-        across, down = across * gentle, down * gentle  # a slope is lit nearly as the ground it joins
+        gentle = np.array([GENTLE if q in terrain.ramps else 1 for q in flat])
+        across, down = across * gentle, down * gentle
         up = 1 / np.sqrt(across * across + down * down + 1)
         a = np.zeros((len(flat), 4, 16), "f4")
         for n, (i, j) in enumerate(CORNERS):
@@ -249,7 +250,7 @@ class Ground:
 
     def _lay_cliffs(self):
         """The squares beside a drop: level parts wear the ground, the rest wears rock and is lit as one round face."""
-        faces, smooth = [], collections.defaultdict(lambda: np.zeros(3))
+        faces, smooth, ramps = [], collections.defaultdict(lambda: np.zeros(3)), self.terrain.ramps
         for (x, y), rows in self.terrain.fine.items():
             if not self._built(x, y) or (x, y) in self.terrain.stairs:
                 continue
@@ -260,11 +261,15 @@ class Ground:
                 n = np.cross(points[3] - points[1], points[2] - points[0])
                 n = n if n[1] > 0 else -n
                 tall = [p[1] for p in points]
-                if max(tall) - min(tall) <= 0.02:
+                crest = [self.terrain.crest[x, y][j + d][i + c] for c, d in CORNERS]
+                # beside a slope there's no rock past the crest, nor at the foot, where it's nearly level
+                high = max(max(row[k] for row in rows) - min(row[k] for row in rows) for k in (i, i + 1))
+                bare = (x, y) in ramps and (max(crest) < 0.01 or high < 0.12)
+                if bare or max(tall) - min(tall) <= 0.02:
                     self._lay_level(x, y, points)
                     n = n * 4
                 else:
-                    faces.append((x, y, points, [self.terrain.crest[x, y][j + d][i + c] for c, d in CORNERS]))
+                    faces.append((x, y, points, crest))
                 for p in points:
                     smooth[_spot(p)] += n
         for face in faces:
@@ -285,7 +290,9 @@ class Ground:
             u, v = self.behind.get((x, y), (u, v))
             kind = GROUND if kind in (WATER, DEEP) else kind
         uv = [((u + (p[0] - x) * TILE) / SIZE[0], (v + (p[2] - y) * TILE) / SIZE[1]) for p in points]
-        self.mesh.add(points, (0, 1, 0), kind, self._tone((kind, u, v)), uv, part(u, v))
+        left, right = self.terrain.ramps.get((x, y), (0, 0))
+        up = unit(np.array(((left - right) * GENTLE, 1, 0)))
+        self.mesh.add(points, up, kind, self._tone((kind, u, v)), uv, part(u, v))
 
     def _tone(self, look):
         """What a place on the sheet is multiplied by when it's ground."""
@@ -324,7 +331,8 @@ class Ground:
 
     def _lay_rock(self, x, y, points, crest, smooth):
         strip, tall = self.rock(x, y), [p[1] for p in points]
-        along = 2 if abs(tall[1] + tall[2] - tall[0] - tall[3]) > abs(tall[2] + tall[3] - tall[0] - tall[1]) else 0
+        turned = abs(tall[1] + tall[2] - tall[0] - tall[3]) > abs(tall[2] + tall[3] - tall[0] - tall[1])
+        along = 2 if turned and (x, y) not in self.terrain.ramps else 0
         start = y if along else x
         if abs(tall[0] - tall[2]) > abs(tall[1] - tall[3]):
             # A face is cut in two from its first corner: turned, the cut follows the slope's edge and leaves no teeth
@@ -399,20 +407,8 @@ class Ground:
                 face = [(x + 1, v, y + c) if edge == "e" else (x + c, v, y + 1) for c, v in ends]
                 self.mesh.quad(face, TURF if gap < 0.3 else EARTH)
 
-    def _edge_slopes(self):
-        """The dark line that's drawn along both sides of a slope."""
-        ramps = self.terrain.ramps
-        for (x, y), (left, right) in ramps.items():
-            if not self._built(x, y):
-                continue
-            for beside, near, far in ((y - 1, 0, LINE), (y + 1, 1, 1 - LINE)):
-                if (x, beside) not in ramps:
-                    ends = (0, left, near), (1, right, near), (1, right, far), (0, left, far)
-                    face = [(x + i, tall + 0.012, y + z) for i, tall, z in ends]
-                    self.mesh.quad(face, self.dark[self.rock(x, y)], up=True)
-
     def _wall(self, x, y, edge, ends, here, there):
-        """The rock under the side of a slope."""
+        """Upright rock where a slope and the square beside it don't meet."""
         strip, face, uv = self.rock(x, y), [], []
         for k, row in ((ends[0], 0), (ends[1], 0), (ends[1], 1), (ends[0], 1)):
             high, low = max(here[k], there[k]), min(here[k], there[k])
