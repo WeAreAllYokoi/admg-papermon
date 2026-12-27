@@ -2169,7 +2169,9 @@ local HEIGHTS = {
 -- slope rises, from and to)
 local LEVELS = {
   -- The wall round a doorway goes on over it
-  EM_MAGMA_HIDEOUT_2F_3R = {{16, 0, '11'}, {16, 1, 'N10:11'}},
+  EM_MAGMA_HIDEOUT_2F_3R = {{16, 0, '11'}, {16, 1, 'N10:11'}, {37, 18, 'E1:2'}},
+  -- The rock in front of the way out is one block high, as in many other caves. As high as the walls beside it, it hid half the room
+  EM_SKY_PILLAR_ENTRANCE = {{1, 17, '1'}, {2, 17, '1'}, {3, 17, '1'}, {4, 17, '1'}, {5, 17, '1'}, {6, 17, 'o1'}, {7, 17, '1'}, {8, 17, '1'}, {9, 17, '1'}, {10, 17, '1'}, {11, 17, '1'}, {12, 17, '1'}},
   EM_MAGMA_HIDEOUT_3F_1R = {{21, 8, 'N4:5'}, {21, 9, 'N3:4'}},
   EM_MAGMA_HIDEOUT_4F = {{46, 6, 'N6:7'}, {46, 7, 'N5:6'}},
   -- Boulders stand on level ground, and the slopes beside four of them are whole
@@ -4286,6 +4288,33 @@ function P.build(id, module, padX, padZ, folder)
       I[n - 2], I[n - 1], I[n] = first + k[1], first + k[2], first + k[3]
     end
   end
+  -- South of a cave's last row there's nothing, so from below one sees under the rock there: the back of a wall round an exit hangs in the
+  -- dark. Whether a triangle in the last three rows shows only that way: the rock south of it hides all its corners from above, and the line from
+  -- at least one to the camera passes below the edge. A side wall leans over its own rock, so there has to be rock south of both its sides.
+  -- How fast that line rises in the middle of the view: FloorDepth / WallRise in FieldCamera.cs
+  local STEEP = 1.1375
+  local function beneath(a, b, c)
+    local edge = l.height * 16
+    if max(a[3], b[3], c[3]) < edge - 48 then return false end
+    local x, low = (a[1] + b[1] + c[1]) / 3, false
+    local top = ground(x, edge - 1) * 16
+    for _, p in ipairs({a, b, c}) do
+      local y, z = p[2], p[3]
+      local hidden = false
+      for south = z + 2, edge - 1, 2 do hidden = hidden or min(ground(x - 4, south), ground(x + 4, south)) * 16 > y + (south - z) * STEEP + .5 end
+      if not hidden then return false end
+      low = low or y + (edge - z) * STEEP < top - .5
+    end
+    return low
+  end
+  -- A face without its triangles that show only from beneath, or nothing
+  local function above(f)
+    local kind, a, b, c, d, w = unpack(f, 1, 6)
+    local first, second = beneath(a, b, c), d and beneath(a, c, d)
+    if not first and not second then return f end
+    return not first and {kind, a, b, c, nil, w} or d and not second and {kind, a, c, d, nil, w} or nil
+  end
+  local cave = not outdoor and l.pair:sub(1, 9) == 'general__'
   for _, f in ipairs(faces) do
     -- What the voxel mod made of a ledge gives way to Papermon's bank
     local bank
@@ -4307,7 +4336,8 @@ function P.build(id, module, padX, padZ, folder)
     for _, s in ipairs(f[6].tile and loose or EMPTY) do
       if f[6].tile[2] == s.mid and f[2][1] >= s.x * 16 and f[2][1] <= s.x * 16 + 33 and f[2][3] > s.z * 16 + 1 and f[2][3] < s.z * 16 + 16 then bank = s end
     end
-    if not bank then emit(f) end
+    if cave and not bank then f = above(f) end
+    if f and not bank then emit(f) end
   end
   if ledges then Made.makeLedges(g, m, ledges) end
   Made.makeStones(g, m, stones)
@@ -4459,7 +4489,7 @@ function P.build(id, module, padX, padZ, folder)
     local c = g:at(x, z)
     if c and c.beh == 0x69 then for _, v in ipairs({x, z, ground(x * 16 + 8, z * 16 + 24), 1}) do g.doors[#g.doors + 1] = v end end
   end end
-  -- In front of a cave's exit the rock is one to four blocks high here, not a third of a block as in Kanto, and would hide whoever stands in it.
+  -- In front of a cave's exit the rock is one to three blocks high here, not a third of a block as in Kanto, and would hide whoever stands in it.
   -- They're drawn in front of it, as the game does: each such cell, and how high the rock is that they have to come in front of.
   g.inFront = {}
   -- What the game counts as an exit to the south: on foot, in the water, and Shoal Cave's own
