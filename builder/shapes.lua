@@ -14,7 +14,7 @@
 --   things.lua   single things, rebuilt from their picture (see ../../things.lua)
 --   pieces.lua   models for the rows of things.lua that name one
 --   crowns.lua   trees with a shape of their own, and log posts
---   rocks.lua    loose rocks in caves that are several lumps
+--   rocks.lua    loose rocks in caves that are several lumps, and big rocks on top of cliffs
 --   halls.lua    rooms the game calls caves, and what else a room or cave needs told about its blocks
 --   station.lua  the Magnet Train's stations
 --   mends.lua    single places on a map that can't be built as they are
@@ -169,9 +169,6 @@ end
 function S.layout(l, m)
   local inMap, border = l.midAt, m.border
   local mends = S.mends[l.mapId]
-  local function left(x, y)
-    for _, q in ipairs(mends or {}) do if q.open and x >= q[1] and y >= q[2] and x <= q[3] and y <= q[4] then return true end end
-  end
   if mends then
     local mid, coll = l.midAt, l.collAt
     local function mend(x, y, kind)
@@ -187,13 +184,38 @@ function S.layout(l, m)
       return q and (q.solid == true or q.solid[inMap(self, x, y)]) and 7 or coll(self, x, y)
     end
   end
+  local below = inMap
+  function inMap(self, x, y)
+    if not l.tops then
+      l.tops = {}
+      for _, t in ipairs(S.rocks.tops or {}) do
+        local function is(i, j, n)
+          local tileset, number = owner(m.pair, below(self, i, j))
+          return tileset == t.of and number == t.blocks[n]
+        end
+        for j = 0, m.height - 2 do for i = 0, m.width - 2 do
+          if is(i, j, 1) and is(i + 1, j, 2) and is(i, j + 1, 3) and is(i + 1, j + 1, 4) then
+            for k = 0, 3 do l.tops[(j + floor(k / 2)) * m.width + i + k % 2] = {t, first = k == 0} end
+          end
+        end end
+      end
+    end
+    local top = x >= 0 and x < m.width and l.tops[y * m.width + x]
+    return top and PRIMARY + top[1].on or below(self, x, y)
+  end
+  -- The big rock that has its first block on a cell
+  function l:topAt(x, y)
+    inMap(self, 0, 0)
+    local top = x >= 0 and x < m.width and l.tops[y * m.width + x]
+    return top and top.first and top[1]
+  end
   if not ({[4] = true, [8] = true, [9] = true})[m.mapType] then
     local coll, closed = l.collAt, nil
     function l:collAt(x, y)
       local c = coll(self, x, y)
       if c ~= 0 or not S.behavior then return c end
       closed = closed or S.closed(self, m, inMap)
-      return closed[y * m.width + x] and not left(x, y) and 7 or c
+      return closed[y * m.width + x] and 7 or c
     end
   end
   local function sea(mid)
@@ -512,6 +534,13 @@ function S.source(name, text)
         u,v=a-x,b-z
         kind=mid==outer]])
     change('local a,b=g:sampleOr(0x71,x,z,c.pair)', 'local a,b=g:sampleOr(0x71,x,z,require("shapes").rock(g,x,z,c))')
+  elseif name == 'steps.lua' then
+    -- Stairs that end halfway down their block, with grass below
+    change('if stripe[at]<stripe[at+stride/2] then', 'local whole=n\n    n=require("shapes").treads(function(j) return Art.pixel(ts,t,pixels/2,j) end,at,n,stride)\n    if stripe[at]<stripe[at+stride/2] then')
+    -- That grass is ground like the rest
+    change('    if last<z+1 then section(', [[    if q.lawn then m:floor(x,last,1,z+1-last,run.low,x,last)
+    elseif last<z+1 then section(]])
+    change('dark=v*stride/2}', 'dark=v*stride/2,lawn=n<whole}')
   elseif name == 'water.lua' then
     -- Johto's river edge stands for FireRed's pond edge, but has the sea's own blue in its picture
     change('if not t.inland then return end', 'if not t.inland or require("shapes").river(g,x,z) then return end')
@@ -983,6 +1012,16 @@ function S.pictured(p, cx, cz, u, rings)
     end
   end
 end
+-- How many of a stair's treads are painted before the grass begins
+function S.treads(pixel, at, n, stride)
+  for k = 0, n - 1 do
+    local c = pixel(at + k * stride)
+    local r, green, b = floor(c / 65536), floor(c / 256) % 256, c % 256
+    -- Grass above the stairs doesn't end them
+    if green > r + 20 and green > b + 10 then return k > 0 and k or n end
+  end
+  return n
+end
 -- Whether a block's own picture has the open sea's blue in it
 function S.river(g, x, z)
   local T = S.maker
@@ -1154,10 +1193,33 @@ S.awash = awash
 local function rock(g, c)
   if c.cliff and c.bankBase then return c.bankBase + (c.bankRise or c.lowBank or g.bankHeight or 0) end
 end
+-- A big rock on top of a cliff (rocks.lua)
+function S.tor(m, g, x, z, top, high, module)
+  g.tors = g.tors or {}
+  if g.tors[top] == nil then
+    g.tors[top] = false
+    local function is(i, j, number)
+      return i <= g.x1 and j <= g.z1 and select(3, S.maker.block(g, i, j)) == top.of .. ' ' .. number
+    end
+    for _, w in ipairs(top.wears) do
+      for j = g.z0, g.z1 do for i = g.x0, g.x1 do
+        if not g.tors[top] and is(i, j, w[1]) and is(i + 1, j, w[2]) and is(i, j + 1, w[3]) and is(i + 1, j + 1, w[4]) then g.tors[top] = {i, j} end
+      end end
+    end
+  end
+  local at = assert(g.tors[top], 'no picture for a rock on a cliff')
+  S.pieces[top.model](module('parts').at(m, g, x, z, at[1], at[2], high), {x0 = x, z0 = z, cells = {{x, z}}}, function() return top.of .. ' ' .. top.wears[1][1] end)
+end
 -- What stands on a cliff: a rock, or the wooden sign beside the Burned Tower
 local lump
 function S.lump(m, g, x, z, c, module)
   if c.outer or c.void then return end
+  local l, a, b = S.where(g, x, z)
+  local top = l and l.topAt and l:topAt(a, b)
+  if top then
+    -- The plain rock in the middle of a cliff isn't marked as one
+    return S.tor(m, g, x, z, top, c.bankBase and c.bankBase + (c.bankRise or c.lowBank or g.bankHeight or 0) or c.plate or 0, module)
+  end
   local _, _, name = S.maker.block(g, x, z)
   local sign = name == 'ecruteakcity 302'
   local high = name and (sign or name:find(' 167$')) and rock(g, c)

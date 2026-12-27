@@ -78,7 +78,7 @@ function R.searock(p, t, block)
   local n, rings = 20, {{1, 0}, {.96, 3}, {.84, 9}, {.64, 15}, {.42, 19.6}, {.2, 23}, {0, 24.4}}
   for _, at in ipairs(t.cells) do
     local name = block(at[1], at[2])
-    if name:match(' 475$') or name == 'cianwoodcity 192' then
+    if name:match(' 475$') or name:match('^cianwoodcity 19[24]$') then
       local X, Z = (at[1] - t.x0) * 16 + 15.6, (at[2] - t.z0) * 16 + 18
       local function corner(ring, i)
         local a = i * 2 * math.pi / n

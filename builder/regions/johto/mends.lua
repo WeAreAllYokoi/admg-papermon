@@ -2,10 +2,9 @@
 -- Places where a map itself can't be built as it is: from x, y to x, y, then `solid` for cells that nobody can reach but the map leaves
 -- open, or a list of the blocks among them, `row` for the blocks that lie there instead, repeated from
 -- the left, `thing` for a row like those of `things.lua` (`of` limits it to one block), or `level` for how high rock lies that would
--- be piled up on its neighbours, `ground` for how high ground lies that nobody can reach (`like` names the cell whose picture it has under a
--- house or a watchtower),
+-- be piled up on its neighbours and `rise` for how much higher its top is, `ground` for how high ground lies that nobody can reach
+-- (`like` names the cell whose picture it has under a house or a watchtower),
 -- `apart` for a map whose slopes stay as they are (S.even),
--- `open` for cliff that stays as the map leaves it (S.closed),
 -- `free` for ground that the map blocks,
 -- or `perch` for a roof's cells that a Pokemon stands on: true, or how high it stands where the roof starts further south or its height there is wrong
 local ledge = {high = 6}
@@ -28,6 +27,26 @@ for i = 0, 3 do
   gate[#gate + 1] = {11 + i, 6 + i, 11 + i, 28, level = h}
   gate[#gate + 1] = {11 + i, 7 + i, 11 + i, 11 + i, ground = h}
 end
+-- Route 44: three painted steps lead from the pond up a hill of six. In the west each is twice as high, and the shelf south of the pond comes
+-- down to the east, where the hill has more steps.
+local shelf = {{2, 17, 2, 24, level = 0, rise = .75}, {1, 17, 1, 26, level = .75, rise = .75}, {2, 25, 2, 26, level = .75, rise = .75},
+  {0, 17, 0, 28, level = 1.5, rise = .75}, {1, 28, 1, 30, level = 1.5, rise = .75}, {3, 21, 4, 25, level = 0, rise = .75}}
+for x = 1, 62 do
+  local rise = .75 - .375 * math.max(0, math.min(1, (x - 4) / 56))
+  if x > 2 and x < 61 then shelf[#shelf + 1] = {x, 26, x, 26, level = 0, rise = rise} end
+  shelf[#shelf + 1] = {x, 27, x, x > 1 and 29 or 27, level = rise, rise = rise}
+end
+-- Route 28: the western hill is seven steps high and has four painted ones, so they are one, two, two and two. The third rim comes down from
+-- its slope to the height of the others.
+local hill = {{1, 27, 18, 27, level = .375, rise = .75}, {-7, 28, 17, 28, level = 1.125, rise = .75}, {18, 28, 18, 32, level = .375, rise = .75},
+  {17, 29, 17, 33, level = 1.125, rise = .75}, {16, 29, 16, 34, level = 1.875, rise = .75}}
+for x = 18, 28 do
+  local t = (28 - x) / 10
+  hill[#hill + 1] = {x, 33, x, 33, level = .375 * t, rise = .375 * (1 + t)}
+end
+-- Route 48's river lies a step higher east of its tenth column. It rises to that over those ten.
+local ramp = {{10, 12, 10, 13, ground = .375}}
+for x = 0, 9 do ramp[#ramp + 1] = {x, 10, x, 13, ground = .0375 * x} end
 -- The corner of the rim in Blackthorn's Gym with the rock beside it: floor under the rim, rock under its top corner
 local floor = 'blackthorngym 169'
 local rim = {high = 10, ground = {['blackthorngym 162'] = 'blackthorngym 145', ['blackthorngym 170'] = floor, ['blackthorngym 178'] = floor, ['blackthorngym 25'] = floor}}
@@ -88,13 +107,18 @@ return {
   JO_ROUTE45 = {{18, 12, 19, 12, row = {108}}},
   -- The grass before the Dragon's Den lies as high as the town, and the wall goes on behind the lanterns
   JO_BLACKTHORN_CITY = {{23, 12, 23, 12, row = {121}}, {30, 12, 30, 12, row = {121}}, {23, 12, 30, 12, level = .75}, {23, 13, 30, 16, ground = .75}},
-  -- Papermon settles this hill by its paths alone
-  JO_ROUTE42 = {{24, 0, 101, 10, open = true}},
+  -- The ground at Mt. Mortar's upper entrance, three steps up like the stairs beside it. The rock
+  -- round the lower entrance in the east is one step high, as its arch needs, and the course over it two.
+  JO_ROUTE42 = {{53, 3, 55, 4, ground = 1.125}, {52, 2, 52, 4, level = 1.125}, {53, 2, 55, 2, level = 1.125}, {55, 5, 55, 5, level = 1.125},
+    {73, 10, 85, 10, level = 0}, {74, 9, 85, 9, level = .375, rise = .75}},
   -- The ends of two terraces, which trees close off
   JO_MT_SILVER_MOUNTAIN_SIDE = {{21, 45, 25, 60, ground = 2.25}, {28, 50, 32, 60, ground = 1.5}},
   JO_MT_MORTAR_1F_NORTH = {{16, 49, 16, 51, level = 1.875}, {16, 53, 18, 53, level = 1.5}},
   -- The lower half of the Gym's back wall
   JO_GOLDENROD_CITY_GYM = {{0, 4, 99, 4, solid = true}},
+  JO_ROUTE28 = hill,
+  JO_ROUTE44 = shelf,
+  JO_ROUTE48 = ramp,
   -- A ledge that turns a corner
   JO_ROUTE38 = {{7, 27, 7, 27, thing = ledge}},
   -- Pokemon on roofs. Ecruteak's Rattata and Goldenrod's Pidgey walk about on theirs.
