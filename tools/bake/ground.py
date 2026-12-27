@@ -54,6 +54,8 @@ CORNERS = (0, 0), (1, 0), (1, 1), (0, 1)
 FAR = 400  # how far the sea goes on past a map
 STEPS, LIP = 5, 0.15  # steps in one square of stairs, and how much of each is its tread
 GENTLE = 0.35  # how much of its tilt a slope is lit with, so that it goes with the ground it joins
+# What rock gains in the shade, whose light is blue: brown rock would turn grey, and grey rock navy
+BROWN, GREY = np.array((0.45, 0.08, -0.45)), np.array((0.2, 0.06, -0.1))
 TURF, EARTH = rgb(96, 158, 66), rgb(118, 76, 44)  # what closes a small gap and a large one
 
 
@@ -74,6 +76,8 @@ class Ground:
         self.mesh, self.heights = Mesh(), []
         # Of each rock: how much more light its crest catches, and how much redder than blue it is
         self.shine, self.warm = {}, {}
+        # Where the mod's light comes from, seen from above: from behind in a cave, from the front outdoors, always left
+        self.sun = unit(np.array((-1.14, 0, -0.69) if scene.marks["cave"] else (-0.84, 0, 0.48), float))
         # The tiles that are rock, and what the ground at each place on the sheet is multiplied by
         self.rocks = {t for n in ("Rock ground", "Rock edges", "Cliffs") for t in scene.layers.get(n, {}).values()}
         self.tones = {}
@@ -360,11 +364,13 @@ class Ground:
             # a back edge is only seen from above: the line drawn along its rim tells the levels apart
             rim = np.clip((-facing[2] - 0.3) / 0.3, 0, 1) * np.clip(1.6 - e / 0.5, 0, 1)
             corner[9:12] *= 1 - 0.6 * rim
-            # The blue light in the shade would turn brown rock grey. East and north sides are always in the shade, and
-            # the others are when something stands before them
             steep = np.clip(np.hypot(facing[0], facing[2]) / 0.6, 0, 1)
-            shade = max(np.clip(facing[0] / 0.6, 0, 1), 0.5 * steep) * self.warm[strip]
-            corner[9:12] *= 1 + shade * np.array((0.45, 0.08, -0.45))
+            if warm := self.warm[strip]:
+                # East and north sides are always in the shade, and the others are when something stands before them
+                corner[9:12] *= 1 + max(np.clip(facing[0] / 0.6, 0, 1), 0.5 * steep) * warm * BROWN
+            else:  # its own colour in the sun, so only the sides that face away from it
+                toward = facing @ self.sun / max(np.hypot(facing[0], facing[2]), 0.001)
+                corner[9:12] *= 1 + steep * np.clip(1 - 2 * toward, 0, 1) * GREY
             corner[9:12] *= self.rock_tone(strip)
 
     def _raise_rim(self, pool):
