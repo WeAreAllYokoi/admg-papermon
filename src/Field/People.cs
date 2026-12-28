@@ -11,7 +11,7 @@ internal sealed class People(Gpu gpu)
     private readonly Dictionary<FieldObject, GpuMesh> _shapes = [];
     private readonly List<(Rid Vertices, Rid Indices, Rid Row)> _things = [];
     private GpuMesh? _body, _marks, _attached;
-    private Rid _outline, _seen;
+    private Rid _outline, _seen, _emotes, _onTop, _arrow;
     private bool _anySeen;
 
     /// <summary>Takes the characters of the next frame.</summary>
@@ -19,10 +19,13 @@ internal sealed class People(Gpu gpu)
     {
         gpu.Free(_outline);
         gpu.Free(_seen);
+        gpu.Free(_emotes);
+        gpu.Free(_onTop);
+        gpu.Free(_arrow);
         gpu.Free(_body);
         gpu.Free(_marks);
         gpu.Free(_attached);
-        (_body, _marks, _attached, _outline, _seen) = (null, null, null, default, default);
+        (_body, _marks, _attached, _outline, _seen, _emotes, _onTop, _arrow) = (null, null, null, default, default, default, default, default);
         _anySeen = poses.SeenIndices > 0;
         foreach (var (vertices, _, row) in _things)
         {
@@ -50,15 +53,13 @@ internal sealed class People(Gpu gpu)
                 _seen = gpu.Own(gpu.Device.IndexArrayCreate(_body.Indices, 0, (uint)poses.SeenIndices));
             }
 
-            if (poses.Outline is var (first, count))
-            {
-                _outline = gpu.Own(gpu.Device.IndexArrayCreate(_body.Indices, (uint)first, (uint)count));
-            }
+            (_outline, _emotes, _onTop) = (Part(_body, poses.Outline), Part(_body, poses.Emotes), Part(_body, poses.OnTop));
         }
 
         if (poses.MarkIndices.Length > 0)
         {
             _marks = gpu.Mesh(poses.Marks, poses.MarkIndices);
+            _arrow = Part(_marks, poses.Arrow);
         }
 
         if (poses.AttachedIndices.Length > 0)
@@ -66,6 +67,9 @@ internal sealed class People(Gpu gpu)
             _attached = gpu.Mesh(poses.Attached, poses.AttachedIndices);
         }
     }
+
+    private Rid Part(GpuMesh mesh, (int First, int Count)? part) =>
+        part is var (first, count) ? gpu.Own(gpu.Device.IndexArrayCreate(mesh.Indices, (uint)first, (uint)count)) : default;
 
     /// <summary>Draws them into the picture, what lies on the floor and on the healing machine first.</summary>
     public void Draw(Pass pass, int channels)
@@ -101,17 +105,44 @@ internal sealed class People(Gpu gpu)
         Things(pass, ink);
     }
 
-    /// <summary>Draws the player and what they ride, and with <paramref name="over"/> also on top of whatever stands in front of them.</summary>
+    /// <summary>
+    /// Draws the player and what they ride, and with <paramref name="over"/> also on top of whatever stands in front of them. The marks over
+    /// heads stay in front of the player.
+    /// </summary>
     public void DrawPlayer(Pass pass, bool over)
     {
         if (_body is not null && _outline.IsValid)
         {
             pass.Draw(_body, new Paint(_sheet, false), new Ink(Blend.Replace, over ? DepthUse.None : DepthUse.TestEqual), _outline);
         }
+
+        if (_body is not null && over && _emotes.IsValid)
+        {
+            pass.Draw(_body, new Paint(_sheet, false), new Ink(Blend.Replace, DepthUse.None), _emotes);
+        }
+    }
+
+    /// <summary>Draws the arrow at an exit and the marks over heads at a bridge, over whatever is there. The depth stays that of what they cover.</summary>
+    public void DrawOnTop(Pass pass, int channels)
+    {
+        var (paint, ink) = (new Paint(_sheet, false), new Ink(Blend.Replace, DepthUse.None, channels));
+        if (_marks is not null && _arrow.IsValid)
+        {
+            pass.Draw(_marks, paint, ink, _arrow);
+        }
+
+        if (_body is not null && _onTop.IsValid)
+        {
+            pass.Draw(_body, paint, ink, _onTop);
+        }
     }
 
     /// <summary>Marks the visible part of every character and thing in the picture's alpha.</summary>
-    public void DrawSeen(Pass pass) => Draw(pass, new Ink(Blend.Replace, DepthUse.TestEqual, 8), true);
+    public void DrawSeen(Pass pass)
+    {
+        Draw(pass, new Ink(Blend.Replace, DepthUse.TestEqual, 8), true);
+        DrawOnTop(pass, 8);
+    }
 
     private void Things(Pass pass, Ink ink)
     {

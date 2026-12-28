@@ -14,13 +14,14 @@ internal static class ActorPoses
     private const string Still = Effect + "spritecallbackdummy";
 
     // The pixels of one square of the map. The game's own stills are no larger: the arrow at an exit, the lights of record mixing and
-    // the grass that Mew comes out of. They're left out
+    // the grass that Mew comes out of. All but the arrow are left out
     private const int Square = 16 * 16;
 
     /// <summary>The top left of the cell a character stands on, in map pixels, without the game's jumps and shakes.</summary>
     public static (float X, float Y) Place(SceneActor actor) => ((actor.X - actor.Shift - .5f) * 16, (actor.Y + actor.Lift - .5f) * 16);
 
-    public static List<Pose> From(IReadOnlyList<SceneActor> actors, Pose? door, Objects objects)
+    /// <param name="arrow">The number of the sprite that is the arrow at an exit, or -1.</param>
+    public static List<Pose> From(IReadOnlyList<SceneActor> actors, Pose? door, Objects objects, int arrow)
     {
         var poses = new List<Pose>();
         if (door is not null)
@@ -53,6 +54,11 @@ internal static class ActorPoses
                 bool player = actor.Role == ActorRole.Player;
                 var pose = Make(actor, picture, PoseKind.Character) with { Player = player, Mounted = player && surfing };
                 poses.Add(Grounded(player ? pose : AsObject(pose, objects)));
+            }
+            else if (actor.Instance == arrow && rider is not null && actor.Id.ToString() == Still)
+            {
+                var ((x, y), (atX, atY)) = (Place(rider), Place(actor));
+                poses.Add(new Pose(picture.Width, picture.Height, picture.Rgba, x, y) { Kind = PoseKind.Arrow, OffsetX = atX - x, OffsetY = atY - y, Under = under });
             }
             else if (actor.Id.ToString() == Emote)
             {

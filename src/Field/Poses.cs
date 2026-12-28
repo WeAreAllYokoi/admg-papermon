@@ -27,14 +27,20 @@ internal sealed class Poses
             Heal(healing);
         }
 
-        // Last come those that a bridge covers in the game, where only their reflection can be seen
-        int? covered = null;
-        foreach (var (pose, hidden) in poses.Select(p => (p, Covered(p))).OrderBy(p => p.Item2))
+        // After the others come the marks over heads, those at a bridge last. Behind them are those that a bridge covers in the game, where only
+        // their reflection can be seen
+        int? marks = null, high = null, covered = null;
+        foreach (var (pose, hidden) in poses.Select(p => (p, Covered(p))).OrderBy(p => p.Item2).ThenBy(p => p.p.Kind == PoseKind.Emote).ThenBy(p => IsOnTop(p.p)))
         {
             int first = _bodyIndices.Count;
             if (hidden)
             {
                 covered ??= first;
+            }
+            else if (pose.Kind == PoseKind.Emote)
+            {
+                marks ??= first;
+                high ??= IsOnTop(pose) ? first : null;
             }
 
             Add(pose);
@@ -47,7 +53,13 @@ internal sealed class Poses
         }
 
         SeenIndices = covered ?? _bodyIndices.Count;
+        (Emotes, OnTop) = (Until(marks), Until(high));
+
+        (int, int)? Until(int? from) => from is { } start && start < SeenIndices ? (start, SeenIndices - start) : null;
     }
+
+    // A bridge would hide a mark over someone who stands under one or behind it. The game draws it in front of everything.
+    private bool IsOnTop(Pose pose) => pose.Kind == PoseKind.Emote && _field.IsBehindBridge(pose.X / 16, pose.Y / 16);
 
     private bool Covered(Pose pose) =>
         pose is { Under: true, Player: false, Kind: PoseKind.Character, Solid: null } && _field.Covers(pose.X / 16, pose.Y / 16);
@@ -59,6 +71,15 @@ internal sealed class Poses
 
     /// <summary>The player's part of <see cref="BodyIndices"/>.</summary>
     public (int First, int Count)? Outline { get; }
+
+    /// <summary>The part of <see cref="BodyIndices"/> with the marks over heads.</summary>
+    public (int First, int Count)? Emotes { get; }
+
+    /// <summary>The part of <see cref="Emotes"/> that nothing in the field hides.</summary>
+    public (int First, int Count)? OnTop { get; }
+
+    /// <summary>The part of <see cref="MarkIndices"/> with the arrow at an exit, when nothing in the field hides it.</summary>
+    public (int First, int Count)? Arrow { get; private set; }
 
     /// <summary>The solid shapes, each with its place: centre and brightness, size, and where its picture is on the sheet.</summary>
     public IReadOnlyList<(FieldObject Thing, float[] Row)> Things => _things;
@@ -287,6 +308,18 @@ internal sealed class Poses
         if (pose.Kind == PoseKind.Gate)
         {
             Gate(pose.X / 16, pose.Y / 16, u, v, pose);
+            return true;
+        }
+
+        // It lies on the ground, as in Papermon. Rock at the exit can be higher and would hide it, so there it's at the player's height and on
+        // top of everything. One that points north lies on the ground there, behind the player's head.
+        if (pose.Kind == PoseKind.Arrow)
+        {
+            float column = (pose.X + pose.OffsetX) / 16, row = (pose.Y + pose.OffsetY) / 16;
+            bool isNorth = pose.OffsetY < 0;
+            int first = _markIndices.Count;
+            Stamp(column, (isNorth ? _field.Surface(column, row) : _field.Surface(pose.X / 16, pose.Y / 16, pose.Under)) + .009f, row + south, u, v, pose);
+            Arrow = isNorth ? null : (first, _markIndices.Count - first);
             return true;
         }
 

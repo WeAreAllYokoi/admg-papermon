@@ -4,9 +4,9 @@ namespace PapermonField;
 
 /// <summary>
 /// What a picture is: a character, what the player surfs on, a mark over someone's head, a moving door, a footprint, a ripple, the
-/// ring around someone in a hot spring, or a puff of dust or water.
+/// ring around someone in a hot spring, a puff of dust or water, or the arrow at an exit.
 /// </summary>
-internal enum PoseKind { Character, Mount, Emote, Door, Track, Ripple, Ring, Puff, Gate }
+internal enum PoseKind { Character, Mount, Emote, Door, Track, Ripple, Ring, Puff, Gate, Arrow }
 
 /// <summary>The healing machine at work: its balls, what one looks like, its screen, and how bright that is.</summary>
 internal sealed record Healing(int Balls, byte[]? Ball, PosePicture? Screen, float Level);

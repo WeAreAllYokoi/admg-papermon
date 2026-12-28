@@ -64,6 +64,7 @@ internal sealed class FieldContent : IWorldContent
     private volatile float _sight = -1;
     private float _shownSight = -1;
     private volatile FarView _far = FarView.None;
+    private volatile int _arrow = -1;
     private volatile ushort[]? _floor;
     private volatile Healing? _healing;
     private volatile int _pulse;
@@ -354,7 +355,7 @@ internal sealed class FieldContent : IWorldContent
         var sky = _sky;
         var (dusk, shade) = _day.At(sky.Drought ? -1 : _hour, time);
         var objects = _objects.GetValueOrDefault(_maps[key].Region.Id, Objects.None);
-        var poses = ActorPoses.From(sample.Actors, Door(map), objects);
+        var poses = ActorPoses.From(sample.Actors, Door(map), objects, _arrow);
         bool isLow = LowView.Shows(map.Field.Meta, _view);
         var ahead = sky.Ahead;
         if (isLow)
@@ -434,6 +435,7 @@ internal sealed class FieldContent : IWorldContent
         _changes.Watch(grid);
         _sky = watch.Weather.Read();
         _healing = watch.Machine.Read();
+        _arrow = watch.Arrow();
         _pulse = watch.Poison.Read();
         _sight = watch.Cave.Read();
         _floor = watch.Pyramid.Read();

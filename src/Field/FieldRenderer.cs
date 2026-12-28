@@ -153,6 +153,7 @@ internal sealed class FieldRenderer : IDisposable
         Gpu.Pipeline(_scene.Shader.Rid, Blend.Replace, DepthUse.TestEqual, 8, scene, true);
         Gpu.Pipeline(_scene.Shader.Rid, Blend.Replace, DepthUse.TestEqual, 15, scene, true);
         Gpu.Pipeline(_scene.Shader.Rid, Blend.Replace, DepthUse.None, 15, scene, true);
+        Gpu.Pipeline(_scene.Shader.Rid, Blend.Replace, DepthUse.None, 8, scene, true);
         Gpu.Pipeline(_light.Shader.Rid, Blend.Replace, DepthUse.Write, 15, sun, true);
         Gpu.Pipeline(_light.Shader.Rid, Blend.Lighten, DepthUse.None, 15, sun, true);
         Gpu.Pipeline(_mirror.Shader.Rid, Blend.Replace, DepthUse.Write, 15, mirror, true);
@@ -214,6 +215,7 @@ internal sealed class FieldRenderer : IDisposable
 
         _people.Draw(_scene, 15);
         Glass(_scene, map, 15);
+        _people.DrawOnTop(_scene, 15);
         _scene.End();
         if (crop is not null)
         {
@@ -223,6 +225,7 @@ internal sealed class FieldRenderer : IDisposable
             Scenery(_cutout, map, view.Low, 7);
             _people.Draw(_cutout, 7);
             Glass(_cutout, map, 7);
+            _people.DrawOnTop(_cutout, 15);
 
             // Last, with the player's outline in the picture's alpha. Whoever stands in front of the player stays in front, but a bridge's deck
             // is ground, which the circle doesn't leave out
