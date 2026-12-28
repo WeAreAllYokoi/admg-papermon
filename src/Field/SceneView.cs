@@ -18,6 +18,9 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
     /// <summary>Whether it's seen from low behind the player, with a sky.</summary>
     public bool Low { get; init; }
 
+    /// <summary>How high the ground lies (<see cref="Hills"/>). Only the low view uses it.</summary>
+    public required Target Ground { get; init; }
+
     public bool Indoors => (Map.MapType == 8 && !Map.Outdoor) || Map.MapType == 9;
 
     public void Project(Pass pass, Target target, float scale)
@@ -39,6 +42,8 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
         pass.Set("originY", Camera.OriginY);
         pass.Set("datum", Map.Datum);
         pass.Set("lowView", Low ? 1 : 0);
+        pass.Set("groundMap", Ground, false);
+        pass.Set("groundFrom", Map.X0, Map.Z0);
     }
 
     /// <param name="mask">How many pixels wide the picture of the shadows is.</param>
@@ -73,6 +78,7 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
             Petals = frame.Petals && !frame.Still,
             Leaves = frame.Leaves && !frame.Still,
             Low = low,
+            Ground = map.Ground ?? map.Contact,
         };
     }
 }
