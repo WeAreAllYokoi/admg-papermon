@@ -35,10 +35,10 @@ builds every map from the player's own game, Hoenn and Johto. Any mistakes in th
 - Johto has the same light, water, trees and grass, in its own colours, and autumn and cherry trees. Papermon's models are used wherever they
   fit, such as its Pokémon Centers. The rest, such as Johto's towers, has models of our own. A game needs FireRed's maps too, because
   Johto's shapes use some of FireRed's pictures.
-- Alola is in 3D with the [Wild Alola](https://github.com/WeAreAllYokoi/wild-alola) mod, which adds its islands and brings their 3D maps. Any
-  other mod can [bring 3D maps of its own](tools/bake/README.md#put-the-maps-in-your-mod).
-- F9 switches between 2D and 3D at any time in the field, and so does Settings > Presentation in the pause menu. The game remembers
-  the choice.
+- Alola is in 3D with the Wild Alola mod, which adds its islands and brings their 3D maps. Any other mod can
+  [bring 3D maps of its own](tools/bake/README.md#put-the-maps-in-your-mod).
+- F9 switches between 2D and 3D in the field, and so does Settings > Game view in the pause menu. On a map that has only one
+  of the two, Game view is greyed out and F9 does nothing. The game remembers the choice.
 - Kanto, Hoenn, Johto and Alola each have their own setting. With Kanto, Hoenn or Johto turned off, the game draws it as it always has. With
   Alola turned off, you see the painting that Wild Alola shows without this mod.
 - Outdoors, the camera is low behind the player, under a sky with drifting clouds, sunsets and stars. + and - zoom from near the ground to
