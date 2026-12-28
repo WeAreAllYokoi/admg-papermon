@@ -55,7 +55,8 @@ internal static class ObjectPictures
         File.WriteAllLines(Path.Combine(folder, FlatFile), Flat(game, palettes).Distinct());
     }
 
-    // The table ends where its pointers do
+    // The game says how long the table is. It has gaps, and in a ROM of more than 32 MiB what it points to is beyond the usual
+    // addresses.
     private static IEnumerable<string> Flat(ExpansionGame game, Dictionary<uint, ushort[]> palettes)
     {
         if (!game.Symbols.TryGetAddress("gObjectEventGraphicsInfoPointers", out uint table))
@@ -63,8 +64,14 @@ internal static class ObjectPictures
             yield break;
         }
 
-        for (uint i = 0; Guest.Memory.Read32(table + i * 4) is >= 0x08000000 and < 0x0A000000 and var at; i++)
+        long kinds = game.Layout.Constants.GetValueOrDefault("NUM_OBJ_EVENT_GFX");
+        for (uint i = 0; i < kinds; i++)
         {
+            if (Guest.Memory.Read32(table + i * 4) is not (> 0 and var at))
+            {
+                continue;
+            }
+
             var info = new ObjectEventGraphicsInfoView(at);
             if (info.Inanimate != 0 && Read(info, palettes) is var (pixels, _, _))
             {
