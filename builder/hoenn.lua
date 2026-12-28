@@ -4965,6 +4965,59 @@ function P.build(id, module, padX, padZ, folder)
     end
     for n = 1, #faces do faces[n] = kept[n] end
   end
+  -- The back wall of the Hall of Fame bends forward at both ends. The voxel mod breaks those ends into pieces, and puts
+  -- a plain room round it all. A hack can have a room of its own by this name.
+  if id == 'EM_EVER_GRANDE_CITY_HALL_OF_FAME' and l.width == 15 and l.height == 17 and l.pair == 'building__cable_club'
+    and l:midAt(0, 0) == 0x2CC then
+    local kept = {}
+    for _, f in ipairs(faces) do
+      local x, z = (f[2][1] + f[4][1]) / 2, (f[2][3] + f[4][3]) / 2
+      local ends = (x < 32.1 or x > 207.9) and (z < 49 or z > 240)
+      local shell = not (f[6] and f[6].tile) and (x < 2 or x > 238 or z < 2 or z > 253)
+      if not (ends or shell or z > 256 and (x > 80 and x < 96 or x > 144 and x < 160)) then kept[#kept + 1] = f end
+    end
+    for n = 1, #faces do faces[n] = kept[n] end
+    for _, side in ipairs({
+      {{{0x2CC, 0x2CD}, {0x2D4, 0x2D5}, {0x2DC, 0x2DD}, {0x2EC, 0x2ED}}, 0x2FF, 0x2E0, 0x2E9},
+      {{{0x2CF, 0x2CE}, {0x2D7, 0x2D6}, {0x2DF, 0x2DE}, {0x2EF, 0x2EE}}, 0x2F7, 0x2E3, 0x2F0, right = true},
+    }) do
+      local right, mids = side.right, side[1]
+      -- The corners are given for the left end, as places in the room's picture
+      local function put(mid, cu, cv, ...)
+        local q = {...}
+        for n, c in ipairs(q) do q[n] = {right and 240 - c[1] or c[1], c[2], c[3], right and 16 - (c[4] - cu) or c[4] - cu, c[5] - cv} end
+        if right then piece(mid, q[2], q[1], q[4], q[3]) else piece(mid, q[1], q[2], q[3], q[4]) end
+      end
+      -- How much further down the wall is in the picture, and so how much further forward it stands
+      local function bend(x) return max(0, 24 - x) / 2 end
+      for _, part in ipairs({{8, 16}, {16, 24}, {24, 32}}) do
+        local L, R = part[1], part[2]
+        local cell = L < 16 and 1 or 2
+        local function at(x, v) return {x, 32 + bend(x) - v, 32 + bend(x), x, v} end
+        local cu = cell * 16 - 16
+        put(mids[1][cell], cu, 0, at(L, bend(L)), at(R, bend(R)), at(R, 16), at(L, 16))
+        put(mids[2][cell], cu, 16, at(L, 16), at(R, 16), at(R, 32), at(L, 32))
+        if L < 24 then put(mids[3][cell], cu, 32, at(L, 32), at(R, 32), at(R, 32 + max(bend(R), .01)), at(L, 32 + bend(L))) end
+        put(mids[1][2], 16, 0, {L, 32, 28 + bend(L), 28, 1}, {R, 32, 28 + bend(R), 28, 1}, {R, 32, 32 + bend(R), 28, 1}, {L, 32, 32 + bend(L), 28, 1})
+        put(mids[3][cell], cu, 32, {L, 0, 32 + bend(L), L, 32 + bend(L)}, {R, 0, 32 + bend(R), R, 32 + bend(R)}, {R, 0, 48, R, 48}, {L, 0, 48, L, 48})
+        -- The floor ends slanted at the front too
+        local function out(x) return min(256, 248 + (x - 8) / 2) end
+        put(mids[4][cell], cu, 240, {L, 0, 240, L, 240}, {R, 0, 240, R, 240}, {R, 0, out(R), R, out(R)}, {L, 0, out(L), L, out(L)})
+      end
+      -- The floor's picture under the big screen: the line down from the wall, the screen's own edge, and the line that
+      -- goes on behind the stand. Each strip reaches a little over the floor in front of it.
+      local function strip(mid, cu, cv, x0, z0, x1, z1)
+        local far, near, l, r = z0 + .1, z1 - .1, x0 + .1, x1 - .1
+        put(mid, cu, cv, {x0, .05, z0, l, far}, {x1, .05, z0, r, far}, {x1, .05, z1 + .2, r, near}, {x0, .05, z1 + .2, l, near})
+      end
+      strip(side[3], 80, 32, 80, 32, 85, 48)
+      strip(side[4], 96, 48, 96, 48, 112, 56)
+      -- The first half of this block's picture has nothing of the stand
+      for x = 96, 112, 8 do strip(side[4], x, 48, x, 56, x + 8, 60) end
+      if not right then strip(0x2EA, 112, 48, 112, 48, 128, 56) end
+      put(side[2], 80, 256, {80, 0, 256, 80, 256}, {96, 0, 256, 96, 256}, {96, 0, 264, 96, 264}, {80, 0, 256.01, 80, 256.01})
+    end
+  end
   -- On Trainer Hill's floors a white wall runs from the back to the front on both sides of the black part. The voxel mod ends it a block too
   -- early, with floor in the gap and inside the wall.
   if id:find('^EM_TRAINER_HILL_%dF$') then
@@ -5156,7 +5209,8 @@ function P.build(id, module, padX, padZ, folder)
   end)
   for z = z0, z1 do for x = x0, x1 do
     local c = g:at(x, z)
-    if c and (c.beh == 0x02 or c.beh == 0x03) and c.pair:sub(1, 9) == 'general__' then plants[#plants + 1] = {'grass', x, ground(x * 16 + 8, z * 16 + 8), z, c}
+    -- Tall grass, long grass and grass with ash on it
+    if c and (c.beh == 0x02 or c.beh == 0x03 or c.beh == 0x24) and c.pair:sub(1, 9) == 'general__' then plants[#plants + 1] = {'grass', x, ground(x * 16 + 8, z * 16 + 8), z, c}
     elseif bare[key(x, z)] then
       local what = bare[key(x, z)]
       if what == 'bush' then plants[#plants + 1] = {'bush', x, ground(x * 16 + 8, z * 16 + 8), z, c}
