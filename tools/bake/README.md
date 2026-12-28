@@ -41,6 +41,48 @@ mod shows it.
 - The picture stays as you built it. If a script changes the map's blocks, the 3D doesn't show that.
 - These 3D maps don't show on a game server.
 
+## Things that move
+
+A train, a lift or a boat can be a solid thing that your mod moves. Put its name in the marks' `moving`, and write its
+file with `write_moving` in `field.py`, from a mesh you've built with `mesh.py` and the picture it wears:
+
+```python
+import field
+from mesh import Mesh, rgb
+
+mesh = Mesh()
+mesh.box((0, 0, 0), (3, 1, 2), rgb(90, 96, 120))
+field.write_moving(folder, "lift", mesh, picture)
+```
+
+You get `things/lift.object`, which goes in your package as `papermon/things/lift.object`. The mesh is in squares and
+stands where it is when your mod says 0, 0. Its name can have letters, digits, dots, hyphens and underscores.
+
+The picture is RGBA, and at most 510 pixels wide and high. Keep it small: the characters in view and all moving things
+of a map share one sheet of 512 by 512 pixels, and what doesn't fit isn't drawn.
+
+Your mod then says where it is at a given time. Papermon 3D Field asks for every picture it draws:
+
+```csharp
+mod.Provide<Func<TimeSpan, (float X, float Y, float Height)?>>(ModKey.Of(mod.Manifest.Id, "lift"), time =>
+    (12, 7.5f, 1 + MathF.Sin((float)(time.TotalSeconds % 10) * MathF.Tau / 10)));
+```
+
+`X` and `Y` count squares from the map's top left corner. `Height` is how far it is above the ground of the square nearest
+to `X` and `Y`, or above what stands on that square, so let it move over level ground with nothing on it. Return null
+while it isn't there. Work it out from the time alone, because the function isn't called on the game's thread. It's
+the time your Godot scenes get from their `GameClock` node. The thing is only drawn: what stops the player is still up
+to your map's blocks. If your mod provides nothing under that name, the log says so once.
+
+## The game's own tiles
+
+Your map's picture can use tiles from the player's game without your mod having to carry them. Paint them with
+pointers from the [Game tiles add-on](https://github.com/WeAreAllYokoi/eesdk/blob/main/wiki/Maps.md), put its
+`table.json` in your package, and name it in the map file's description, the block `META`:
+`"gameTiles": "table.json"`. The mod fills in the pictures of the map and of its moving things when the map loads.
+`bake.py` doesn't write `gameTiles`, because it takes the colours of its shapes from the pictures, so this is for map
+files you write with a tool of your own.
+
 ## What the scene folder holds
 
 | File | What's in it |
@@ -74,6 +116,13 @@ The marks are what makes the 3D right, because a flat picture doesn't say what s
   that's at least as blue as it's red is toned against it. `ways_out` lists the points
   where daylight comes in, as `[x, y]`: `[5.5, 29.5]` is the middle of a square. The light of
   a way out, lava, water or ice fades above a height of one square and is gone at two.
+- `lamps`: in a cave, light that falls on the ground from above, as `[x, y, across, deep, red, green, blue]`: its
+  middle, how many squares away it has faded each way, and its colour from 0 to 1. `[8.5, 6.4, 5, 3, 0.5, 0.44, 0.3]` is a
+  dim, warm one.
+- `shade`: in a cave, how much red, green and blue to take out of its light, from 0 to 1. `[0.2, 0.18, 0.1]` is a
+  little darker. Without it, a cave is as bright as Papermon's.
+- `moving`: the names of the things your mod moves about the map, as described under
+  [Things that move](#things-that-move).
 - `changes_of_height`: stairs, as `[x, y, "stairs", "up"]`. The last word says which way they climb: `up`, `left` or
   `right`. Each square of stairs has its tile on the layer `Cliffs`.
 - `objects`: everything that stands on the ground, with its `name`, `kind`, `layer`, `x`, `y`, `w` and `h`.

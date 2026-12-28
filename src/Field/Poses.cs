@@ -9,6 +9,9 @@ namespace PapermonField;
 internal sealed class Poses
 {
     public const int SheetWidth = 512, SheetHeight = 512;
+
+    /// <summary>The widest and highest picture that the sheet has room for, with its edge.</summary>
+    public const int WidestPicture = SheetWidth - 2;
     private const float Sx = 1 / 16f, Su = 1f / SheetWidth, Sv = 1f / SheetHeight;
 
     // How many pixels above their feet a character's head ends, with a little room

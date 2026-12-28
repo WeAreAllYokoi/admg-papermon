@@ -14,10 +14,15 @@ internal sealed class FieldObject
     private static readonly JsonSerializerOptions Names = new(JsonSerializerDefaults.Web);
     private readonly About _about;
 
-    public FieldObject(string path)
+    public FieldObject(string path) : this(new BlockFile(path), path)
     {
-        File = new BlockFile(path);
-        _about = JsonSerializer.Deserialize<About>(File.Bytes("META"), Names) ?? throw new InvalidDataException($"{path} has no description.");
+    }
+
+    /// <param name="name">What to call it when it has no description.</param>
+    public FieldObject(BlockFile file, string name)
+    {
+        File = file;
+        _about = JsonSerializer.Deserialize<About>(File.Bytes("META"), Names) ?? throw new InvalidDataException($"{name} has no description.");
         Picture = File.Bytes("ARTS");
     }
 
@@ -63,6 +68,10 @@ internal sealed class FieldObject
         return string.Create(CultureInfo.InvariantCulture, $"{rgba.Length / 4}-{hash:x16}");
     }
 }
+
+/// <summary>A solid thing that a mod moves about its ready-made map, such as a train or a lift.</summary>
+/// <param name="Key">What its mod provides its place under: the mod's id, a colon and the thing's name.</param>
+internal sealed record MovingThing(string Key, FieldObject Shape);
 
 /// <summary>Solid shapes by the picture they stand for, and the pictures of lifeless things that stay flat.</summary>
 internal sealed record Objects(Dictionary<string, FieldObject> Solid, HashSet<string> Flat)

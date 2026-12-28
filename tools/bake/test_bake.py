@@ -283,6 +283,16 @@ class BakeTest(unittest.TestCase):
             "cliff tile at 40, 9 is outside": lambda p, _m, _h: layer(p, "Cliffs").append([40, 9, 2, 0, 0]),
             "Fog": fog,
             "no layer Sea": deep_cave,
+            "lamps only works in a cave": lambda _plan, marks, _height: marks.update(lamps=[[1, 1, 1, 1, 1, 1, 1]]),
+            "shade .* isn't three": lambda _plan, marks, _height: marks.update(cave=True, shade=[0.2]),
+            "isn't three numbers from 0 to 1": lambda _plan, marks, _height: marks.update(
+                cave=True, shade=[20, 18, 10]
+            ),
+            "lamp .* isn't seven": lambda _plan, marks, _height: marks.update(
+                cave=True, lamps=[[8, 6, 5, 3, 0.5, 0.4]]
+            ),
+            "moving isn't a list": lambda _plan, marks, _height: marks.update(moving="lift"),
+            "moving thing my train": lambda _plan, marks, _height: marks.update(moving=["my train"]),
             "no layer Lava": lambda _p, m, _h: m["ground"][20].__setitem__(20, "lava"),
             "pours None": falls(dict(x=14, y=13, w=2, h=3)),
             "pours Lava": falls(dict(x=14, y=13, w=2, h=3, what="Lava")),
@@ -964,6 +974,42 @@ class BakeTest(unittest.TestCase):
         self.assertEqual((meta["cave"], meta["outdoor"], meta["lit"]), (True, False, True))
         lights = np.frombuffer(blocks["GLOW"], "f4").reshape(-1, 8)
         self.assertEqual(lights[:, 4:6].tolist(), [[29.5 * 6, 53.5 * 6], [55 * 6, 44.5 * 6], [34.5 * 6, 49.5 * 6]])
+
+    def test_cave_can_have_lamps_and_be_darker(self):
+        def cave(plan, marks, _height):
+            layer(plan, "Sea").clear()
+            layer(plan, "Grass")[:] = [cell(x, y, 1) for x in range(WIDE) for y in range(DEEP)]
+            marks["ground"] = [["grass"] * WIDE for _ in range(DEEP)]
+            marks |= dict(cave=True, exact=True, shade=[0.2, 0.18, 0.1], lamps=[[8.5, 6.4, 5, 3, 0.5, 0.4, 0.3]])
+
+        blocks = self.built(self.scene(change=cave), "CAVE")
+        self.assertEqual(json.loads(blocks["META"])["shade"], [0.2, 0.18, 0.1])
+        lamp = np.frombuffer(blocks["GLOW"], "f4").tolist()
+        np.testing.assert_allclose(lamp, [0.5, 0.4, 0.3, 1, 32.5 * 6, 30.4 * 6, 1.25, 0.75], rtol=1e-6)
+
+    def test_map_names_what_its_mod_moves(self):
+        scene = self.scene(change=lambda _plan, marks, _height: marks.update(moving=["lift"]))
+        self.assertEqual(json.loads(self.built(scene, "ISLAND")["META"])["things"], ["lift"])
+
+    def test_moving_thing_stands_in_its_square(self):
+        mesh = Mesh()
+        mesh.box((0, 0, 0), (2, 1, 1), (1, 1, 1))
+        path = field.write_moving(self.folder, "lift", mesh, np.full((8, 32, 4), 255, "u1"))
+        blocks = field.read(path)
+        about = json.loads(blocks["META"])
+        self.assertEqual(
+            (path.parent.name, about["width"], about["height"], len(blocks["ARTS"])), ("things", 32, 8, 1024)
+        )
+        corners = np.frombuffer(blocks["VERT"], "f4").reshape(-1, 16)[:, :3]
+        np.testing.assert_allclose(corners.min(0) + field.FEET, (0, 0, 0), atol=1e-6)
+        np.testing.assert_allclose(corners.max(0) + field.FEET, (2, 1, 1), atol=1e-6)
+
+    def test_moving_thing_needs_a_picture_and_name_the_mod_can_use(self):
+        mesh = Mesh()
+        mesh.box((0, 0, 0), (2, 1, 1), (1, 1, 1))
+        for name, shape in (("lift", (8, 8, 3)), ("lift", (8, 511, 4)), ("lift", (511, 8, 4)), ("my lift", (8, 8, 4))):
+            with self.subTest(name, shape=shape), self.assertRaises(ValueError):
+                field.write_moving(self.folder, name, mesh, np.zeros(shape, "u1"))
 
     def test_every_wild_thing_can_be_drawn(self):
         """Each shape reaches the ground, shows only its own picture, and has faces the mod can light."""

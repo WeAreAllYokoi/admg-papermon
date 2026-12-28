@@ -106,7 +106,7 @@
           "On"
         ],
         "default": "Off",
-        "description": "For players who get motion sickness or are bothered by flashes. Plants, water, lava and clouds stay still, and lightning doesn't flash. People, rain and snow still move."
+        "description": "For players who get motion sickness or are bothered by flashes. Plants, water, lava and clouds stay still, and lightning doesn't flash. People, trains, rain and snow still move."
       }
     ]
   },

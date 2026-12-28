@@ -11,10 +11,13 @@ import zlib
 import numpy as np
 
 from mesh import DEEP
+from scene import NAME
 from sheet import SIZE
 
 SHARP = 12  # soft shadows are drawn this many points to a square
 EVERYWHERE = -1e6, 1e6, -1e6, 1e6, -1e6, 1e6
+FEET = 0.5, 0.014, 0.55  # where the mod sets a thing down in its square
+LARGEST = 510  # pixels that a moving thing's picture can have each way
 VIEW = 0.751033704  # the slope of Papermon's camera
 
 
@@ -84,6 +87,8 @@ def write(folder, name, ground, things, area, marks):
         outdoor=not cave,
         cave=cave,
         lit=cave,
+        shade=ground.scene.marks["shade"],
+        things=ground.scene.marks["moving"],
         climb=True,
         contactHeight=reach,
         datum=0,
@@ -108,6 +113,35 @@ def write(folder, name, ground, things, area, marks):
     }
     path = folder / f"{name}.field"
     save(path, {k: b if isinstance(b, bytes) else b.tobytes() for k, b in blocks.items()})
+    return path
+
+
+def write_moving(folder, name, mesh, picture):
+    """
+    Writes `things/<name>.object`, a solid thing that its mod moves about a map. The mesh stands where it is when the
+    mod says 0, 0: x and z from the top left corner of that square, y from the ground. `picture` is what it wears, as
+    rows of RGBA pixels, and the places in it that the mesh's corners name are pixels too.
+    """
+    picture = np.asarray(picture, "u1")
+    height, width = picture.shape[:2]
+    if picture.shape != (height, width, 4) or not (0 < height <= LARGEST and 0 < width <= LARGEST):
+        raise ValueError(f"The picture of {name} must be RGBA and at most {LARGEST} pixels wide and high.")
+    if not NAME.fullmatch(name):
+        raise ValueError(f"The name {name} can only have letters, digits, dots, hyphens and underscores.")
+    folder = pathlib.Path(folder) / "things"
+    folder.mkdir(parents=True, exist_ok=True)
+    corners, triangles = mesh.arrays()
+    corners = corners.astype("f4")
+    corners[:, :3] -= FEET
+    about = dict(key=name, width=width, height=height, shadow=0, ship=False)
+    path = folder / f"{name}.object"
+    blocks = {
+        "META": json.dumps(about).encode(),
+        "VERT": corners.tobytes(),
+        "INDX": triangles.astype("u4").tobytes(),
+        "ARTS": picture.tobytes(),
+    }
+    save(path, blocks)
     return path
 
 
@@ -141,11 +175,12 @@ def _shadows(ground, shadows):
 
 def _lights(ground):
     """
-    What lights a cave: the day outside at each way out, still water a little, and lava a lot. Colour, 1, the place on a
-    map six points to a square, and the size: a light of size 1 reaches four squares.
+    What lights a cave: the day outside at each way out, its lamps, still water a little, and lava a lot. Colour, 1, the
+    place on a map six points to a square, and the size: a light of size 1 reaches four squares.
     """
     left, top = ground.box[:2]
     rows = [(0.47, 0.35, 0.16, 1, x, y, 1.1, 0.8) for x, y in ground.scene.marks["ways_out"]]
+    rows += [(*colour, 1, x, y, wide / 4, deep / 4) for x, y, wide, deep, *colour in ground.scene.marks["lamps"]]
     lava, water, ice = (0.62, 0.21, 0.03), (0.02, 0.07, 0.13), (0.05, 0.1, 0.14)
     for kind, colour in (("lava", lava), ("water", water), ("high water", water), ("ice", ice)):
         todo = {(x, y) for x, y in ground.look if ground.scene.ground[y][x] == kind}

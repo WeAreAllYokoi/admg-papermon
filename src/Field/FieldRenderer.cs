@@ -33,7 +33,7 @@ internal sealed class FieldRenderer : IDisposable
     public FieldRenderer(RD device, Func<string, string> source)
     {
         Gpu = new Gpu(device);
-        string light = LowView.Scene(WeatherShader.Overcast(Forward(Sea.Into(Petals.Into(Breeze.Into(Lava.Into(Level(Open(source("light.glsl"))))))))));
+        string light = LowView.Scene(WeatherShader.Overcast(Forward(Sea.Into(Petals.Into(Breeze.Into(Lava.Into(RoomShade.Into(Level(Open(source("light.glsl")))))))))));
         var scene = Make("light", light, true);
         (_scene, _cutout) = (new Pass(Gpu, scene), new Pass(Gpu, scene));
         _light = new Pass(Gpu, Make("sun", light, true, "SUN_PASS"));
@@ -423,7 +423,7 @@ internal sealed class FieldRenderer : IDisposable
 
     private static void TimeOfDay(Pass pass, FieldMeta meta, FieldFrame frame)
     {
-        var shade = meta.Outdoor ? frame.Shade : default;
+        var shade = meta.Outdoor ? frame.Shade : (R: meta.Shade[0], G: meta.Shade[1], B: meta.Shade[2]);
         pass.Set("dusk", meta.Outdoor ? frame.Dusk : 0);
         pass.Set("timeShade", shade.R, shade.G, shade.B);
     }

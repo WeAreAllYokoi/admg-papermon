@@ -113,6 +113,16 @@ internal sealed record FieldMeta
     /// <summary>Where the builder's own pictures go on the sheet: left, top, width, height.</summary>
     public int[][] Pictures { get; init; } = [];
 
+    /// <summary>How much of red, green and blue a room's own light takes away, from 0 to 1, as the night does outdoors.</summary>
+    public float[] Shade { get; init; } = [0, 0, 0];
+
+    /// <summary>In a ready-made map: what its mod moves about it (MovingThings.cs).</summary>
+    public string[] Things { get; init; } = [];
+
+    /// <summary>In a ready-made map: the table its pictures' pointers to the game's tiles go by (OwnTiles.cs). Null without any.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GameTiles { get; init; }
+
     /// <summary>How far down its cell a door stands.</summary>
     public float DoorFront { get; init; } = .946f;
 

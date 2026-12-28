@@ -6,12 +6,14 @@ Reads a map drawn as a Godot scene, from the notes beside it: what each square s
 import collections
 import json
 import pathlib
+import re
 
 import numpy as np
 from PIL import Image
 
 TILE = 16
 WAYS = "up", "left", "right"  # which way stairs can climb
+NAME = re.compile(r"[A-Za-z0-9._-]+")  # what a moving thing can be called: part of a key and of a file name
 
 
 class Scene:
@@ -36,6 +38,9 @@ class Scene:
             "exact": False,
             "cave": False,
             "ways_out": [],
+            "shade": [0, 0, 0],
+            "lamps": [],
+            "moving": [],
             **self.marks,
         }
         for what, rows in (("heights", height), ("ground", self.marks["ground"])):
@@ -63,9 +68,25 @@ class Scene:
                 wrong.append(f"the stairs at {x}, {y} climb {way}, and only {', '.join(WAYS)} can be built")
             elif change == "stairs" and (x, y) not in self.layer("Cliffs"):
                 wrong.append(f"the stairs at {x}, {y} have no tile on the layer Cliffs")
-        wrong += self._wrong_streams()
+        if not self.marks["cave"]:
+            wrong += [f"{name} only works in a cave" for name in ("shade", "lamps") if np.any(self.marks[name])]
+        wrong += self._wrong_streams() + self._wrong_room()
         if wrong:
             raise ValueError("The scene can't be built: " + "; ".join(wrong))
+
+    def _wrong_room(self):
+        """What can't be used of a cave's shade and lamps, and of the names of moving things."""
+        shade, wrong = self.marks["shade"], []
+        if np.shape(shade) != (3,) or not all(0 <= part <= 1 for part in shade):
+            wrong.append(f"the shade {shade} isn't three numbers from 0 to 1")
+        wrong += [f"the lamp {lamp} isn't seven numbers" for lamp in self.marks["lamps"] if np.shape(lamp) != (7,)]
+        if not isinstance(self.marks["moving"], list):
+            return [*wrong, "moving isn't a list of names"]
+        return wrong + [
+            f"the moving thing {name} can only have letters, digits, dots, hyphens and underscores in its name"
+            for name in self.marks["moving"]
+            if not NAME.fullmatch(name)
+        ]
 
     def _wrong_streams(self):
         """What can't be built of the deep sea, lava, falls and slopes."""

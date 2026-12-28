@@ -46,11 +46,15 @@ internal sealed class FieldContent : IWorldContent
     private readonly SemaphoreSlim _beside = new(1);
     private readonly ConcurrentDictionary<string, Objects> _objects = [];
     private readonly ChangedField _changes;
+    private readonly OwnTiles _ownTiles;
+    private readonly MovingThings _things;
     private readonly DayLight _day = new();
     private volatile float _hour = -1;
     private readonly List<string> _recent = [];
     private bool _isAsking;
     private volatile HashSet<string> _wanted = [];
+    // As the host counts it for Godot scenes when a scene has no time of its own
+    private const double FramesPerSecond = 16777216.0 / 280896;
     private readonly long _started = System.Diagnostics.Stopwatch.GetTimestamp();
     private volatile byte[] _tiles = [];
     private volatile MovingDoor? _door;
@@ -86,6 +90,7 @@ internal sealed class FieldContent : IWorldContent
     public FieldContent(Mod mod, ExpansionGame game, LateBuilder builder, ChangedMaps changed)
     {
         (_mod, _changed, _zoom) = (mod, changed, new Zoom(mod));
+        (_ownTiles, _things) = (new OwnTiles(game), new MovingThings(mod));
         var names = new Dictionary<string, GameExport>();
         _changes = new ChangedField(mod, builder, key => !_ready.ContainsKey(key) && _maps.TryGetValue(key, out var map) && !_off.GetValueOrDefault(map.Region.Id) ? map : null, Shown,
             Make, map => RenderingServer.CallOnRenderThread(Callable.From(() => Drop(map))), (region, entry) => FileOf(FieldPreparation.FolderOf(mod.CacheFolder, region), entry.File),
@@ -263,14 +268,14 @@ internal sealed class FieldContent : IWorldContent
         return map;
     }
 
-    private Task<FieldMap> Load(string key) => _loaded.GetOrAdd(key, name => Task.Run(() =>
+    private Task<FieldMap> Load(string key) => _loaded.GetOrAdd(key, name => Task.Run(async () =>
     {
         var (region, entry) = _maps[name];
         string folder = FieldPreparation.FolderOf(_mod.CacheFolder, region);
 
         try
         {
-            return _ready.TryGetValue(name, out var ready) ? ready.Load(_models)
+            return _ready.TryGetValue(name, out var ready) ? await ready.LoadAsync(_models, _ownTiles).ConfigureAwait(false)
                 : new FieldMap(folder, FileOf(folder, entry.File), pair => Atlas(folder, region, pair), _models);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -368,6 +373,7 @@ internal sealed class FieldContent : IWorldContent
             }
         }
 
+        poses.AddRange(_things.At(map.Things, sample.Time ?? TimeSpan.FromSeconds(sample.Frame / FramesPerSecond)));
         var frame = new FieldFrame(camera.X * 16 - viewWidth / 2f, camera.Y * 16 - viewHeight / 2f, viewWidth, viewHeight, width, height, time, poses)
         {
             Player = player is { Visible: true } ? ActorPoses.Place(player) : null,
@@ -431,6 +437,7 @@ internal sealed class FieldContent : IWorldContent
     /// <summary>Keeps the map tiles the game has now, when it changed any, the door that's moving, the hour and the weather. Game thread, once a frame.</summary>
     public void Watch(FieldWatch watch)
     {
+        _ownTiles.Work();
         var grid = watch.Blocks.Read();
         _changes.Watch(grid);
         _sky = watch.Weather.Read();

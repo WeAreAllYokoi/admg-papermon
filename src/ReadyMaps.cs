@@ -13,6 +13,10 @@ internal sealed record ReadyMap(Mod Owner, string World, string Name, Region Reg
     /// <summary>The folder in the mod's package for the maps' files. Their shapes are in `models` there.</summary>
     private const string Folder = "papermon/";
 
+    // Read once and kept while the game runs, because the graphics card keeps a shape for each
+    private readonly Lock _reading = new();
+    private Task<MovingThing[]>? _things;
+
     /// <summary>What the field knows it by. Its blocks never change its picture, so it has no pieces.</summary>
     public FieldEntry Entry { get; } = new(World, Beside, new MapPieces([], []));
 
@@ -54,9 +58,43 @@ internal sealed record ReadyMap(Mod Owner, string World, string Name, Region Reg
         }
     }
 
-    /// <summary>Reads the map, with the shapes that aren't in <paramref name="models"/> yet. Any thread.</summary>
-    public FieldMap Load(ConcurrentDictionary<string, Lazy<BlockFile>> models) => new(new Field(Open(Name + ".field")),
-        pair => throw new InvalidDataException($"It uses the game's tiles ({pair}), which a ready-made map can't."), models, name => Open($"models/{name}.model"));
+    /// <summary>
+    /// Reads the map, with the shapes that aren't in <paramref name="models"/> yet and the things its mod moves.
+    /// <paramref name="tiles"/> fills the pictures on the game's thread meanwhile.
+    /// </summary>
+    public async Task<FieldMap> LoadAsync(ConcurrentDictionary<string, Lazy<BlockFile>> models, OwnTiles tiles)
+    {
+        var file = Open(Name + ".field");
+        var field = new Field(file);
+        if (field.Meta.Shade is not { Length: 3 } shade || shade.Any(part => part is not (>= 0 and <= 1)))
+        {
+            throw new InvalidDataException("Its shade isn't three numbers from 0 to 1.");
+        }
+
+        Task<MovingThing[]> things;
+        lock (_reading)
+        {
+            things = _things ??= ThingsAsync(field.Meta, tiles);
+        }
+
+        await FillAsync(field.Meta, tiles, [file.Bytes("PICS")]).ConfigureAwait(false);
+        var moving = await things.ConfigureAwait(false);
+        return new FieldMap(field, pair => throw new InvalidDataException($"It uses the game's tiles ({pair}), which a ready-made map can't."), models,
+            name => Open($"models/{name}.model"))
+        {
+            Things = moving,
+        };
+    }
+
+    private async Task<MovingThing[]> ThingsAsync(FieldMeta meta, OwnTiles tiles)
+    {
+        MovingThing[] things = [.. meta.Things.Select(name => MovingThings.Read(Owner, name, Open($"things/{name}.object")))];
+        await FillAsync(meta, tiles, things.Select(thing => thing.Shape.Picture)).ConfigureAwait(false);
+        return things;
+    }
+
+    private Task FillAsync(FieldMeta meta, OwnTiles tiles, IEnumerable<byte[]> pictures) =>
+        meta.GameTiles is { } table ? Task.WhenAll(pictures.Select(picture => tiles.FillAsync(Owner, table, picture))) : Task.CompletedTask;
 
     private BlockFile Open(string file) => new(new MemoryStream(Owner.ReadFile(Folder + file)), $"{Owner.Manifest.Id}'s {file}");
 }

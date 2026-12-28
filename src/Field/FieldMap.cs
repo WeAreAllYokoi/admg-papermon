@@ -119,6 +119,9 @@ internal sealed class FieldMap : IDisposable
     /// <summary>Where the map has level water, and how high it is. Empty where the water only mirrors at the ground's height.</summary>
     public (float X, float Z, float Y)[] Waters { get; }
 
+    /// <summary>What its mod moves about it, if another mod brought the map.</summary>
+    public IReadOnlyList<MovingThing> Things { get; init; } = [];
+
     /// <summary>What the game had changed on the map when it was made, or nothing for the map as it is by itself.</summary>
     public string Signature { get; init; } = "";
 
