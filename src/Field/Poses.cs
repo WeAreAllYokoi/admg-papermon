@@ -440,7 +440,8 @@ internal sealed class Poses
     private void Flat((float X, float Y, float Z) at, float height, (int U, int V) spot, Pose pose, float kind) =>
         Flat(at, height, spot, pose, kind, (0, 1));
 
-    // The part of a picture between two heights, each from 0 at its foot to 1 at its top
+    // The part of a picture between two heights, each from 0 at its foot to 1 at its top. Its middle is in place of its red, for LowView.
+    // Kind 15 has a colour.
     private void Flat((float X, float Y, float Z) at, float height, (int U, int V) spot, Pose pose, float kind, (float From, float To) part, float ahead = 0)
     {
         var ((x, y, z), (u, v)) = (at, spot);
@@ -451,7 +452,7 @@ internal sealed class Poses
         uint first = (uint)(_body.Count / 16);
         foreach (var (px, py, s, t) in new[] { (l, top, u0, high), (r, top, u1, high), (r, y, u1, low), (l, y, u0, low) })
         {
-            _body.AddRange([px, py, z, s, t, 0, Forward(ahead), 1, kind, 1, 1, 1, u0, v0, u1, v1]);
+            _body.AddRange([px, py, z, s, t, 0, Forward(ahead), 1, kind, kind == 15 ? 1 : x, 1, 1, u0, v0, u1, v1]);
         }
 
         _bodyIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
@@ -483,9 +484,10 @@ internal sealed class Poses
         Corner(l, y, u, v + h);
         _bodyIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
 
-        // Upright pictures always face the camera, so their normal carries the ground's height instead
+        // Upright pictures always face the camera, so their normal carries the ground's height instead, and their red
+        // the middle, for LowView
         void Corner(float px, float py, float s, float t) =>
-            _body.AddRange([px, py, z, s * Su, t * Sv, _field.MirrorsAnywhere ? support : MathF.Max(0, support), Forward(ahead), 1, kind, 1, 1, 1, -Su, Sv, y, gap * _sy]);
+            _body.AddRange([px, py, z, s * Su, t * Sv, _field.MirrorsAnywhere ? support : MathF.Max(0, support), Forward(ahead), 1, kind, x, 1, 1, -Su, Sv, y, gap * _sy]);
     }
 
     // Indoors a character's own outline lies on the floor behind it, over the edge of a ledge if there is one

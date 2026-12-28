@@ -39,6 +39,7 @@ internal sealed class FieldMap : IDisposable
     private Gpu? _gpu;
     private IEnumerator<int>? _upload;
     private Rid _solid, _glass, _rest, _restArray;
+    private readonly byte[]? _hills;
 
     public FieldMap(string folder, string map, Func<string, TileAtlas> atlas, ConcurrentDictionary<string, Lazy<BlockFile>> models)
         : this(folder, new Field(Path.Combine(folder, map + ".field")), atlas, models)
@@ -81,6 +82,8 @@ internal sealed class FieldMap : IDisposable
 
         Rim = meta.Outdoor ? RimColour() : default;
         Falls = Falls.Of(Field.File.Values<float>("VERT"), Field.File.Values<uint>("INDX"), Split().Solid);
+        _hills = LowView.Shows(meta, FieldView.Behind)
+            ? Hills.Of(Field.File.Values<float>("VERT"), Field.File.Values<uint>("INDX"), meta.X0, meta.Z0, w, h) : null;
         var rows = Field.File.Bytes("INST");
         int at = 0;
         foreach (var use in meta.Models)
@@ -131,6 +134,9 @@ internal sealed class FieldMap : IDisposable
 
     /// <summary>What the low view has in place of <see cref="Shore"/>, or null when that's the same.</summary>
     public Target? LowShore { get; private set; }
+
+    /// <summary>How high the ground lies on each cell (<see cref="Hills"/>), or null where the low view isn't shown.</summary>
+    public Target? Ground { get; private set; }
 
     public Rid Solid => _solid;
 
@@ -402,6 +408,7 @@ internal sealed class FieldMap : IDisposable
         _shade = gpu.Picture(w * 12, h * 12, Rgba, _contact);
         Glow = _glow is null ? null : gpu.Picture(w * 6, h * 6, Rgba, _glow);
         Shore = meta.Water is null ? null : gpu.Picture(w, h, Rgba, Field.File.Bytes("SHOR"));
+        Ground = _hills is null ? null : gpu.Picture(w, h, RenderingDevice.DataFormat.R32G32Sfloat, _hills);
         LowShore = Shore is null || Falls is null ? null : gpu.Picture(w, h, Rgba, Falls.Shore(Field.File.Bytes("SHOR"), meta.X0, meta.Z0, w));
 
         yield return 0;
@@ -519,7 +526,7 @@ internal sealed class FieldMap : IDisposable
             gpu.Free(rows);
         }
 
-        foreach (var picture in new[] { _texture, _shade, Glow, Shore, LowShore })
+        foreach (var picture in new[] { _texture, _shade, Glow, Shore, LowShore, Ground })
         {
             gpu.Free(picture);
         }

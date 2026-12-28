@@ -82,17 +82,66 @@ internal static class LowView
     /// <summary>How soon the lens blurs, beside Papermon's own, and how strongly: only far away by day, sooner and softer by night.</summary>
     public static (float Scale, float Amount) Lens(float night) => (.2f + .25f * night, 1 - .5f * night);
 
+    // Lowers ground that's between the player and the camera (see Hills). Light and shadows keep its real height.
+    private const string Sinking = """
+        extern highp Image groundMap;
+        extern vec2 groundFrom;
+        // How high the ground lies on a cell, and the highest of those round it
+        highp vec2 groundAt(highp vec2 at) {
+            ivec2 cell=ivec2(floor(at-groundFrom)),size=textureSize(groundMap,0);
+            return cell.x<0 || cell.y<0 || cell.x>=size.x || cell.y>=size.y ? vec2(-100.) : texelFetch(groundMap,cell,0).rg;
+        }
+        // Whether something is the ground itself and not what stands on it. Hoenn has lamps and houses made of the same rock as its hills
+        bool isGround(float kind,highp vec3 at) {
+            float k=floor(kind+.5);
+            bool isRock=k==0. || k==2. || k==5. || k==19. || k==20. || k==21. || k==25. || k==28. || (k>=34. && k<=37.) || k==41.;
+            return isRock && at.y<groundAt(at.xz).y+.2;
+        }
+        // The ground's height under something. On a bridge that's the water or land below, since the bridge isn't lowered
+        highp float restsOn(highp float foot,highp vec2 ground) { return foot<ground.y+.2 ? foot : ground.x; }
+        // Ground south of the player that would hide them, or have the camera in it, lies lower: a bit under half as high as the line from
+        // their feet to the camera
+        highp float sunk(highp float height,highp vec2 away) {
+            highp float south=away.y,slope=.5+.6*clamp(abs(away.x)-.6,0.,7.);
+            highp float under=.45*south*camera.x/camera.y;
+            return height>under ? mix(height,under,smoothstep(-.1,slope,south)) : height;
+        }
+
+        """;
+
     // What's near the camera is cut off as it passes it, which needs the true distance. In Papermon's own views nothing gets that near.
-    // Whatever stands higher than the player's feet melts away in fine grains, from a third of the way to the camera until it's gone before
-    // half of it. What's behind it shows, and the camera is never inside a house or a tree.
+    // What stands on the ground melts away in fine grains above the player's feet, from a third of the way to the camera until it's gone
+    // before half of it. What's behind it shows, and the camera is never inside it. Ground is lowered instead.
     public static string Scene(string light) => Lava.Change(light,
-        ("extern highp float extent;", "extern highp float extent;\nextern highp float lowView;"),
+        ("extern highp float extent;", "extern highp float extent;\nextern highp float lowView;\n" + Sinking),
+        // An upright picture has its middle here (see Poses), and never a colour of its own. What lies on the ground, like a footprint, is white
+        ("    tint=Pigment;\n", """
+                tint=Pigment;
+                bool isPicture=Surface.z>.5 && (Surface.w==4. || Surface.w==8. || Surface.w==26.);
+                if (isPicture) tint.r=1.;
+
+            """),
+        ("    elevation-=eyeLevel;\n", """
+                elevation-=eyeLevel;
+                highp float lowered=0.;
+            #ifndef MIRROR_PASS
+                if (lowView>.5) {
+                    // What stands on the ground goes down with it, and keeps its height
+                    highp vec2 at=repeated ? planted : isPicture ? vec2(Pigment.r,p.z) : p.xz;
+                    highp float base=(repeated ? restsOn(manual ? modelPosition.y : Placement.y,groundAt(at)) : livePose ? restsOn(Surface.x,groundAt(at))
+                        : isGround(Surface.w,p) ? p.y : groundAt(isPicture ? at : p.xz-.02*Surface.xz).x)-eyeLevel;
+                    if (base>0.) lowered=sunk(base,at-focus)-base;
+                    elevation+=lowered;
+                }
+            #endif
+
+            """),
         ("    float k=max(.25,1.0-depth*camera.w);", "    float k=lowView>.5 ? 1.0-depth*camera.w : max(.25,1.0-depth*camera.w);"),
-        ("        float footK=max(.25,1.-footDepth*camera.w);", "        float footK=lowView>.5 ? 1.-footDepth*camera.w : max(.25,1.-footDepth*camera.w);"),
+        ("        float footK=max(.25,1.-footDepth*camera.w);", "        footDepth+=lowered*camera.x;\n        float footK=lowView>.5 ? 1.-footDepth*camera.w : max(.25,1.-footDepth*camera.w);"),
         // The ground that the player stands on stays under the circle, however high it is
         ("k!=3. && k!=5. && (k!=41. || pours)\n            && p.y>.001 && ", "k!=3. && k!=5. && (k!=41. || pours)\n            && p.y>(lowView>.5 ? eyeLevel+(surface.y>.9 ? .05 : .008) : .001) && (lowView<.5 || p.z>focus.y-.3) && "),
         ("    if (removeForeground && !ledgeFace", """
-                if (lowView>.5 && p.y>eyeLevel+.3) {
+                if (lowView>.5 && p.y>eyeLevel+.3 && !isGround(surface.w,p)) {
                     float near=((p.y-eyeLevel)*camera.x+(p.z-centre.y)*camera.y)*camera.w;
                     if (smoothstep(.37,.45,near)>.01+.98*fract(52.9829189*fract(dot(floor(screen),vec2(.06711056,.00583715))))) discard;
                 }
