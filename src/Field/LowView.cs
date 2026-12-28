@@ -48,6 +48,30 @@ internal static class LowView
     /// <summary>Whether a map is seen this way: any under the open sky, which the sea floor isn't.</summary>
     public static bool Shows(FieldMeta map, FieldView view) => view == FieldView.Behind && map.Outdoor && !map.Cave && map.MapType != Underwater;
 
+    /// <summary>Whether anything stands between a character whose feet are at (px, pz) and a low camera, which things further off and higher
+    /// ground can hide them from. The picture itself shows whether they do.</summary>
+    public static bool Hides(Field field, float px, float pz)
+    {
+        const int Rows = 11;
+        const float Head = .9f, Rise = .32f;
+        int row = (int)MathF.Floor(pz), left = (int)MathF.Floor(px - 4), right = (int)MathF.Floor(px + 4);
+        float feet = field.Surface(px - .5f, pz - .78f);
+        for (int z = row; z <= row + Rows; z++)
+        {
+            for (int x = left; x <= right; x++)
+            {
+                var cell = field.Cell(x, z);
+                bool isThing = !cell.HasFlag(CellFlags.Void) && (cell & (CellFlags.Obstacle | CellFlags.Blocked | CellFlags.Overhead)) != 0;
+                if (isThing || field.Surface(x, z) > feet + Head * .3f + (z - pz) * Rise)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>How far into the night it is, from 0 to 1, by how much light the hour takes away.</summary>
     public static float Night((float R, float G, float B) shade)
     {
@@ -75,101 +99,105 @@ internal static class LowView
                 if (removeForeground && !ledgeFace
             """.TrimEnd()));
 
+    // The sky, how far off the ground is under it, and the land fading into it
+    private const string SkyShader = """
+        extern vec4 sky; // where the horizon is, from the top; whether there's a sky; the clock; how far off the land fades
+        extern vec4 skyLowest; // a colour of its own near the ground, and how much of it
+        extern float skyClouds;
+        extern float night;
+        extern float blurAmount;
+        extern float opening;
+        extern vec2 layerSize; // of the picture without what's in front of the player, in pixels
+        extern highp Image layerDepth;
+        extern vec4 beyond; // the ground's colour past the map's rim, and how high the camera's aim is over it
+        extern vec4 lean; // sin, cos, inverse distance, and how many cells high the view is
+        extern float aim;
+        highp float skyHash(highp vec2 p) {
+            highp vec3 q=fract(vec3(p.xyx)*.1031);
+            q+=dot(q,q.yzx+33.33);
+            return fract((q.x+q.y)*q.z);
+        }
+        float skyNoise(highp vec2 p) {
+            highp vec2 i=floor(p);
+            vec2 f=fract(p);
+            f=f*f*(3.-2.*f);
+            return mix(mix(skyHash(i),skyHash(i+vec2(1.,0.)),f.x),mix(skyHash(i+vec2(0.,1.)),skyHash(i+vec2(1.,1.)),f.x),f.y);
+        }
+        vec3 skyAt(vec2 uv,float warm) {
+            float up=clamp((sky.x-uv.y)/.42,0.,1.);
+            vec3 low=mix(mix(vec3(.80,.90,.97),vec3(.99,.76,.55),warm),vec3(.13,.16,.30),night);
+            vec3 high=mix(mix(vec3(.27,.55,.90),vec3(.42,.47,.76),warm),vec3(.025,.035,.11),night);
+            // Between two lights the sky isn't their grey average: rose before sunset, violet after it
+            float rose=4.*warm*(1.-warm)*(1.-night),violet=4.*night*(1.-night);
+            low=mix(mix(low,vec3(.97,.84,.76),.7*rose),vec3(.56,.38,.52),.8*violet);
+            high=mix(mix(high,vec3(.42,.56,.86),.6*rose),vec3(.19,.17,.40),.8*violet);
+            low=mix(low,skyLowest.rgb,skyLowest.a);
+            vec3 c=mix(low,high,pow(up,.62));
+            if (uv.y<sky.x) {
+                float far=1./(sky.x-uv.y+.075);
+                highp vec2 p=vec2((uv.x-.5)*far*2.1+sky.z*.01,far*1.25);
+                float n=skyNoise(p)*.53+skyNoise(p*2.1+4.)*.27+skyNoise(p*4.3+9.)*.14+skyNoise(p*8.7)*.06;
+                float edge=.86-.72*skyClouds;
+                float cloud=smoothstep(edge,edge+.22,n)*smoothstep(0.,.10,up);
+                c=mix(c,mix(mix(vec3(1.,1.,.99),vec3(1.,.83,.72),warm),vec3(.17,.20,.33),night),cloud*.88);
+                highp vec2 g=floor(uv/pixel/3.);
+                c+=night*(1.-cloud)*step(.9965,skyHash(g))*vec3(.75,.8,.9)*smoothstep(.05,.3,up);
+            }
+            return c;
+        }
+
+        // How far behind the player a level ground would be seen, below the horizon
+        highp float levelAway(vec2 uv) {
+            float v=(uv.y-aim)*lean.w,e=-beyond.a;
+            float south=(v+e*lean.y-v*e*lean.x*lean.z)/(lean.x+v*lean.y*lean.z);
+            return subject.w-south*lean.y-e*lean.x;
+        }
+        // The land far off, fading into the sky
+        vec3 faded(vec3 c,vec2 uv,highp float seen) {
+            highp float z=2.*seen-1.;
+            float away=subject.w-z/(z*inverseDistance-.018);
+            if (z>.9999) {
+                away=1000.;
+                if (uv.y>sky.x) {
+                    away=levelAway(uv);
+                    c=beyond.rgb*(1.-timeShade)*mix(vec3(1.),vec3(1.05,.82,.78),dusk);
+                }
+            }
+            return mix(c,skyAt(uv,dusk*(1.-night)),smoothstep(sky.w,sky.w*3.2,away));
+        }
+        """;
+
+    // What hides the player is see-through round them, and the picture behind it keeps its own distance to the sky
+    private const string OpeningShader = """
+                if (sky.y>.5) {
+                    float opened=(1.-.45*cutout.w)*(1.-smoothstep(.72,1.6,radius));
+                    through=max(.93*opened,layer.a*mix(1.,.66,cutout.w))*smoothstep(.025,.73,cover);
+                    clearView=layer.rgb;
+                    // Nothing is built under some rock, which stays closed there
+                    bool isBare=uv.y>sky.x && Texel(layerDepth,uv).r>.99999 && levelAway(uv)<8.;
+                    if (isBare) through=layer.a*smoothstep(.025,.73,cover);
+                } else c=mix(c,layer.rgb,max(circle,layer.a*mix(1.,.66,cutout.w))*smoothstep(.025,.73,cover));
+        """;
+
+    // Both pictures fade into the sky before they're mixed
+    private const string FadeShader = """
+            if (sky.y>.5) {
+                c=faded(c,uv,Texel(geometry,uv).r);
+                if (through>0.) c=mix(c,faded(clearView,uv,Texel(layerDepth,uv).r),through);
+            }
+            return vec4(c*visibility,1.);
+        """;
+
     public static string Sky(string lens)
     {
-        const string Noise = """
-            extern vec4 sky; // where the horizon is, from the top; whether there's a sky; the clock; how far off the land fades
-            extern vec4 skyLowest; // a colour of its own near the ground, and how much of it
-            extern float skyClouds;
-            extern float night;
-            extern float blurAmount;
-            extern float opening;
-            extern vec2 layerSize; // of the picture without what's in front of the player, in pixels
-            extern highp Image layerDepth;
-            extern vec4 beyond; // the ground's colour past the map's rim, and how high the camera's aim is over it
-            extern vec4 lean; // sin, cos, inverse distance, and how many cells high the view is
-            extern float aim;
-            highp float skyHash(highp vec2 p) {
-                highp vec3 q=fract(vec3(p.xyx)*.1031);
-                q+=dot(q,q.yzx+33.33);
-                return fract((q.x+q.y)*q.z);
-            }
-            float skyNoise(highp vec2 p) {
-                highp vec2 i=floor(p);
-                vec2 f=fract(p);
-                f=f*f*(3.-2.*f);
-                return mix(mix(skyHash(i),skyHash(i+vec2(1.,0.)),f.x),mix(skyHash(i+vec2(0.,1.)),skyHash(i+vec2(1.,1.)),f.x),f.y);
-            }
-            vec3 skyAt(vec2 uv,float warm) {
-                float up=clamp((sky.x-uv.y)/.42,0.,1.);
-                vec3 low=mix(mix(vec3(.80,.90,.97),vec3(.99,.76,.55),warm),vec3(.13,.16,.30),night);
-                vec3 high=mix(mix(vec3(.27,.55,.90),vec3(.42,.47,.76),warm),vec3(.025,.035,.11),night);
-                // Between two lights the sky isn't their grey average: rose before sunset, violet after it
-                float rose=4.*warm*(1.-warm)*(1.-night),violet=4.*night*(1.-night);
-                low=mix(mix(low,vec3(.97,.84,.76),.7*rose),vec3(.56,.38,.52),.8*violet);
-                high=mix(mix(high,vec3(.42,.56,.86),.6*rose),vec3(.19,.17,.40),.8*violet);
-                low=mix(low,skyLowest.rgb,skyLowest.a);
-                vec3 c=mix(low,high,pow(up,.62));
-                if (uv.y<sky.x) {
-                    float far=1./(sky.x-uv.y+.075);
-                    highp vec2 p=vec2((uv.x-.5)*far*2.1+sky.z*.01,far*1.25);
-                    float n=skyNoise(p)*.53+skyNoise(p*2.1+4.)*.27+skyNoise(p*4.3+9.)*.14+skyNoise(p*8.7)*.06;
-                    float edge=.86-.72*skyClouds;
-                    float cloud=smoothstep(edge,edge+.22,n)*smoothstep(0.,.10,up);
-                    c=mix(c,mix(mix(vec3(1.,1.,.99),vec3(1.,.83,.72),warm),vec3(.17,.20,.33),night),cloud*.88);
-                    highp vec2 g=floor(uv/pixel/3.);
-                    c+=night*(1.-cloud)*step(.9965,skyHash(g))*vec3(.75,.8,.9)*smoothstep(.05,.3,up);
-                }
-                return c;
-            }
-
-            // How far behind the player a level ground would be seen, below the horizon
-            highp float levelAway(vec2 uv) {
-                float v=(uv.y-aim)*lean.w,e=-beyond.a;
-                float south=(v+e*lean.y-v*e*lean.x*lean.z)/(lean.x+v*lean.y*lean.z);
-                return subject.w-south*lean.y-e*lean.x;
-            }
-            // The land far off, fading into the sky
-            vec3 faded(vec3 c,vec2 uv,highp float seen) {
-                highp float z=2.*seen-1.;
-                float away=subject.w-z/(z*inverseDistance-.018);
-                if (z>.9999) {
-                    away=1000.;
-                    if (uv.y>sky.x) {
-                        away=levelAway(uv);
-                        c=beyond.rgb*(1.-timeShade)*mix(vec3(1.),vec3(1.05,.82,.78),dusk);
-                    }
-                }
-                return mix(c,skyAt(uv,dusk*(1.-night)),smoothstep(sky.w,sky.w*3.2,away));
-            }
-
-            // Invert the depth projection used by light.glsl after the homogeneous
-            """;
-        const string Through = """
-                    if (sky.y>.5) {
-                        float opened=(1.-.45*cutout.w)*(1.-smoothstep(.72,1.6,radius));
-                        through=max(.93*opened,layer.a*mix(1.,.66,cutout.w))*smoothstep(.025,.73,cover);
-                        clearView=layer.rgb;
-                        // Nothing is built under some rock, which stays closed there
-                        bool isBare=uv.y>sky.x && Texel(layerDepth,uv).r>.99999 && levelAway(uv)<8.;
-                        if (isBare) through=layer.a*smoothstep(.025,.73,cover);
-                    } else c=mix(c,layer.rgb,max(circle,layer.a*mix(1.,.66,cutout.w))*smoothstep(.025,.73,cover));
-            """;
-        const string Faded = """
-                if (sky.y>.5) {
-                    c=faded(c,uv,Texel(geometry,uv).r);
-                    if (through>0.) c=mix(c,faded(clearView,uv,Texel(layerDepth,uv).r),through);
-                }
-                return vec4(c*visibility,1.);
-            """;
         return Lava.Change(lens,
-            ("// Invert the depth projection used by light.glsl after the homogeneous", Noise.TrimEnd()),
+            ("extern vec3 probeCrown;", "extern vec3 probeCrown;\n" + SkyShader),
             ("float defocus=min(1.,coc*strength);", "float defocus=min(1.,coc*strength*blurAmount);"),
             ("float radius=length(offset*vec2(1.09,.94));", "float radius=length(offset*vec2(1.09,.94))/opening;"),
             ("    if (cutout.z>0. && radius<1.78) {", "    float through=0.;\n    vec3 clearView=c;\n    if (cutout.z>0. && (radius<1.78 || sky.y>.5)) {"),
             ("(uv/pixel-cutout.xy)/cutout.z;", "(uv/pixel-cutout.xy)/layerSize;"),
             ("            density=smoothstep(.7,3.8,feet+mid+head+top);", "            density=smoothstep(.7,3.8,feet+mid+head+top);\n            if (sky.y>.5) cover=max(cover,feet);"),
-            ("        c=mix(c,layer.rgb,max(circle,layer.a*mix(1.,.66,cutout.w))*smoothstep(.025,.73,cover));", Through.TrimEnd()),
-            ("    return vec4(c*visibility,1.);", Faded.TrimEnd()));
+            ("        c=mix(c,layer.rgb,max(circle,layer.a*mix(1.,.66,cutout.w))*smoothstep(.025,.73,cover));", OpeningShader),
+            ("    return vec4(c*visibility,1.);", FadeShader));
     }
 }

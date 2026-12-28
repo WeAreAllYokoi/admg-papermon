@@ -49,6 +49,24 @@ internal sealed class Falls
     public Fall? At(int x, int z) => _cells.GetValueOrDefault((x, z));
 
     /// <summary>
+    /// Where someone at (x, z) is on a fall, or null when they aren't on one: up the wall of water while they cross its last row, and how far
+    /// they're held in front of it till then.
+    /// </summary>
+    public (float Height, float South)? On(float x, float z)
+    {
+        const float Reach = .8f, Front = .14f;
+        int column = (int)MathF.Floor(x + .5f);
+        if ((At(column, (int)MathF.Floor(z)) ?? At(column, (int)MathF.Ceiling(z))) is not { } fall)
+        {
+            return null;
+        }
+
+        float done = Math.Clamp((fall.End - z) / Reach, 0, 1), left = Math.Clamp((fall.End - z - Reach) / (1 - Reach), 0, 1);
+        float held = MathF.Max(0, fall.End + Front - (z + .78f)) * (1 - left);
+        return (fall.Low + (fall.High - fall.Low) * done * done * (3 - 2 * done), fall.End - z < 1 ? held : 0);
+    }
+
+    /// <summary>
     /// Where the water is deep and where it's near a shore, with the rivers going on to the edge: a point for each cell, with the depth in red and
     /// what feeds a fall in green.
     /// </summary>

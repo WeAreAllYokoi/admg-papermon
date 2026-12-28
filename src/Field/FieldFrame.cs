@@ -29,7 +29,7 @@ internal sealed record FieldFrame(float CameraX, float CameraY, int ViewWidth, i
     /// <summary>How far the low view is zoomed out, from 0 to 1.</summary>
     public float Zoom { get; init; } = LowView.StartZoom;
 
-    /// <summary>The sky over the low view.</summary>
+    /// <summary>The low view's clouds, the colour of its horizon and where the land starts to fade. A fair day's by default.</summary>
     public Heavens Heavens { get; init; } = new();
 
     /// <summary>Whether the scenery stands still, for players who get motion sickness.</summary>

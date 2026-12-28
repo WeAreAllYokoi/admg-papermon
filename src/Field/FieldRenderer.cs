@@ -462,7 +462,7 @@ internal sealed class FieldRenderer : IDisposable
         bool seen = frame.Player is not null && sx + r > 0 && sx - r < w && sy + r > 0 && sy - r < h;
         // Where floors stand further south the higher they are, nothing covers a floor
         var (behind, overhead) = !seen || view.Map.SetBack ? (false, false)
-            : frame.PlayerUnder && field.IsBehindBridge(focus.X - .5f, on - .78f) ? (true, true) : view.Low ? (field.HidesLow(focus.X, on), field.Hides(focus.X, on).Overhead) : field.Hides(focus.X, on);
+            : frame.PlayerUnder && field.IsBehindBridge(focus.X - .5f, on - .78f) ? (true, true) : view.Low ? (LowView.Hides(field, focus.X, on), field.Hides(focus.X, on).Overhead) : field.Hides(focus.X, on);
         // The low view looks through things all over the picture, not only near the player
         var (across, down) = view.Low ? (w, h) : (2 * r, 2 * r);
         if (behind && (_crop?.Width != across || _crop.Height != down))
