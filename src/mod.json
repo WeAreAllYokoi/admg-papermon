@@ -12,7 +12,7 @@
   "short_description": "Kanto, Hoenn, Johto and Alola in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
   "description": "Kanto, Hoenn, Johto and Alola in 3D. Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon).",
   "dependencies": [
-    "emerald-expansion-sdk:^0.2.19"
+    "emerald-expansion-sdk:^0.2.32"
   ],
   "config_schema": {
     "options": [
@@ -106,7 +106,7 @@
           "On"
         ],
         "default": "Off",
-        "description": "For players who get motion sickness. Plants, water, lava and clouds stay still. People and weather still move."
+        "description": "For players who get motion sickness or are bothered by flashes. Plants, water, lava and clouds stay still, and lightning doesn't flash. People, rain and snow still move."
       }
     ]
   },

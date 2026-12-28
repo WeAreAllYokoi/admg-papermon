@@ -16,8 +16,14 @@ internal sealed record Sky(byte[]? Front, byte[]? Fog, (float R, float G, float 
 {
     public static readonly Sky Clear = new(null, null, (1, 1, 1));
 
-    /// <summary>Whether it's a drought, which the game shows as bright by night as by day.</summary>
+    /// <summary><see cref="Light"/>, but in a storm as it is between two flashes of lightning.</summary>
+    public (float R, float G, float B) Calm { get; init; } = (1, 1, 1);
+
+    /// <summary>Whether it's a drought that the game shows as bright by night as by day.</summary>
     public bool Drought { get; init; }
+
+    /// <summary>What the low view shows instead of the pictures.</summary>
+    public SkyAhead Ahead { get; init; } = SkyAhead.Fair;
 }
 
 /// <summary>
@@ -29,6 +35,9 @@ internal sealed class SkyWeather
     public const int Width = 240, Height = 160;
     private const int Sprites = 64, ObjTiles = 0x10000, MiddleShade = 16, CharacterPriority = 2;
 
+    // The shade of rain. A storm's lightning goes up from there
+    private const int RainShade = 3;
+
     // The drought's tables have 16 shades of each colour, 4096 in all. This is where the middle grey is
     private const uint DroughtTable = 0x2000, DroughtMiddle = 0x888 * 2;
 
@@ -38,7 +47,7 @@ internal sealed class SkyWeather
     {
         ["UpdateRainSprite"] = false, ["UpdateSnowflakeSprite"] = false, ["UpdateBubbleSprite"] = false, ["UpdateAshSprite"] = true,
         ["FogHorizontalSpriteCallback"] = true, ["UpdateFogDiagonalSprite"] = true, ["UpdateSandstormSprite"] = true,
-        ["UpdateSandstormSwirlSprite"] = true, ["WaitSandSwirlSpriteEntrance"] = true,
+        ["UpdateSandstormSwirlSprite"] = true, ["WaitSandSwirlSpriteEntrance"] = true, ["UpdateLeafSprite"] = false,
     };
 
     private static readonly (int W, int H)[] Sizes =
@@ -46,9 +55,11 @@ internal sealed class SkyWeather
 
     private readonly Dictionary<uint, bool> _movers = [];
     private readonly uint _sprites, _weather, _shades, _drought, _palettes;
+    private readonly WeatherNow _now;
 
     public SkyWeather(ExpansionGame game)
     {
+        _now = new WeatherNow(game);
         foreach (var (name, clear) in Movers)
         {
             if (game.Symbols.TryGetAddress(name, out uint at))
@@ -92,7 +103,10 @@ internal sealed class SkyWeather
             }
         }
 
-        return front is null && fog is null && shade == 0 ? Sky.Clear : new Sky(Bytes(front), Bytes(fog), light) { Drought = shade < 0 };
+        var ahead = _now.Read(light);
+        var calm = shade > RainShade && (WeatherNow.HasLightning(weather.CurrWeather) || WeatherNow.HasLightning(weather.NextWeather)) ? Light(RainShade) : light;
+        return front is null && fog is null && shade == 0 && ahead == SkyAhead.Fair ? Sky.Clear
+            : new Sky(Bytes(front), Bytes(fog), light) { Drought = shade < 0 && !_now.IsDroughtDark, Ahead = ahead, Calm = calm };
 
         static byte[]? Bytes(uint[]? screen) => screen is null ? null : MemoryMarshal.AsBytes(screen.AsSpan()).ToArray();
     }

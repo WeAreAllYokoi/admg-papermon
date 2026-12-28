@@ -2,19 +2,6 @@
 
 namespace PapermonField;
 
-/// <summary>What the sky over the low view looks like. The defaults are a fair day's.</summary>
-internal sealed record Heavens
-{
-    /// <summary>How much of the sky clouds cover, from 0 to 1.</summary>
-    public float Clouds { get; init; } = .5f;
-
-    /// <summary>The colour near the ground, which the far land fades into, or null for the time of day's own.</summary>
-    public (float R, float G, float B)? Horizon { get; init; }
-
-    /// <summary>How many cells behind the player the land starts to fade.</summary>
-    public float Fade { get; init; } = 14;
-}
-
 /// <summary>
 /// The view from low behind the player, outdoors, with the sky over it. Papermon's shaders draw it with a few additions, which do nothing in
 /// Papermon's own views.
@@ -100,9 +87,9 @@ internal static class LowView
             """.TrimEnd()));
 
     // The sky, how far off the ground is under it, and the land fading into it
-    private const string SkyShader = """
-        extern vec4 sky; // where the horizon is, from the top; whether there's a sky; the clock; how far off the land fades
-        extern vec4 skyLowest; // a colour of its own near the ground, and how much of it
+    private const string SkyStart = """
+        extern vec4 sky; // where the horizon is, from the top; whether there's a sky; how far the clouds have drifted; how far off the land fades
+        extern vec4 skyLowest; // a colour of its own near the ground by day, and how much of it
         extern float skyClouds;
         extern float night;
         extern float blurAmount;
@@ -123,6 +110,9 @@ internal static class LowView
             f=f*f*(3.-2.*f);
             return mix(mix(skyHash(i),skyHash(i+vec2(1.,0.)),f.x),mix(skyHash(i+vec2(0.,1.)),skyHash(i+vec2(1.,1.)),f.x),f.y);
         }
+        """;
+
+    private const string SkyEnd = """
         vec3 skyAt(vec2 uv,float warm) {
             float up=clamp((sky.x-uv.y)/.42,0.,1.);
             vec3 low=mix(mix(vec3(.80,.90,.97),vec3(.99,.76,.55),warm),vec3(.13,.16,.30),night);
@@ -131,17 +121,20 @@ internal static class LowView
             float rose=4.*warm*(1.-warm)*(1.-night),violet=4.*night*(1.-night);
             low=mix(mix(low,vec3(.97,.84,.76),.7*rose),vec3(.56,.38,.52),.8*violet);
             high=mix(mix(high,vec3(.42,.56,.86),.6*rose),vec3(.19,.17,.40),.8*violet);
-            low=mix(low,skyLowest.rgb,skyLowest.a);
+            low=nearGround(low,warm);
+            high=closed(high,warm);
             vec3 c=mix(low,high,pow(up,.62));
             if (uv.y<sky.x) {
                 float far=1./(sky.x-uv.y+.075);
                 highp vec2 p=vec2((uv.x-.5)*far*2.1+sky.z*.01,far*1.25);
                 float n=skyNoise(p)*.53+skyNoise(p*2.1+4.)*.27+skyNoise(p*4.3+9.)*.14+skyNoise(p*8.7)*.06;
-                float edge=.86-.72*skyClouds;
+                float edge=cloudEdge();
                 float cloud=smoothstep(edge,edge+.22,n)*smoothstep(0.,.10,up);
-                c=mix(c,mix(mix(vec3(1.,1.,.99),vec3(1.,.83,.72),warm),vec3(.17,.20,.33),night),cloud*.88);
+                vec3 white=mix(mix(vec3(1.,1.,.99),vec3(1.,.83,.72),warm),vec3(.17,.20,.33),night);
+                c=mix(c,cloudBody(white,low,n,warm),cloud*cloudShare(up));
                 highp vec2 g=floor(uv/pixel/3.);
-                c+=night*(1.-cloud)*step(.9965,skyHash(g))*vec3(.75,.8,.9)*smoothstep(.05,.3,up);
+                c+=night*(1.-cloud)*starShare()*step(.9965,skyHash(g))*vec3(.75,.8,.9)*smoothstep(.05,.3,up);
+                c=sunAndBolt(c,uv);
             }
             return c;
         }
@@ -163,7 +156,9 @@ internal static class LowView
                     c=beyond.rgb*(1.-timeShade)*mix(vec3(1.),vec3(1.05,.82,.78),dusk);
                 }
             }
-            return mix(c,skyAt(uv,dusk*(1.-night)),smoothstep(sky.w,sky.w*3.2,away));
+            c=lit(c);
+            if (z<=.9999) c=misted(c,uv,z/(z*inverseDistance-.018),away);
+            return mix(c,skyAt(uv,dusk*(1.-night)),smoothstep(sky.w,fadeEnd,away));
         }
         """;
 
@@ -182,8 +177,11 @@ internal static class LowView
     // Both pictures fade into the sky before they're mixed
     private const string FadeShader = """
             if (sky.y>.5) {
+                highp float seen=distanceAt(uv);
+                if (fall.x>.5 && fall.x<1.5) c=rings(c,uv,seen);
                 c=faded(c,uv,Texel(geometry,uv).r);
                 if (through>0.) c=mix(c,faded(clearView,uv,Texel(layerDepth,uv).r),through);
+                if (fall.x>.5) c=fallen(c,uv,seen);
             }
             return vec4(c*visibility,1.);
         """;
@@ -191,7 +189,8 @@ internal static class LowView
     public static string Sky(string lens)
     {
         return Lava.Change(lens,
-            ("extern vec3 probeCrown;", "extern vec3 probeCrown;\n" + SkyShader),
+            ("extern vec3 probeCrown;", "extern vec3 probeCrown;\n" + SkyStart + WeatherShader.Sky + SkyEnd),
+            ("    float air=light.x;", "    float air=light.x*(1.-overcast);"),
             ("float defocus=min(1.,coc*strength);", "float defocus=min(1.,coc*strength*blurAmount);"),
             ("float radius=length(offset*vec2(1.09,.94));", "float radius=length(offset*vec2(1.09,.94))/opening;"),
             ("    if (cutout.z>0. && radius<1.78) {", "    float through=0.;\n    vec3 clearView=c;\n    if (cutout.z>0. && (radius<1.78 || sky.y>.5)) {"),

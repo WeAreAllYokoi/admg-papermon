@@ -69,6 +69,7 @@ internal sealed class FieldContent : IWorldContent
     private volatile int _pulse;
     private volatile FieldView _view;
     private readonly Zoom _zoom;
+    private readonly ChangingSky _heavens = new();
     private volatile bool _alwaysDay, _still;
 
     // Petals 1, leaves 2, both 3
@@ -354,7 +355,9 @@ internal sealed class FieldContent : IWorldContent
         var (dusk, shade) = _day.At(sky.Drought ? -1 : _hour, time);
         var objects = _objects.GetValueOrDefault(_maps[key].Region.Id, Objects.None);
         var poses = ActorPoses.From(sample.Actors, Door(map), objects);
-        if (LowView.Shows(map.Field.Meta, _view))
+        bool isLow = LowView.Shows(map.Field.Meta, _view);
+        var ahead = sky.Ahead;
+        if (isLow)
         {
             _zoom.Update(time);
             if (_far is { } far && far.Key == key && player is not null)
@@ -379,7 +382,8 @@ internal sealed class FieldContent : IWorldContent
             Mosaic = leaving ? 0 : _pulse,
             Dusk = dusk,
             Shade = shade,
-            FindPeople = sky.Fog is not null,
+            FindPeople = sky.Fog is not null && (!isLow || ahead.IsFlat),
+            Heavens = isLow ? _heavens.At(ahead.Sky, ahead.Speed, ahead.Flash, ahead.HasBolt, time, _still) : new(),
         };
         if (_floor is { } floor)
         {
@@ -391,16 +395,17 @@ internal sealed class FieldContent : IWorldContent
             Animate(map, _maps[key].Region);
         }
 
-        Fall(sky, scale, viewWidth, viewHeight);
+        // The low view lights the land itself, and leaves the sky as it is
+        Fall(isLow && !ahead.IsFlat ? Sky.Clear : sky, isLow ? (1, 1, 1) : _still ? sky.Calm : sky.Light, scale, viewWidth, viewHeight);
         RenderingServer.CallOnRenderThread(Callable.From(() => Draw(map, coming, frame)));
     }
 
-    private void Fall(Sky sky, float scale, int width, int height)
+    private void Fall(Sky sky, (float R, float G, float B) light, float scale, int width, int height)
     {
+        _screen?.SelfModulate = new Color(light.R, light.G, light.B);
         if (!ReferenceEquals(sky, _shownSky))
         {
             _shownSky = sky;
-            _screen?.SelfModulate = new Color(sky.Light.R, sky.Light.G, sky.Light.B);
             _fog?.Show(sky.Fog);
             _front?.Show(sky.Front);
         }

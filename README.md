@@ -49,7 +49,11 @@ builds every map from the player's own game, Hoenn and Johto. Any mistakes in th
   Time of day setting can keep it in daylight.
 - With the Falling petals and leaves setting, which starts off, a few petals or leaves fall from Johto's pink, orange and
   yellow trees when the breeze passes. Reduce motion turns them off.
-- The Reduce motion setting keeps plants, water, lava and clouds still, for players who get motion sickness.
+- In that view the game's weather is in the sky and between the houses: closed clouds, soft shadows, rain, snow, ash and sand that
+  scenery hides, fog and mist, and a bolt when lightning flashes long. A mod's weather shows as it's described with the SDK's
+  `WeatherLook`. Papermon's own views keep the game's flat weather.
+- The Reduce motion setting keeps plants, water, lava and clouds still and turns off lightning, for players who get motion sickness or
+  are bothered by flashes.
 
 ## Setup
 

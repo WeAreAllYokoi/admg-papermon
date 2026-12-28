@@ -33,7 +33,7 @@ internal sealed class FieldRenderer : IDisposable
     public FieldRenderer(RD device, Func<string, string> source)
     {
         Gpu = new Gpu(device);
-        string light = LowView.Scene(Forward(Sea.Into(Petals.Into(Breeze.Into(Lava.Into(Level(Open(source("light.glsl")))))))));
+        string light = LowView.Scene(WeatherShader.Overcast(Forward(Sea.Into(Petals.Into(Breeze.Into(Lava.Into(Level(Open(source("light.glsl"))))))))));
         var scene = Make("light", light, true);
         (_scene, _cutout) = (new Pass(Gpu, scene), new Pass(Gpu, scene));
         _light = new Pass(Gpu, Make("sun", light, true, "SUN_PASS"));
@@ -415,6 +415,7 @@ internal sealed class FieldRenderer : IDisposable
         pass.Set("coverageTexel", 1f / MaskSize);
         pass.Set("contactMask", _contact);
         pass.Set("softMask", _soft);
+        pass.Set("overcast", WeatherShader.Shaded(view, frame));
     }
 
     private static void TimeOfDay(Pass pass, FieldMeta meta, FieldFrame frame)
@@ -537,14 +538,11 @@ internal sealed class FieldRenderer : IDisposable
             horizon = eye.OriginY - eye.Depth / eye.Rise / eye.Inverse * eye.Scale / on.View.Height;
         }
 
-        var lowest = frame.Heavens.Horizon;
-        _lens.Set("sky", horizon, view.Low ? 1 : 0, view.Moment, frame.Heavens.Fade);
-        _lens.Set("skyLowest", lowest?.R ?? 0, lowest?.G ?? 0, lowest?.B ?? 0, lowest is null ? 0 : 1);
+        WeatherShader.Set(_lens, view, frame, horizon);
         var (rim, lens) = (map.Rim, view.Camera);
         _lens.Set("beyond", rim.R, rim.G, rim.B, lens.Lift);
         _lens.Set("lean", lens.Depth, lens.Rise, lens.Inverse, on.View.Height / lens.Scale);
         _lens.Set("aim", lens.OriginY);
-        _lens.Set("skyClouds", frame.Heavens.Clouds);
         _lens.Set("night", night);
         _lens.Set("blurAmount", softer);
         _lens.Set("layerSize", crop?.Width ?? 1, crop?.Height ?? 1);

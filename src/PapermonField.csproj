@@ -30,7 +30,7 @@
     <PackageReference Include="ADMG101.ModApi" Version="0.1.42" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="ADMG101.ModApi.Godot" Version="0.1.2" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="GodotSharp" Version="4.7.2" PrivateAssets="all" ExcludeAssets="runtime" />
-    <PackageReference Include="EmeraldExpansion.Sdk" Version="0.2.19" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="EmeraldExpansion.Sdk" Version="0.2.32" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 
   <!-- Downloaded to a folder of its own and moved once it's checked, so a download cut short isn't taken for the whole file -->
