@@ -11,8 +11,14 @@ internal sealed class Poses
     public const int SheetWidth = 512, SheetHeight = 512;
     private const float Sx = 1 / 16f, Su = 1f / SheetWidth, Sv = 1f / SheetHeight;
 
+    // How many pixels above their feet a character's head ends, with a little room
+    private const float OverHead = 23;
+
     // How tall a pixel of a picture stands, so that the camera's lean leaves it square
     private readonly float _sy;
+
+    // How steeply the low view looks down, or 0 in Papermon's own views
+    private readonly float _slope;
     private readonly List<float> _body = [], _marks = [], _attached = [];
     private readonly List<uint> _bodyIndices = [], _markIndices = [], _attachedIndices = [];
     private readonly List<(FieldObject Thing, float[] Row)> _things = [];
@@ -22,6 +28,7 @@ internal sealed class Poses
     public Poses(Field field, IEnumerable<Pose> poses, Healing? healing = null, float rise = 0)
     {
         (_field, _sy) = (field, Sx / (rise > 0 ? rise : FieldCamera.WallRise));
+        _slope = rise > 0 ? MathF.Sqrt(1 - rise * rise) / rise : 0;
         if (healing is not null)
         {
             Heal(healing);
@@ -311,15 +318,26 @@ internal sealed class Poses
             return true;
         }
 
-        // It lies on the ground, as in Papermon. Rock at the exit can be higher and would hide it, so there it's at the player's height and on
-        // top of everything. One that points north lies on the ground there, behind the player's head.
+        // It lies on the ground, as in Papermon. Rock at the exit can be higher and would hide it, so there it's at the
+        // player's height and on top of everything. One that points north lies on the ground there, behind the player's
+        // head. In the low view the head would hide all of it, so it stands upright at the north edge of their cell,
+        // just over the head.
         if (pose.Kind == PoseKind.Arrow)
         {
             float column = (pose.X + pose.OffsetX) / 16, row = (pose.Y + pose.OffsetY) / 16;
             bool isNorth = pose.OffsetY < 0;
             int first = _markIndices.Count;
-            Stamp(column, (isNorth ? _field.Surface(column, row) : _field.Surface(pose.X / 16, pose.Y / 16, pose.Under)) + .009f, row + south, u, v, pose);
-            Arrow = isNorth ? null : (first, _markIndices.Count - first);
+            float feet = _field.Surface(pose.X / 16, pose.Y / 16, pose.Under);
+            if (isNorth && _slope > 0)
+            {
+                Stand(column, feet + OverHead * _sy - _slope * .78f, row + south + 1, u, v, pose);
+            }
+            else
+            {
+                Stamp(column, (isNorth ? _field.Surface(column, row) : feet) + .009f, row + south, u, v, pose);
+            }
+
+            Arrow = isNorth && _slope == 0 ? null : (first, _markIndices.Count - first);
             return true;
         }
 
@@ -382,6 +400,20 @@ internal sealed class Poses
             y += ground;
             Attach([[x - w, y, z - d], [x + w, y, z - d], [x + w, y, z + d], [x - w, y, z + d]], new Spot(u + pose.Width / 2 - across, v + pose.Height / 2 - down, across * 2, down * 2));
         }
+    }
+
+    // An upright picture among the marks, from its foot up
+    private void Stand(float x, float y, float z, int u, int v, Pose pose)
+    {
+        uint first = (uint)(_marks.Count / 16);
+        foreach (var (dx, dy) in new[] { (0, 0), (1, 0), (1, 1), (0, 1) })
+        {
+            _marks.AddRange([x + dx, y + (1 - dy) * pose.Height * _sy, z,
+                (u + dx * pose.Width) * Su, (v + dy * pose.Height) * Sv, 0, 0, 1, 8, x + .5f, 1, 1,
+                u * Su, v * Sv, (u + pose.Width) * Su, (v + pose.Height) * Sv]);
+        }
+
+        _markIndices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
     }
 
     // A picture lying on the ground

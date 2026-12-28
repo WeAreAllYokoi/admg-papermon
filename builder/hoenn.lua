@@ -52,6 +52,9 @@ local BIG = {
 }
 local TREES = {[0x01E] = 0x1D6, [0x01F] = 0x1D7, [0x026] = 0x1E6, [0x027] = 0x1E7, [0x036] = 0x1E6, [0x037] = 0x1E7,
   [0x040] = 0x00F, [0x1FC] = 0x1D4, [0x1FD] = 0x1D5, [0x1F3] = 0x1E6, [0x1F2] = 0x1E7, [0x1FE] = 0x0A1, [0x1FF] = 0x0A1, [0x1F6] = 0x170, [0x1F7] = 0x170}
+-- Plain water below Route 120's north bridge, and the cliff that the back of the Weather Institute's roof is painted on
+local FORTREE = {[0x2F4] = 0x0A1, [0x2AE] = 0x07C, [0x2D9] = 0x07C, [0x2DA] = 0x07C, [0x2A0] = 0x07C, [0x2A1] = 0x07C,
+  [0x2A2] = 0x07C, [0x2A4] = 0x07C, [0x2A5] = 0x07C}
 -- The rooms of Pokémon Centers, Marts and some houses have their corners cut off, with the slanted wall painted on their corner blocks.
 -- Those blocks get the plain wall and floor here, and `CORNERS` puts a wall across the corner. A potted plant's tips aren't painted on the
 -- wall behind it either: the plant stands there itself.
@@ -273,7 +276,18 @@ local function voxels(folder)
   end
   cache.wings=found
  end
- local bldModels=BuildingModels.prepare(cells,def,regions)]])
+ local bldModels=BuildingModels.prepare(cells,def,regions)
+ -- The cliff behind the Weather Institute isn't part of it. The voxel mod laid flat ground there, far below the ground
+ -- beside it, and took some of the painted roof for rock, which stood on the ground behind the building.
+ for _,b in ipairs(bldModels)do if b.name=='weather_institute' then
+  local flat
+  for _,c in ipairs(b.claimed)do if c.shape and c.shape.kind=='flat' then flat=c.shape;break end end
+  for n=#b.claimed,1,-1 do
+   local c=b.claimed[n]
+   if c.mid==0x07C or c.mid==0x091 then c.bldModel,c.civic=nil,nil;table.remove(b.claimed,n)
+   elseif flat and c.shape and c.shape.kind=='cliff' then c.shape=flat end
+  end
+ end end]])
     -- The blocks a map draws its own way are drawn that way from the maps beside it too, but for those with a fixed height
     text = swap(text, "       if type(o)=='table' and o.kind=='lathe' and o.lathe", [[
        local way=o
@@ -1256,7 +1270,7 @@ function M.ledgeFaceUV(]])
     local trees = raw.pair:sub(1, 9) == 'general__' and TREES or ROOMS[raw.pair] or {}
     local floors = id:find('TRAINER_HILL_%dF$') and HILL.plain or raw.pair == 'building__mauville_gym' and Made.COIL_FLOOR
       or Made.stoneFloor(raw.pair) or NONE
-    local pines = raw.pair == 'general__lavaridge' and PINES or NONE
+    local pines = raw.pair == 'general__lavaridge' and PINES or raw.pair == 'general__fortree' and FORTREE or NONE
     function m.mid(x, y)
       if sea[y * w + x] then return sea[y * w + x] end
       if hidden[y * w + x] then return hidden[y * w + x] end
@@ -1277,7 +1291,7 @@ function M.ledgeFaceUV(]])
       if sea[y * w + x] or hidden[y * w + x] and y > 1 then return 0 end
       local own = bit.band(blocks[y * w + x + 1], 0x3FF)
       -- Ground with a glint on it is ground where nobody gets to as well, and no rock
-      if pines[own] or pines == PINES and (own == 0x312 or own == 0x313) then return 0 end
+      if pines == PINES and (PINES[own] or own == 0x312 or own == 0x313) then return 0 end
       local code = layout:collAt(x, y)
       -- A cabin's door is part of its wall, though it can be walked into
       if raw.pair:sub(-11) == 'inside_ship' and bit.band(blocks[y * w + x + 1], 0x3FF) == 0x297 then return 7 end
@@ -2612,6 +2626,8 @@ local LEVELS = {
     {0, 17, '2'}, {1, 17, '2'}, {0, 18, '2'}, {1, 18, '2'},
     {9, 1, '1'}, {10, 1, '1'}, {9, 2, '1'}, {10, 2, '1'}, {38, 13, '1'}, {39, 13, '1'}, {38, 14, '1'}, {39, 14, '1'},
     {11, 70, 'W0:1'}, {12, 70, 'E0:1'}, {11, 71, 'W0:1'}, {12, 71, 'E0:1'}, {11, 72, 'W0:1'}, {12, 72, 'E0:1'}},
+  -- The cliff's foot goes on behind the Weather Institute
+  EM_ROUTE119 = {{4, 26, 'N6:7'}, {5, 26, 'N6:7'}, {6, 26, 'N6:7'}, {7, 26, 'N6:7'}, {8, 26, 'N6:7'}},
   -- The left corner of the room is as high as the rest of its rim
   EM_UNDERWATER_SEAFLOOR_CAVERN = {{0, 7, '0'}, {1, 7, '0'}, {2, 7, '0'}, {0, 8, '0'}, {1, 8, '0'}, {2, 8, '0'}, {3, 8, '0'}},
   -- The south half of the bridge is as high as the north half
