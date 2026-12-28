@@ -87,11 +87,18 @@ internal static class LowView
         // The ground's height under something. On a bridge that's the water or land below, since the bridge isn't lowered
         highp float restsOn(highp float foot,highp vec2 ground) { return foot<ground.y+.2 ? foot : ground.x; }
         // Ground south of the player that would hide them, or have the camera in it, lies lower: a bit under half as high as the line from
-        // their feet to the camera
+        // their feet to the camera. It begins half a cell north of them, since the first row of corners south of them can lie right in front of them
         highp float sunk(highp float height,highp vec2 away) {
-            highp float south=away.y,slope=.5+.6*clamp(abs(away.x)-.6,0.,7.);
-            highp float under=.45*south*camera.x/camera.y;
-            return height>under ? mix(height,under,smoothstep(-.1,slope,south)) : height;
+            highp float south=away.y,slope=.2+.6*clamp(abs(away.x)-.6,0.,7.);
+            highp float under=.45*max(south,0.)*camera.x/camera.y;
+            return height>under ? mix(height,under,smoothstep(-.5,slope,south)) : height;
+        }
+        // The same, but even within each cell, from what its four corners do. A level edge on one cell's border stays straight, so no crack
+        // opens there where another piece has a corner in its middle
+        highp float evenly(highp float height,highp vec2 at,highp vec2 player) {
+            highp vec2 cell=floor(at),part=at-cell; cell-=player;
+            return mix(mix(sunk(height,cell),sunk(height,cell+vec2(1.,0.)),part.x),
+                       mix(sunk(height,cell+vec2(0.,1.)),sunk(height,cell+vec2(1.)),part.x),part.y);
         }
 
         """;
@@ -117,7 +124,7 @@ internal static class LowView
                     highp vec2 at=repeated ? planted : isPicture ? vec2(Pigment.r,p.z) : p.xz;
                     highp float base=(repeated ? restsOn(manual ? modelPosition.y : Placement.y,groundAt(at)) : livePose ? restsOn(Surface.x,groundAt(at))
                         : isGround(Surface.w,p) ? p.y : groundAt(isPicture ? at : p.xz-.02*Surface.xz).x)-eyeLevel;
-                    if (base>0.) lowered=sunk(base,at-focus)-base;
+                    if (base>0.) lowered=evenly(base,at,focus)-base;
                     elevation+=lowered;
                 }
             #endif
