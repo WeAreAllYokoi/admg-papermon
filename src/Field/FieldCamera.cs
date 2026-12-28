@@ -3,8 +3,8 @@
 
 namespace PapermonField;
 
-/// <summary>Papermon's three views: 3D narrows with distance, the other two don't, and HGSS looks a little further up the map.</summary>
-internal enum FieldView { Perspective, Original, Hgss }
+/// <summary>From low behind the player, and Papermon's three views: 3D narrows with distance, the other two don't, and HGSS looks a little further up the map.</summary>
+internal enum FieldView { Behind, Perspective, Original, Hgss }
 
 /// <summary>Papermon's field camera: how far it leans, how many pixels a cell takes, and how strongly it narrows with distance.</summary>
 internal readonly record struct FieldCamera(float Depth, float Rise, float Scale, float Inverse, float OriginY, float Lift)
@@ -24,6 +24,13 @@ internal readonly record struct FieldCamera(float Depth, float Rise, float Scale
         }
 
         return (x, z, height * aspect, height);
+    }
+
+    /// <summary>The low view's camera. See <see cref="LowView"/>.</summary>
+    public static FieldCamera Low(float zoom, float scale, float height, float lift)
+    {
+        float angle = LowView.Angle(zoom);
+        return new(MathF.Sin(angle), MathF.Cos(angle), scale, LowView.InverseFocal / height, LowView.At, lift);
     }
 
     public static FieldCamera For(FieldMeta map, float scale, float height, float lift, FieldView view) =>

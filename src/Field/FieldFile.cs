@@ -218,6 +218,9 @@ internal sealed class Field
         return [.. found.Values];
     }
 
+    /// <summary>The waterfalls as the low view shows them, while it does. Render thread.</summary>
+    public Falls? Upright { get; set; }
+
     private static long Key(int x, int z) => ((long)z << 32) ^ (uint)x;
 
     public CellFlags Cell(int x, int z) =>
@@ -248,6 +251,11 @@ internal sealed class Field
     /// <summary>The ground under a character whose map position is (x, z), in cells: exact on whole pixels along either way.</summary>
     public float Surface(float x, float z)
     {
+        if (Upright?.On(x, z) is { } wet)
+        {
+            return wet.Height;
+        }
+
         int i = (int)MathF.Floor(x), j = (int)MathF.Floor(z);
         if (!_heights.TryGetValue(Key(i, j), out var row))
         {
@@ -353,7 +361,7 @@ internal sealed class Field
     }
 
     /// <summary>How much further south than its map position something at (x, z) stands, in cells.</summary>
-    public float South(float x, float z) => Meta.SetBack ? Surface(x, z) : 0;
+    public float South(float x, float z) => (Meta.SetBack ? Surface(x, z) : 0) + (Upright?.On(x, z)?.South ?? 0);
 
     /// <summary>As <see cref="Surface"/>, but on top of furniture or a counter a character stands inside.</summary>
     public float ActorSurface(float x, float z, bool under)

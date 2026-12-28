@@ -10,16 +10,18 @@ internal sealed class Poses
 {
     public const int SheetWidth = 512, SheetHeight = 512;
     private const float Sx = 1 / 16f, Su = 1f / SheetWidth, Sv = 1f / SheetHeight;
-    private static readonly float Sy = Sx / FieldCamera.WallRise;
+
+    // How tall a pixel of a picture stands, so that the camera's lean leaves it square
+    private readonly float _sy;
     private readonly List<float> _body = [], _marks = [], _attached = [];
     private readonly List<uint> _bodyIndices = [], _markIndices = [], _attachedIndices = [];
     private readonly List<(FieldObject Thing, float[] Row)> _things = [];
     private readonly Field _field;
     private int _x = 1, _y = 1, _row;
 
-    public Poses(Field field, IEnumerable<Pose> poses, Healing? healing = null)
+    public Poses(Field field, IEnumerable<Pose> poses, Healing? healing = null, float rise = 0)
     {
-        _field = field;
+        (_field, _sy) = (field, Sx / (rise > 0 ? rise : FieldCamera.WallRise));
         if (healing is not null)
         {
             Heal(healing);
@@ -204,22 +206,22 @@ internal sealed class Poses
         if (pose.Kind == PoseKind.Mount)
         {
             float bob = pose.OffsetY;
-            float under = .19f + bob * Sy;
+            float under = .19f + bob * _sy;
             Billboard(x, _field.Surface(pose.X / 16, pose.Y / 16, pose.Under) - under, z - .03f, u, v, pose, 4, ahead, under);
             return;
         }
 
         if (pose.Kind == PoseKind.Emote)
         {
-            Billboard(x, support + 1.65f - pose.OffsetY * Sy, z + .05f, u, v, pose, 8, ahead);
+            Billboard(x, support + 1.65f - pose.OffsetY * _sy, z + .05f, u, v, pose, 8, ahead);
             return;
         }
 
-        float bottom = support + .02f - pose.OffsetY * Sy;
+        float bottom = support + .02f - pose.OffsetY * _sy;
         if (pose.Lifeless)
         {
             var (height, down) = _field.ObjectSurface(pose.X / 16, pose.Y / 16, pose.Under);
-            Billboard(x + pose.OffsetX * Sx, height + .02f - pose.OffsetY * Sy, z + down + pose.Nearer, u, v, pose, 4);
+            Billboard(x + pose.OffsetX * Sx, height + .02f - pose.OffsetY * _sy, z + down + pose.Nearer, u, v, pose, 4);
             return;
         }
 
@@ -238,7 +240,7 @@ internal sealed class Poses
         if (seated > 0)
         {
             z += .16f * seated;
-            bottom -= MathF.Min(support * .66f, 3.8f * Sy) * seated;
+            bottom -= MathF.Min(support * .66f, 3.8f * _sy) * seated;
         }
 
         z += _field.FootOffset(pose.X / 16, pose.Y / 16);
@@ -247,15 +249,15 @@ internal sealed class Poses
         int cx = (int)MathF.Floor(pose.X / 16 + .5f), cz = (int)MathF.Floor(pose.Y / 16 + .5f);
         if (!pose.Mounted && _field.Cell(cx, cz).HasFlag(CellFlags.Spring) && _field.Ledge(cx, cz, out float level, out _))
         {
-            int cut = Math.Min(pose.Height - 1, Math.Max(0, (int)MathF.Ceiling((level - bottom) / Sy)));
-            Upright((centre, bottom + cut * Sy, z - .21f), new Spot(u, v, pose.Width, pose.Height - cut), 26, Math.Max(0, gap - cut), level);
+            int cut = Math.Min(pose.Height - 1, Math.Max(0, (int)MathF.Ceiling((level - bottom) / _sy)));
+            Upright((centre, bottom + cut * _sy, z - .21f), new Spot(u, v, pose.Width, pose.Height - cut), 26, Math.Max(0, gap - cut), level);
             return;
         }
 
         if (pose.Swims)
         {
             // Only the empty rows above the water keep the picture from its reflection
-            gap = Math.Max(0, gap + (int)(MathF.Min(0, bottom) / Sy));
+            gap = Math.Max(0, gap + (int)(MathF.Min(0, bottom) / _sy));
             Ring(_marks, _markIndices, centre, z - gap * Sx / FieldCamera.FloorDepth, 0);
         }
 
@@ -414,7 +416,7 @@ internal sealed class Poses
     // water stays there.
     private void Billboard(float x, float y, float z, int u, int v, Pose pose, float kind, float ahead = 0, float under = 0)
     {
-        float high = pose.Height * Sy, wet = ahead > 0 ? Math.Clamp(under / high, 0, 1) : 0;
+        float high = pose.Height * _sy, wet = ahead > 0 ? Math.Clamp(under / high, 0, 1) : 0;
         if (wet > 0)
         {
             Flat((x, y, z), high, (u, v), pose, kind, (0, wet));
@@ -473,7 +475,7 @@ internal sealed class Poses
     private void Upright((float X, float Y, float Z) at, Spot spot, float kind, float gap, float support, float ahead = 0)
     {
         var ((x, y, z), (u, v, w, h)) = (at, spot);
-        float l = x - w * Sx / 2, r = x + w * Sx / 2, top = y + h * Sy;
+        float l = x - w * Sx / 2, r = x + w * Sx / 2, top = y + h * _sy;
         uint first = (uint)(_body.Count / 16);
         Corner(l, top, u, v);
         Corner(r, top, u + w, v);
@@ -483,7 +485,7 @@ internal sealed class Poses
 
         // Upright pictures always face the camera, so their normal carries the ground's height instead
         void Corner(float px, float py, float s, float t) =>
-            _body.AddRange([px, py, z, s * Su, t * Sv, _field.MirrorsAnywhere ? support : MathF.Max(0, support), Forward(ahead), 1, kind, 1, 1, 1, -Su, Sv, y, gap * Sy]);
+            _body.AddRange([px, py, z, s * Su, t * Sv, _field.MirrorsAnywhere ? support : MathF.Max(0, support), Forward(ahead), 1, kind, 1, 1, 1, -Su, Sv, y, gap * _sy]);
     }
 
     // Indoors a character's own outline lies on the floor behind it, over the edge of a ledge if there is one

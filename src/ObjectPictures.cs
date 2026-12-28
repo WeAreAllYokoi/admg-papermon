@@ -1,6 +1,7 @@
 // Based on Nexhas28's Papermon (https://github.com/Nexhas28/papermon). GPL-3.0, see LICENSE and ATTRIBUTION.md.
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using ADMG101.ModApi.Guest;
 using EmeraldExpansion.Sdk;
@@ -75,27 +76,64 @@ internal static class ObjectPictures
     // Palette tags are 16 bits
     private const int MostPalettes = 0x10000;
 
-    private static Dictionary<uint, ushort[]> Palettes(ExpansionGame game)
+    public static Dictionary<uint, ushort[]> Palettes(ExpansionGame game)
     {
         var found = new Dictionary<uint, ushort[]>();
         if (game.Symbols.TryGetAddress("sObjectEventSpritePalettes", out uint table))
         {
             for (int i = 0; i < MostPalettes && new SpritePaletteView(SpritePaletteView.ElementAt(table, i).Address) is { Data: not 0 } palette; i++)
             {
-                found.TryAdd(palette.Tag & 0xFFFF, [.. Enumerable.Range(0, 16).Select(c => Guest.Memory.Read16(palette.Data + (uint)c * 2))]);
+                found.TryAdd(palette.Tag & 0xFFFF, Colours(palette.Data));
             }
         }
 
         return found;
     }
 
-    // A thing's first picture, which is the one it has while nothing happens to it
-    private static (byte[] Pixels, int Width, int Height)? Read(ObjectEventGraphicsInfoView info, Dictionary<uint, ushort[]> palettes)
+    /// <summary>Someone in one step of an animation, or null when it can't be read from the game as it is.</summary>
+    /// <param name="animation">Which one. The first four stand still and face south, north, west and east.</param>
+    /// <param name="own">Where its own colours are, or 0 when they're one of the game's shared palettes.</param>
+    public static (byte[] Pixels, int Width, int Height)? Posed(ObjectEventGraphicsInfoView info, Dictionary<uint, ushort[]> palettes, int animation, int at = 0, uint own = 0)
+    {
+        // A step is 16 bits of picture, 6 of time and whether it's mirrored. The last few numbers go back to an earlier step instead
+        const uint Mirrored = 1 << 22, Pictures = 0xFFFD;
+        if (info.Inanimate != 0 || info.Anims == 0)
+        {
+            return Read(info, palettes);
+        }
+
+        uint list = Guest.Memory.Read32(info.Anims + (uint)animation * 4);
+        uint step = Step(list, at);
+        step = (step & 0xFFFF) < Pictures ? step : Step(list, 0);
+        if (Read(info, palettes, (int)(step & 0xFFFF), own) is not var (pixels, width, height))
+        {
+            return null;
+        }
+
+        if ((step & Mirrored) != 0)
+        {
+            var colours = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
+            for (int y = 0; y < height; y++)
+            {
+                colours.Slice(y * width, width).Reverse();
+            }
+        }
+
+        return (pixels, width, height);
+    }
+
+    // Someone may have fewer animations than the four they can stand still in. What's read then may not be one. Where it can't be read, they get
+    // their first picture.
+    private static uint Step(uint list, int at) =>
+        list != 0 && Guest.Memory.TryGetSpan(list + (uint)at * 4, sizeof(uint), out var step) ? MemoryMarshal.Read<uint>(step) : 0;
+
+    // A thing's first picture is the one it has while nothing happens to it
+    private static (byte[] Pixels, int Width, int Height)? Read(ObjectEventGraphicsInfoView info, Dictionary<uint, ushort[]> palettes, int frame = 0, uint own = 0)
     {
         int width = info.Width, height = info.Height;
         if (info.Images == 0 || info.CompressionMode != 0 || width is <= 0 or > 128 || height is <= 0 or > 128
-            || !palettes.TryGetValue(info.PaletteTag, out ushort[]? palette)
-            || !Guest.Memory.TryGetSpan(new SpriteFrameImageView(info.Images).Data, width * height / 2, out var tiles))
+            || (own != 0 ? Colours(own) : palettes.GetValueOrDefault(info.PaletteTag)) is not { } palette
+            || !Guest.Memory.TryGetSpan(FrameAt(info.Images, frame, width * height / 2), width * height / 2, out var tiles))
         {
             return null;
         }
@@ -119,6 +157,15 @@ internal static class ObjectPictures
         }
 
         return (pixels, width, height);
+    }
+
+    private static ushort[] Colours(uint at) => [.. Enumerable.Range(0, 16).Select(c => Guest.Memory.Read16(at + (uint)c * 2))];
+
+    // A person's pictures are a list, or follow one another where the first is
+    private static uint FrameAt(uint images, int frame, int size)
+    {
+        var first = new SpriteFrameImageView(images);
+        return first.RelativeFrames ? first.Data + (uint)(frame * size) : new SpriteFrameImageView(SpriteFrameImageView.ElementAt(images, frame).Address).Data;
     }
 
     // The pieces a picture is put together from, when it has any

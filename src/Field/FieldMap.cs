@@ -38,7 +38,7 @@ internal sealed class FieldMap : IDisposable
     private readonly ConcurrentDictionary<string, Lazy<BlockFile>> _models;
     private Gpu? _gpu;
     private IEnumerator<int>? _upload;
-    private Rid _solid, _glass;
+    private Rid _solid, _glass, _rest, _restArray;
 
     public FieldMap(string folder, string map, Func<string, TileAtlas> atlas, ConcurrentDictionary<string, Lazy<BlockFile>> models)
         : this(folder, new Field(Path.Combine(folder, map + ".field")), atlas, models)
@@ -79,6 +79,8 @@ internal sealed class FieldMap : IDisposable
             Stamp(_glow, w * 6, h * 6, Field.File.Values<float>("GLOW"), 7, add: true);
         }
 
+        Rim = meta.Outdoor ? RimColour() : default;
+        Falls = Falls.Of(Field.File.Values<float>("VERT"), Field.File.Values<uint>("INDX"), Split().Solid);
         var rows = Field.File.Bytes("INST");
         int at = 0;
         foreach (var use in meta.Models)
@@ -127,7 +129,19 @@ internal sealed class FieldMap : IDisposable
 
     public Target? Shore { get; private set; }
 
+    /// <summary>What the low view has in place of <see cref="Shore"/>, or null when that's the same.</summary>
+    public Target? LowShore { get; private set; }
+
     public Rid Solid => _solid;
+
+    /// <summary>What the low view draws in place of <see cref="Solid"/>: the map without its sloping waterfalls, and those upright. Null without any.</summary>
+    public (Rid Others, GpuMesh Upright)? Low { get; private set; }
+
+    /// <summary>The colour of the ground along the map's outer rim, for what the low view sees past it.</summary>
+    public (float R, float G, float B) Rim { get; }
+
+    /// <summary>The waterfalls as the low view shows them, or null without any.</summary>
+    public Falls? Falls { get; private set; }
 
     public Rid? Glass => _glass.IsValid ? _glass : null;
 
@@ -388,28 +402,28 @@ internal sealed class FieldMap : IDisposable
         _shade = gpu.Picture(w * 12, h * 12, Rgba, _contact);
         Glow = _glow is null ? null : gpu.Picture(w * 6, h * 6, Rgba, _glow);
         Shore = meta.Water is null ? null : gpu.Picture(w, h, Rgba, Field.File.Bytes("SHOR"));
+        LowShore = Shore is null || Falls is null ? null : gpu.Picture(w, h, Rgba, Falls.Shore(Field.File.Bytes("SHOR"), meta.X0, meta.Z0, w));
 
         yield return 0;
 
-        // Glass is last in the list of triangles, and is drawn after everything else
-        float[] runs = Field.File.Values<float>("RUNS").ToArray();
-        uint solid = 0, glass = 0;
-        for (int i = 0; i < runs.Length; i += 9)
-        {
-            if (runs[i + 2] == 0)
-            {
-                solid = Math.Max(solid, (uint)(runs[i] + runs[i + 1]));
-            }
-            else
-            {
-                glass += (uint)runs[i + 1];
-            }
-        }
-
-        _solid = gpu.Own(gpu.Device.IndexArrayCreate(Mesh.Indices, 0, solid));
+        var (solid, glass) = Split();
+        _solid = gpu.Own(gpu.Device.IndexArrayCreate(Mesh.Indices, 0, (uint)solid));
         if (glass > 0)
         {
-            _glass = gpu.Own(gpu.Device.IndexArrayCreate(Mesh.Indices, solid, glass));
+            _glass = gpu.Own(gpu.Device.IndexArrayCreate(Mesh.Indices, (uint)solid, (uint)glass));
+        }
+
+        if (Falls is { } falls)
+        {
+            uint corners = (uint)(falls.Rest.Length / sizeof(uint));
+            _rest = gpu.Own(gpu.Device.IndexBufferCreate(corners, RenderingDevice.IndexBufferFormat.Uint32, [], false));
+            foreach (int piece in gpu.Fill(_rest, falls.Rest))
+            {
+                yield return piece;
+            }
+
+            _restArray = gpu.Own(gpu.Device.IndexArrayCreate(_rest, 0, corners));
+            Low = (_restArray, gpu.Mesh(falls.Vertices, falls.Indices));
         }
 
         foreach (var placed in _placed)
@@ -423,6 +437,63 @@ internal sealed class FieldMap : IDisposable
 
         // The card has them now
         Field.File.Drop("VERT", "INDX", "INST", "PICS");
+        Falls?.Drop();
+    }
+
+    // What the level ground and water in the outermost row of blocks look like on average
+    private (float R, float G, float B) RimColour()
+    {
+        const int Size = 16, Upward = 6;
+        var corners = Field.File.Values<float>("VERT");
+        var (left, right, north) = (float.MaxValue, float.MinValue, float.MaxValue);
+        for (int i = 0; i < corners.Length; i += Size)
+        {
+            (left, right, north) = (MathF.Min(left, corners[i]), MathF.Max(right, corners[i]), MathF.Min(north, corners[i + 2]));
+        }
+
+        int width = Field.Meta.TextureWidth, height = Field.Meta.TextureHeight, count = 0;
+        var sheet = MemoryMarshal.Cast<byte, uint>(_sheet.AsSpan());
+        (long R, long G, long B) sum = default;
+        for (int i = 0; i < corners.Length; i += Size)
+        {
+            var c = corners.Slice(i, Size);
+            bool isRim = c[0] < left + 1.01f || c[0] > right - 1.01f || c[2] < north + 1.01f;
+            int x = (int)((c[12] + c[14]) / 2 * width), y = (int)((c[13] + c[15]) / 2 * height);
+            if (isRim && c[Upward] > .9f && c[8] is 0 or 2 or 5 or 19 or 20 && x > 1 && y > 1 && x < width - 6 && y < height - 6)
+            {
+                foreach (int at in new[] { y * width + x, (y - 2) * width + x + 5, (y + 5) * width + x - 2 })
+                {
+                    uint pixel = sheet[at];
+                    if (pixel >> 24 > 127)
+                    {
+                        sum = (sum.R + (pixel & 255), sum.G + (pixel >> 8 & 255), sum.B + (pixel >> 16 & 255));
+                        count++;
+                    }
+                }
+            }
+        }
+
+        return count == 0 ? (.45f, .62f, .5f) : (sum.R / (255f * count), sum.G / (255f * count), sum.B / (255f * count));
+    }
+
+    // Glass is last in the list of triangles, and is drawn after everything else
+    private (int Solid, int Glass) Split()
+    {
+        var runs = Field.File.Values<float>("RUNS");
+        int solid = 0, glass = 0;
+        for (int i = 0; i < runs.Length; i += 9)
+        {
+            if (runs[i + 2] == 0)
+            {
+                solid = Math.Max(solid, (int)(runs[i] + runs[i + 1]));
+            }
+            else
+            {
+                glass += (int)runs[i + 1];
+            }
+        }
+
+        return (solid, glass);
     }
 
     private static InvalidOperationException NotUploaded() => new("The map isn't on the graphics card.");
@@ -435,6 +506,12 @@ internal sealed class FieldMap : IDisposable
         }
 
         gpu.Free(_solid, _glass);
+        gpu.Free(_restArray, _rest);
+        if (Low is { } low)
+        {
+            gpu.Free(low.Upright);
+        }
+
         gpu.Free(Mesh);
         foreach (var (mesh, rows) in _made)
         {
@@ -442,7 +519,7 @@ internal sealed class FieldMap : IDisposable
             gpu.Free(rows);
         }
 
-        foreach (var picture in new[] { _texture, _shade, Glow, Shore })
+        foreach (var picture in new[] { _texture, _shade, Glow, Shore, LowShore })
         {
             gpu.Free(picture);
         }

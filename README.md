@@ -21,9 +21,9 @@ Thanks also to Petya Bouianov, whose Emerald voxel mod gives Hoenn its buildings
 (https://github.com/PokemonHnS-Development/pokehns-expansion), whose Johto this is.
 
 Papermon's files are kept here unchanged. Some are adjusted as they're loaded: the circle of light in dark caves, a door in Vermilion, the
-colours of Hoenn's flowers and chairs, what Johto's own blocks need, and the light, which can also draw lava and move more plants. The mod
-adds what Papermon needs to run in ADMG-101: a renderer for the game window, a one-time setup that builds every map from the player's own
-game, Hoenn and Johto. Any mistakes in that are ours, not Nexhas28's.
+colours of Hoenn's flowers and chairs, what Johto's own blocks need, the light, which can also draw lava and move more plants, and the lens,
+which adds the low view's sky. The mod adds what Papermon needs to run in ADMG-101: a renderer for the game window, a one-time setup that
+builds every map from the player's own game, Hoenn and Johto. Any mistakes in that are ours, not Nexhas28's.
 
 ## What it does
 
@@ -41,7 +41,10 @@ game, Hoenn and Johto. Any mistakes in that are ours, not Nexhas28's.
   the choice.
 - Kanto, Hoenn, Johto and Alola each have their own setting. With Kanto, Hoenn or Johto turned off, the game draws it as it always has. With
   Alola turned off, you see the painting that Wild Alola shows without this mod.
-- The Camera setting has Papermon's three views: 3D, Original and HGSS.
+- Outdoors, the camera is low behind the player, under a sky with drifting clouds, sunsets and stars. + and - zoom from near the ground to
+  high above it, and so do Y and X on a controller. Whatever hides the player turns see-through. Houses and caves keep Papermon's view from
+  above.
+- The Camera setting also has Papermon's own three views for everywhere: 3D, Original and HGSS.
 - With Expansion's day and night on, the field follows the game's clock, and windows light up in the evening. The
   Time of day setting can keep it in daylight.
 - With the Falling petals and leaves setting, which starts off, a few petals or leaves fall from Johto's pink, orange and

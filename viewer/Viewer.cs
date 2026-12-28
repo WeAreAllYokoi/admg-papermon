@@ -8,7 +8,8 @@ using PapermonField;
 /// <summary>viewer -- jobs.json: draws chosen views of built maps with the mod's renderer, and writes PNGs.</summary>
 public partial class Viewer : Node
 {
-    private sealed record Job(string Map, int X, int Y, int Vw, int Vh, int Width, int Height, string Out, double Time, string? Facing, Thing[]? Things, float Hour = -1, int Mosaic = 0, int Level = 1, Joined[]? Pieces = null, bool Closed = false);
+    private sealed record Job(string Map, int X, int Y, int Vw, int Vh, int Width, int Height, string Out, double Time, string? Facing, Thing[]? Things, float Hour = -1, int Mosaic = 0, int Level = 1, Joined[]? Pieces = null, bool Closed = false,
+        float Zoom = LowView.StartZoom);
 
     // A piece cut out of another build: from which cells of it, and how far it moves
     private sealed record Joined(string From, int[] Cells, int X, int Z);
@@ -154,7 +155,8 @@ public partial class Viewer : Node
             var picture = renderer.Draw(map, new FieldFrame(cameraX, cameraY, job.Vw, job.Vh, job.Width, job.Height, job.Time, [.. (job.Things ?? []).Select(Solid), pose])
             {
                 Mosaic = job.Mosaic,
-                View = (FieldView)(job.Level - 1),
+                View = (FieldView)job.Level,
+                Zoom = job.Zoom,
                 Dusk = light.Dusk,
                 Shade = light.Shade,
                 Player = (job.X * 16, job.Y * 16),

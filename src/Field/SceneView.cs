@@ -15,6 +15,9 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
 
     public bool Leaves { get; init; }
 
+    /// <summary>Whether it's seen from low behind the player, with a sky.</summary>
+    public bool Low { get; init; }
+
     public bool Indoors => (Map.MapType == 8 && !Map.Outdoor) || Map.MapType == 9;
 
     public void Project(Pass pass, Target target, float scale)
@@ -35,30 +38,41 @@ internal sealed record SceneView(FieldMeta Map, FieldCamera Camera, (float X, fl
         pass.Set("eyeLevel", Camera.Lift);
         pass.Set("originY", Camera.OriginY);
         pass.Set("datum", Map.Datum);
+        pass.Set("lowView", Low ? 1 : 0);
     }
 
     /// <param name="mask">How many pixels wide the picture of the shadows is.</param>
     public static SceneView Of(FieldMap map, FieldFrame frame, int mask)
     {
         var meta = map.Field.Meta;
+        bool low = LowView.Shows(meta, frame.View);
+        // Rooms and caves are seen as Papermon shows them
+        var eye = low || frame.View != FieldView.Behind ? frame.View : FieldView.Perspective;
         bool indoors = (meta.MapType == 8 && !meta.Outdoor) || meta.MapType == 9;
-        var (x, z, width, height) = FieldCamera.Frame(meta, frame.CameraX, frame.CameraY, frame.ViewWidth, frame.ViewHeight, (float)frame.Width / frame.Height, indoors, frame.View);
+        var (x, z, width, height) = FieldCamera.Frame(meta, frame.CameraX, frame.CameraY, frame.ViewWidth, frame.ViewHeight, (float)frame.Width / frame.Height, indoors, eye);
+        if (low)
+        {
+            height = LowView.Cells(frame.Zoom);
+            width = height * frame.Width / frame.Height;
+        }
+
         var player = frame.Player ?? (frame.CameraX + frame.ViewWidth / 2f - 8, frame.CameraY + frame.ViewHeight / 2f - 8);
         (float X, float Z) focus = (player.X / 16 + .5f, player.Y / 16 + .78f);
-        float lift = meta.Climb ? map.Field.Surface(focus.X - .5f, focus.Z - .78f, frame.PlayerUnder) : 0;
-        float south = meta.SetBack ? lift : 0;
+        float lift = low || meta.Climb ? map.Field.Surface(focus.X - .5f, focus.Z - .78f, frame.PlayerUnder) : 0;
+        float south = map.Field.South(focus.X - .5f, focus.Z - .78f);
         (z, focus.Z) = (z + south, focus.Z + south);
-        var camera = FieldCamera.For(meta, frame.Height / height, height, lift, frame.View);
+        var camera = low ? FieldCamera.Low(frame.Zoom, frame.Height / height, height, lift) : FieldCamera.For(meta, frame.Height / height, height, lift, eye);
         (float X, float Z) slope = meta.Cave ? (-1.14f, -.69f) : indoors ? (-.52f, .34f) : (-.84f, .48f);
-        float extent = camera.SunExtent(width, height).Extent, texel = extent / mask;
+        float north = low ? LowView.ShadowNorth : 0, extent = low ? LowView.ShadowExtent : camera.SunExtent(width, height).Extent, texel = extent / mask;
 
         // The shadow's grid stays put in the world as the camera moves over it
         float Snap(float at, int origin) => MathF.Floor((at + origin) / texel + .5f) * texel - origin;
-        return new SceneView(meta, camera, (x, z), focus, (Snap(x, meta.OriginX), Snap(z, meta.OriginZ)), slope, extent,
+        return new SceneView(meta, camera, (x, z), focus, (Snap(x, meta.OriginX), Snap(z - north, meta.OriginZ)), slope, extent,
             frame.Still ? StillAt : (float)(frame.Time % 7200), width, height, south)
         {
             Petals = frame.Petals && !frame.Still,
             Leaves = frame.Leaves && !frame.Still,
+            Low = low,
         };
     }
 }
