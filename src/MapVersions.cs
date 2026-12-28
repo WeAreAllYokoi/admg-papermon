@@ -50,9 +50,8 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
     private static readonly Swap[][] Swaps =
     [
         [
-            // Screens and lights
-            new("building", 0x002, 0x003), new("building", 0x004, 0x005), new("Building", 0x062, 0x063), new("GenericBuilding1", 0x28F, 0x28A),
-            new("brendans_mays_house", 0x25A, 0x27F), new("brendans_mays_house", 0x259, 0x27E), new("shop", 0x29D, 0x258), new("shop", 0x2A5, 0x260),
+            // Screens and lights. Hoenn's TVs and PCs aren't here: they stand out into the next cell.
+            new("Building", 0x062, 0x063), new("GenericBuilding1", 0x28F, 0x28A), new("shop", 0x29D, 0x258), new("shop", 0x2A5, 0x260),
             new("battle_frontier", 0x329, 0x32A), new("battle_frontier", 0x331, 0x332), new("battle_frontier", 0x339, 0x33A), new("SilphCo", 0x2E8, 0x2E9),
             new("SilphCo", 0x2F0, 0x2F1), new("SilphCo", 0x2F8, 0x2F9), new("SeaCottage", 0x28A, 0x2B5), new("SeaCottage", 0x296, 0x2B7),
             new("SeaCottage", 0x285, 0x2B9), new("SeaCottage", 0x2B4, 0x2BA),
@@ -72,7 +71,8 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
             new("SeafoamIslands", 0x359, 0x35A), new("cave", 0x22F, 0x206), new("mirage_tower", 0x22F, 0x206), new("pacifidlog", 0x236, 0x237),
         ],
         [
-            new("battle_frontier", 0x329, 0x32B), new("battle_frontier", 0x331, 0x333), new("battle_frontier", 0x339, 0x33B), new("SilphCo", 0x2E8, 0x2EA),
+            new("battle_frontier", 0x329, 0x32B), new("battle_frontier", 0x32A, 0x32B), new("battle_frontier", 0x331, 0x333),
+            new("battle_frontier", 0x339, 0x33B), new("SilphCo", 0x2E8, 0x2EA),
             new("SilphCo", 0x2F0, 0x2F2), new("SilphCo", 0x2F8, 0x2FA), new("SeaCottage", 0x28A, 0x2B6), new("SeaCottage", 0x296, 0x2B8),
             new("fallarbor", 0x20A, 0x218), new("lavaridge", 0x207, 0x271), new("pacifidlog", 0x250, 0x254), new("pacifidlog", 0x251, 0x255),
             new("pacifidlog", 0x258, 0x25A), new("pacifidlog", 0x260, 0x262), new("sootopolis_gym", 0x20D, 0x206), new("sootopolis_gym", 0x215, 0x206),
@@ -100,7 +100,9 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
             .Select(l => l.Where(s => own.Cells.Any(c => (c & MapChanges.Block) == s.Key)).ToDictionary()).Where(l => l.Count > 0).ToList();
         var pieces = new MapPieces([], layers);
         var clusters = new Dictionary<string, (Cluster Cluster, ushort[] Cells, string? Pair)>();
-        foreach (var (cells, pair) in States(map, own).Concat(OpenedTree(own, firstTileset)))
+        var states = States(map, own).Concat(OpenedTree(own, firstTileset)).Concat(LiftLights(own, secondTileset))
+            .SelectMany(s => Screens(s.Cells, s.Pair ?? $"{firstTileset}__{secondTileset}").Select(cells => (cells, s.Pair)).Prepend((s.Cells, s.Pair)));
+        foreach (var (cells, pair) in states)
         {
             foreach (var cluster in MapChanges.Compare(own, cells, pair, i => pieces.LayerOf(own.Cells[i], cells[i]) >= 0))
             {
@@ -196,6 +198,47 @@ internal sealed class MapVersions(ExpansionGame game, Func<uint, uint, string> p
             {
                 yield return ([.. own.Cells.Select(c => (ushort)(open.Contains(c & MapChanges.Block) ? c | Vines | Solid : c))], null);
             }
+        }
+    }
+
+    // A state of a map with its screens on. The game switches all of its TVs together (SetTVMetatilesOnMap, src/tv.c), and one PC at a time.
+    // A script can change what's beside one that's on: the moving boxes stand by a TV that is, in the player's house.
+    private static IEnumerable<ushort[]> Screens(ushort[] state, string pair)
+    {
+        const int TV = 0x002;
+        var lit = new Dictionary<int, int>();
+        if (pair.StartsWith("building__", StringComparison.Ordinal))
+        {
+            (lit[TV], lit[0x004]) = (0x003, 0x005);
+        }
+
+        if (pair == "building__brendans_mays_house")
+        {
+            (lit[0x25A], lit[0x259]) = (0x27F, 0x27E);
+        }
+
+        int[] all = [.. Enumerable.Range(0, state.Length).Where(i => lit.ContainsKey(state[i] & MapChanges.Block))];
+        int[] sets = [.. all.Where(i => (state[i] & MapChanges.Block) == TV)], computers = [.. all.Except(sets)];
+        foreach (int[] on in computers.Select(i => new[] { i }).Append([]).SelectMany(pc => new[] { pc, [.. sets, .. pc] }).Where(on => on.Length > 0))
+        {
+            ushort[] cells = [.. state];
+            foreach (int i in on)
+            {
+                cells[i] = (ushort)((cells[i] & ~MapChanges.Block) | lit[cells[i] & MapChanges.Block] | Solid);
+            }
+
+            yield return cells;
+        }
+    }
+
+    // The lights in the back wall of Hoenn's elevators have three stages (sElevatorWindowTiles_Ascending, src/field_specials.c). A map starts with the
+    // top row at the second and the others at the first, so a stage where only the top row changes comes too.
+    private static IEnumerable<(ushort[] Cells, string? Pair)> LiftLights(MapGrid own, string tileset)
+    {
+        const int First = 0x329, Second = 0x32A;
+        if (tileset == "battle_frontier" && own.Cells.Any(c => (c & MapChanges.Block) == Second))
+        {
+            yield return ([.. own.Cells.Select(c => (c & MapChanges.Block) == Second ? (ushort)((c & ~MapChanges.Block) | First) : c)], null);
         }
     }
 

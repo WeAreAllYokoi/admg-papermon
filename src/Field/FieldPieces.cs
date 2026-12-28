@@ -27,7 +27,7 @@ internal static class FieldPieces
         var meta = Field.MetaOf(map);
         var mesh = new MeshCut(map.Values<float>("VERT").ToArray(), closed);
         var (solid, glass) = Triangles(map);
-        uint[] kept = mesh.Inside(solid, cells), clear = mesh.Inside(glass, cells);
+        uint[] kept = mesh.WithFronts(solid, cells, cells, cells), clear = mesh.WithFronts(glass, cells, cells, cells);
         var (vertices, indices) = mesh.Compact([.. kept, .. clear]);
 
         var near = new Nearby(cells);
@@ -105,17 +105,17 @@ internal static class FieldPieces
         var mesh = new MeshCut(map.Values<float>("VERT").ToArray(), closed);
         mesh.Scale(0, meta.TextureHeight, 0, height);
 
-        // Where a flat block takes the place of something, the front of that goes too: it stands on the line to the next cell
-        CellRect[] flat = [.. pieces.Where(p => p.Flat).SelectMany(p => p.Cells)];
-        if (flat.Length > 0)
+        // The front of what goes stands on the line to the next cell, and goes too. On the line before a piece, the map's own fronts stay
+        // where the piece brings none.
+        if (!closed)
         {
-            CellRect[] fronts = [.. pieces.Where(p => !p.Flat).SelectMany(p => p.Cells), .. flat.Select(c => c.Moved(0, 1))];
+            CellRect[] fronts = [.. pieces.SelectMany(p => p.Opening), .. MeshCut.South(taken)];
             var (standing, rest) = mesh.Fronts(solid);
             var (clearStanding, clearRest) = mesh.Fronts(glass);
             (solid, glass) = ([.. mesh.Outside(rest, taken), .. mesh.Outside(standing, fronts)], [.. mesh.Outside(clearRest, taken), .. mesh.Outside(clearStanding, fronts)]);
         }
 
-        uint[] ownSolid = flat.Length > 0 ? solid : mesh.Outside(solid, taken), ownGlass = flat.Length > 0 ? glass : mesh.Outside(glass, taken);
+        uint[] ownSolid = closed ? mesh.Outside(solid, taken) : solid, ownGlass = closed ? mesh.Outside(glass, taken) : glass;
         var solids = new List<uint[]> { ownSolid };
         var glasses = new List<uint[]> { ownGlass };
         var lists = Stamped.Select(s => s.Item1).Concat(ByCell.Select(b => b.Item1)).Append("TILE").Append("MODE").Append("PICS").Append("TRIM").Append("LEDG")
@@ -154,7 +154,9 @@ internal static class FieldPieces
             var part = new MeshCut(piece.File.Values<float>("VERT").ToArray(), closed);
             part.Scale(down, other.TextureHeight, 0, height);
             var (pieceSolid, pieceGlass) = Triangles(piece.File);
-            uint[] keptSolid = part.Inside(pieceSolid, from), keptGlass = part.Inside(pieceGlass, from);
+            CellRect[] Back(CellRect[] cells) => [.. cells.Select(c => c.Moved(-piece.MoveX, -piece.MoveZ))];
+            CellRect[] opening = Back(piece.Opening), all = Back(taken);
+            uint[] keptSolid = part.WithFronts(pieceSolid, from, opening, all), keptGlass = part.WithFronts(pieceGlass, from, opening, all);
             uint start = mesh.Append(part, piece.MoveX, piece.MoveZ);
             solids.Add([.. keptSolid.Select(i => i + start)]);
             glasses.Add([.. keptGlass.Select(i => i + start)]);

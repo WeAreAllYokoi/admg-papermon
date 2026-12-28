@@ -88,7 +88,26 @@ internal sealed class MeshCut(float[] vertices, bool closed)
         return [.. kept];
     }
 
-    /// <summary>The faces to the south that stand on a line between cells, and all the others.</summary>
+    /// <summary>
+    /// What's inside these cells, with the fronts on the line to the next ones, which show the pictures of the blocks behind them.
+    /// </summary>
+    /// <param name="opening">The cells whose first line counts too, unless the cell behind it is one of <paramref name="all"/>.</param>
+    /// <param name="all">Every cell that's taken, in this piece or another. Each brings the fronts it stands behind itself.</param>
+    public uint[] WithFronts(uint[] triangles, CellRect[] cells, CellRect[] opening, CellRect[] all)
+    {
+        if (closed)
+        {
+            return Inside(triangles, cells);
+        }
+
+        var (fronts, others) = Fronts(triangles);
+        return [.. Inside(others, cells), .. Inside(fronts, South(cells)), .. Inside(Outside(fronts, South(all)), opening)];
+    }
+
+    /// <summary>These cells, one row further south.</summary>
+    public static CellRect[] South(CellRect[] cells) => [.. cells.Select(c => c.Moved(0, 1))];
+
+    /// <summary>The faces to the south that stand on a line between cells or just past it, and all the others.</summary>
     public (uint[] Fronts, uint[] Others) Fronts(uint[] triangles)
     {
         const float Near = .02f;
@@ -98,7 +117,7 @@ internal sealed class MeshCut(float[] vertices, bool closed)
         {
             var triangle = triangles.AsSpan(i, 3);
             var (_, z0, _, z1) = Bounds(triangle);
-            bool front = z1 - z0 <= Close && Math.Abs(z0 - MathF.Round(z0)) < Near && _all[triangle[0] * Floats + 7] > .5f;
+            bool front = z1 - z0 <= Close && z0 - MathF.Round(z0) is >= -Close and < Near && _all[triangle[0] * Floats + 7] > .5f;
             (front ? fronts : others).AddRange(triangle);
         }
 
@@ -155,7 +174,8 @@ internal sealed class MeshCut(float[] vertices, bool closed)
         return [.. kept];
     }
 
-    // A wall that stands exactly on an edge belongs to the cells after it. Between closed cells it's theirs and their surroundings' too.
+    // A wall that stands exactly on an edge belongs to the cells after it, though WithFronts gives those
+    // to the south to the cells before it. Between closed cells it's theirs and their surroundings' too.
     private bool Apart(CellRect c, float x0, float z0, float x1, float z1)
     {
         if (x1 < c.X0 - Close || x0 > c.X1 + Close || z1 < c.Z0 - Close || z0 > c.Z1 + Close)

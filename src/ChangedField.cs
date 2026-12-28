@@ -166,7 +166,12 @@ internal sealed class ChangedField(Mod mod, LateBuilder builder, Func<string, (R
             string file = $"{named}~layer{layer}.field";
             if (places.Length > 0 && File.Exists(file))
             {
-                pieces.Add(new PlacedPiece(Read(file), [.. places.Select(i => new CellRect(i % width, i / width, i % width + 1, i / width + 1))]));
+                CellRect[] Single(IEnumerable<int> at) => [.. at.Select(i => new CellRect(i % width, i / width, i % width + 1, i / width + 1))];
+                var swaps = entry.Pieces.Layers[layer];
+                pieces.Add(new PlacedPiece(Read(file), Single(places))
+                {
+                    Changed = Single(Enumerable.Range(0, own.Length).Where(i => swaps.ContainsKey(own[i] & MapChanges.Block))),
+                });
                 signature.Add($"layer{layer}:{string.Join(',', places)}");
                 single.UnionWith(places.Select(i => (i % width, i / width)));
             }

@@ -28,6 +28,10 @@ internal sealed class ScriptBlocks
     private readonly Dictionary<uint, int> _natives = [];
     private readonly uint _createMon;
 
+    // Puts rock or water back where a cave was, after Groudon's or Kyogre's weather. Each route with such a cave reaches it, and it has
+    // the squares of all of them.
+    private readonly uint _cleanup;
+
     public ScriptBlocks(ExpansionGame game)
     {
         var encoding = ScriptEncoding.For(game.Layout);
@@ -52,6 +56,7 @@ internal sealed class ScriptBlocks
         }
 
         _createMon = game.Symbols.TryGetAddress("ScrCmd_createmon", out uint create) ? create & ~1u : 0;
+        _cleanup = game.Symbols.TryGetAddress("AbnormalWeather_EventScript_CleanupMapTiles", out uint cleanup) ? cleanup : 0;
     }
 
     /// <summary>Each run of blocks the map's scripts set together, and the other layouts they give the map (<c>setmaplayoutindex</c>).</summary>
@@ -63,7 +68,7 @@ internal sealed class ScriptBlocks
         var layouts = new HashSet<uint>();
         while (starts.TryDequeue(out var start))
         {
-            if (IsRom(start.At) && seen.Count < MostScripts && seen.Add((start.At, start.Known.ToString())))
+            if (IsRom(start.At) && start.At != _cleanup && seen.Count < MostScripts && seen.Add((start.At, start.Known.ToString())))
             {
                 Follow(start.At, start.Known, map, starts, found, layouts);
             }

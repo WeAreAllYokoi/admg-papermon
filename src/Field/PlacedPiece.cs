@@ -19,4 +19,13 @@ internal sealed record PlacedPiece(BlockFile File, CellRect[] Cells, int MoveX =
 {
     /// <summary>Whether it's flat ground, for blocks that nothing is built for yet.</summary>
     public bool Flat { get; init; }
+
+    /// <summary>Every cell that the piece shows changed, when the game may have changed only some of them. Each cell is one of its own.</summary>
+    public CellRect[] Changed { get; init; } = [];
+
+    /// <summary>
+    /// The cells whose first line the piece has fronts for. A flat block brings none. Where the block behind is one that the piece shows
+    /// changed, the front there is that block's.
+    /// </summary>
+    public CellRect[] Opening => Flat ? [] : Changed.Length == 0 ? Cells : [.. Cells.Except(Changed.Select(c => c.Moved(0, 1)))];
 }

@@ -3109,7 +3109,11 @@ function P.mound(lump, y0, piece)
   end
   for v = 0, down - 3, 2 do for u = 0, across - 3, 2 do patch(u, v, 2) end end
 end
-function P.build(id, module, padX, padZ, folder)
+-- The blocks of TVs and PCs that are switched on, and what they are when they're off
+local SCREENS = {[0x003] = 0x002, [0x005] = 0x004}
+local BEDROOM = {[0x27F] = 0x25A, [0x27E] = 0x259}
+
+local function build(id, module, padX, padZ, folder, lit)
   do
     voxel = voxels(folder)
     P.levels()
@@ -3270,6 +3274,7 @@ function P.build(id, module, padX, padZ, folder)
   local WIDE = 64
   local blocks, count, order = {}, 0, {}
   local function slot(pair, mid, mode)
+    mid = lit and pair == l.pair and lit[mid] or mid
     local key = pair .. '/' .. mid .. '/' .. mode
     local s = blocks[key]
     if not s then
@@ -5635,6 +5640,27 @@ function P.build(id, module, padX, padZ, folder)
   g:prepareContact()
   if #m.indices > 768 then m:partition(g, 8) end
   Water.prepare(g)
+  return g, m
+end
+-- The voxel mod knows a TV and a PC by the block they have while they're off. A room where one is on is built with that block, and shows the
+-- other's picture.
+function P.build(id, module, padX, padZ, folder)
+  local raw, maps = H.raw()[id], H.maps()
+  local own, blocks, lit = raw.blocks, {}, nil
+  for i, block in ipairs(own) do
+    local mid = bit.band(block, 0x3FF)
+    local off = raw.pair:sub(1, 10) == 'building__' and SCREENS[mid] or raw.pair == 'building__brendans_mays_house' and BEDROOM[mid]
+    if off then
+      lit = lit or {}
+      lit[off] = mid
+    end
+    blocks[i] = off and block - mid + off or block
+  end
+  if not lit then return build(id, module, padX, padZ, folder) end
+  raw.blocks, maps[id].midLayout = blocks, nil
+  local ok, g, m = xpcall(function() return build(id, module, padX, padZ, folder, lit) end, debug.traceback)
+  raw.blocks, maps[id].midLayout = own, nil
+  if not ok then error(g, 0) end
   return g, m
 end
 return P
